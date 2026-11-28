@@ -1386,6 +1386,68 @@ await test('DOM: تنظیمات — کارت کارتخوان‌ها و افزو
   }
 });
 
+
+/* ============================================================ */
+section('PWA — سرویس‌ورکر، کش و نصب‌پذیری');
+
+const swSrc = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
+const precacheEntries = (() => {
+  const m = swSrc.match(/const PRECACHE = \[([\s\S]*?)\];/);
+  assert.ok(m, 'فهرست PRECACHE در sw.js پیدا نشد');
+  return [...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1]);
+})();
+
+await test('فهرست precache: همه فایل‌ها روی دیسک وجود دارند', () => {
+  assert.ok(precacheEntries.length >= 50, `تعداد ورودی‌ها: ${precacheEntries.length}`);
+  const missing = precacheEntries.filter((p) => {
+    const rel = p.replace(/^\.\//, '');
+    if (!rel) return false;
+    return !fs.existsSync(path.join(root, rel));
+  });
+  assert.deepEqual(missing, [], `فایل غایب از دیسک: ${missing.join('، ')}`);
+});
+
+await test('همه ماژول‌های js و آیکون‌های manifest در precache هستند (آفلاین کامل)', () => {
+  const set = new Set(precacheEntries);
+  const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => {
+    const p = path.join(dir, d.name);
+    if (d.isDirectory()) return walk(p);
+    return d.name.endsWith('.js') ? [p] : [];
+  });
+  const jsFiles = walk(path.join(root, 'js')).map((p) => './' + path.relative(root, p).split(path.sep).join('/'));
+  const missingJs = jsFiles.filter((p) => !set.has(p));
+  assert.deepEqual(missingJs, [], `ماژول غایب از precache: ${missingJs.join('، ')}`);
+
+  const man = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
+  const missingIcons = man.icons.map((i) => i.src).filter((s) => !set.has(s));
+  assert.deepEqual(missingIcons, [], `آیکون manifest غایب از precache: ${missingIcons.join('، ')}`);
+});
+
+await test('manifest.json نصب‌پذیر است (RTL، standalone، آیکون‌ها موجود)', () => {
+  const man = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
+  assert.equal(man.dir, 'rtl');
+  assert.equal(man.lang, 'fa');
+  assert.equal(man.display, 'standalone');
+  assert.ok(man.start_url && man.scope, 'start_url/scope ندارد');
+  assert.ok(man.icons.length >= 2, 'آیکون کافی نیست');
+  for (const ic of man.icons) {
+    const rel = ic.src.replace(/^\.\//, '');
+    assert.ok(fs.existsSync(path.join(root, rel)), `آیکون غایب: ${ic.src}`);
+    assert.ok(ic.sizes && ic.type === 'image/png', `تعریف ناقص آیکون: ${ic.src}`);
+  }
+});
+
+await test('ثبت سرویس‌ورکر + نسخه‌بندی کش + متادیتای index.html', () => {
+  const appSrc = fs.readFileSync(path.join(root, 'js/app.js'), 'utf8');
+  assert.ok(appSrc.includes("serviceWorker.register('./sw.js'"), 'ثبت SW در app.js نیست');
+  assert.ok(appSrc.includes("scope: './'"), 'scope سرویس‌ورکر ثبت نشده');
+  const cm = swSrc.match(/const CACHE = '([^']+)'/);
+  assert.ok(cm && /^aftab-cache-v\d+$/.test(cm[1]), `نام کش نامعتبر: ${cm && cm[1]}`);
+  assert.ok(html.includes('rel="manifest"'), 'لینک manifest در index.html نیست');
+  assert.ok(html.includes('theme-color'), 'متا theme-color نیست');
+  assert.ok(html.includes('apple-touch-icon'), 'آیکون اپل نیست');
+});
+
 /* ============================================================ */
 console.log('\n════════════════════════════════');
 console.log(`نتیجه: ${passed} موفق | ${failed} ناموفق`);
