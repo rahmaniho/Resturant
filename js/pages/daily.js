@@ -94,18 +94,18 @@ async function load() {
           </div>
           ${d.wasteMovs.length ? `
             <div class="card-title mt-16" style="font-size:13.5px">جزئیات ضایعات</div>
-            <table class="data" style="min-width:0">
+            <div class="tbl-scroll"><table class="data" style="min-width:440px">
               <tbody>${d.wasteMovs.map((w) => `
                 <tr><td>${escapeHtml(w.note)}</td><td class="num">${fmtQty(Math.abs(w.qty))}</td><td class="num">${fmtMoney(Math.abs(w.value))}</td></tr>`).join('')}
               </tbody>
-            </table>` : ''}
+            </table></div>` : ''}
         </div>
       </div>
 
       <div class="card mt-16">
         <div class="card-title">فروش به تفکیک غذا</div>
         ${d.topFoods.length ? `
-          <table class="data" style="min-width:0">
+          <div class="tbl-scroll"><table class="data" style="min-width:480px">
             <thead><tr><th>غذا</th><th class="num">تعداد</th><th class="num">درآمد</th><th class="num">بهای تمام‌شده</th><th class="num">سود</th></tr></thead>
             <tbody>
               ${d.topFoods.map((f) => `
@@ -117,13 +117,13 @@ async function load() {
                   <td class="num"><b class="${f.revenue - f.cost >= 0 ? 'text-success' : 'text-danger'}">${fmtMoney(f.revenue - f.cost)}</b></td>
                 </tr>`).join('')}
             </tbody>
-          </table>` : '<div class="text-muted text-sm">فروشی در این روز ثبت نشده</div>'}
+          </table></div>` : '<div class="text-muted text-sm">فروشی در این روز ثبت نشده</div>'}
       </div>
 
       ${d.purchases.length ? `
       <div class="card mt-16">
         <div class="card-title">خریدهای روز</div>
-        <table class="data" style="min-width:0">
+        <div class="tbl-scroll"><table class="data" style="min-width:440px">
           <thead><tr><th>تأمین‌کننده</th><th class="num">مبلغ</th><th class="num">پرداخت</th><th class="num">بدهی</th></tr></thead>
           <tbody>${d.purchases.map((pu) => `
             <tr>
@@ -133,7 +133,7 @@ async function load() {
               <td class="num">${fmtMoney(pu.remaining)}</td>
             </tr>`).join('')}
           </tbody>
-        </table>
+        </table></div>
       </div>` : ''}
     </div>`;
 }

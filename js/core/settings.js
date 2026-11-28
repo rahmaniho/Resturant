@@ -12,6 +12,7 @@ export const DEFAULT_SETTINGS = {
   theme: 'light', // light | dark
   initialCash: 0, // موجودی ابتدای صندوق (تومان)
   expenseCategories: ['اجاره', 'حقوق', 'قبوض', 'حمل‌ونقل', 'تعمیرات', 'لوازم آشپزخانه', 'بهداشتی', 'متفرقه'],
+  cardTerminals: [], // دستگاه‌های کارتخوان تعریف‌شده توسط مدیر
   recurringAuto: true, // ایجاد خودکار هزینه‌های دوره جاری
   lowStockAlerts: true,
   expiryAlertDays: 7,

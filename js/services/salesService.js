@@ -34,6 +34,20 @@ export async function createSale(input) {
   const warnings = [];
 
   for (const raw of rawItems) {
+    // قلم دلخواه خارج از منو — بدون اثر روی انبار و بهای تمام‌شده صفر
+    if (raw.custom === true || raw.foodId == null) {
+      const cname = String(raw.customName || raw.name || '').trim() || 'قلم دلخواه';
+      const cqty = num(raw.qty, 0);
+      if (!Number.isInteger(cqty) || cqty <= 0) throw new Error('تعداد باید عدد صحیح مثبت باشد');
+      const cprice = roundToman(num(raw.unitPrice, 0));
+      if (cprice < 0) throw new Error('قیمت نمی‌تواند منفی باشد');
+      items.push({
+        foodId: null, foodName: cname, categoryId: null, custom: true,
+        qty: cqty, unitPrice: cprice, total: roundToman(cprice * cqty),
+        costPerServing: 0, cost: 0,
+      });
+      continue;
+    }
     const food = foodMap.get(raw.foodId);
     if (!food) throw new Error('غذایی در منو یافت نشد؛ منو را بررسی کنید');
     if (food.active === false) throw new Error(`«${food.name}» غیرفعال است`);
@@ -85,9 +99,13 @@ export async function createSale(input) {
   const pay = validatePayments(total, input.payments || {});
   if (!pay.ok) throw new Error(pay.msg);
 
+  const termName = String(input.cardTerminal?.name || '').trim();
   const sale = {
     id: uid('sale'),
     date, time: nowTime(), ts: Date.now(),
+    cardTerminal: pay.card > 0 && termName
+      ? { id: String(input.cardTerminal.id || ''), name: termName }
+      : null,
     items, subtotal, discount, total,
     payments: { cash: pay.cash, card: pay.card, credit: pay.credit },
     cogs: roundToman(items.reduce((s, i) => s + i.cost, 0)),
@@ -148,7 +166,7 @@ export async function createSale(input) {
       value: {
         id: uid('cash'), date, time: sale.time, ts: Date.now(),
         type: 'in', amount: pay.card, category: 'فروش کارت‌خوان',
-        description: `کارت‌خوان — فروش ${sale.items.reduce((s, i) => s + i.qty, 0)} قلم`,
+        description: `کارت‌خوان${termName ? ` ${termName}` : ''} — فروش ${sale.items.reduce((s, i) => s + i.qty, 0)} قلم`,
         refType: 'saleCard', refId: sale.id, excludeFromCashbox: true,
       },
     });

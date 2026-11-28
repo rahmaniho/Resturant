@@ -112,6 +112,7 @@ export function buildReceiptElement(sale) {
       <div style="font-weight:700;margin-bottom:4px">شیوه پرداخت</div>
       ${num(sale.payments.cash, 0) > 0 ? `<div style="display:flex;justify-content:space-between;padding:2px 0"><span>نقدی</span><span dir="ltr">${fmtMoney(sale.payments.cash)} تومان</span></div>` : ''}
       ${num(sale.payments.card, 0) > 0 ? `<div style="display:flex;justify-content:space-between;padding:2px 0"><span>کارت‌خوان</span><span dir="ltr">${fmtMoney(sale.payments.card)} تومان</span></div>` : ''}
+      ${num(sale.payments.card, 0) > 0 && sale.cardTerminal?.name ? `<div style="display:flex;justify-content:space-between;padding:2px 0"><span>دستگاه: ${escapeHtml(sale.cardTerminal.name)}</span></div>` : ''}
       ${num(sale.payments.credit, 0) > 0 ? `<div style="display:flex;justify-content:space-between;padding:2px 0"><span>نسیه</span><span dir="ltr">${fmtMoney(sale.payments.credit)} تومان</span></div>` : ''}
       ${num(sale.payments.cash, 0) + num(sale.payments.card, 0) + num(sale.payments.credit, 0) === 0 ? '<div style="color:#999">—</div>' : ''}
       ${num(sale.creditRemaining, 0) > 0 ? `<div style="display:flex;justify-content:space-between;padding:4px 0 0;margin-top:4px;border-top:1px solid #eee;color:#b3261e"><span><b>مانده طلب مشتری</b></span><span dir="ltr"><b>${fmtMoney(sale.creditRemaining)} تومان</b></span></div>` : ''}

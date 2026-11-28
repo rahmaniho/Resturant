@@ -1179,6 +1179,213 @@ await test('شماره فاکتور فارسی در رسید + همگام‌سا
   }
 });
 
+
+/* ============================================================ */
+section('فروش دلخواه، کارتخوان و ویرایش انبار (مرحله جدید)');
+
+await test('فروش دلخواه خارج از منو: بدون اثر انبار، بهای تمام‌شده صفر', async () => {
+  const eggBefore = (await inv.listIngredients()).find((i) => i.id === ingEgg.id).stock;
+  const { sale } = await sales.createSale({
+    items: [{ custom: true, customName: 'خدمات بسته‌بندی', qty: 2, unitPrice: 50000 }],
+    payments: { cash: 100000 },
+  });
+  assert.equal(sale.total, 100000);
+  assert.equal(sale.cogs, 0, `cogs=${sale.cogs}`);
+  const item = sale.items[0];
+  assert.equal(item.foodId, null, 'foodId باید null باشد');
+  assert.equal(item.custom, true);
+  assert.equal(item.foodName, 'خدمات بسته‌بندی');
+  const eggAfter = (await inv.listIngredients()).find((i) => i.id === ingEgg.id).stock;
+  assert.equal(eggBefore, eggAfter, 'انبار نباید تغییر کند');
+});
+
+await test('نام دلخواه خالی → نام پیش‌فرض «قلم دلخواه»', async () => {
+  const { sale } = await sales.createSale({
+    items: [{ custom: true, qty: 1, unitPrice: 10000 }],
+    payments: { cash: 10000 },
+  });
+  assert.equal(sale.items[0].foodName, 'قلم دلخواه');
+});
+
+await test('کارتخوان: اسنپ‌شات دستگاه روی فروش + شرح صندوق با نام دستگاه', async () => {
+  const cash = await import('../js/services/cashService.js');
+  const { saveSettings, getSettings } = await import('../js/core/settings.js');
+  saveSettings({ cardTerminals: [{ id: 'term-test-1', name: 'کارتخوان جلوی میز' }] });
+  try {
+    const { sale } = await sales.createSale({
+      items: [{ custom: true, customName: 'قلم تست کارت', qty: 1, unitPrice: 75000 }],
+      payments: { card: 75000 },
+      cardTerminal: { id: 'term-test-1', name: 'کارتخوان جلوی میز' },
+    });
+    assert.ok(sale.cardTerminal, 'sale.cardTerminal ثبت نشد');
+    assert.equal(sale.cardTerminal.name, 'کارتخوان جلوی میز');
+    const entries = await cash.listCashEntries({});
+    const hit = entries.find((e) => e.refId === sale.id && e.refType === 'saleCard');
+    assert.ok(hit, 'ورودی صندوق فروش کارت یافت نشد');
+    assert.ok(hit.description.includes('کارتخوان جلوی میز'), `شرح صندوق: ${hit.description}`);
+  } finally {
+    saveSettings({ cardTerminals: [] });
+    assert.deepEqual(getSettings().cardTerminals, []);
+  }
+});
+
+await test('ویرایش حرکت ورود دستی: مقدار جدید روی موجودی اعمال می‌شود', async () => {
+  const ingX = await inv.addIngredient({ name: 'ماکارونی تست ویرایش', baseUnit: 'گرم' });
+  const r1 = await inv.manualIn({ ingredientId: ingX.id, qty: 1000, unit: 'گرم' });
+  assert.equal(r1.ingredient.stock, 1000);
+
+  const r2 = await inv.editMovement(r1.movement.id, { qty: 1500 });
+  assert.equal(r2.ingredient.stock, 1500, `stock=${r2.ingredient.stock}`);
+  assert.equal(r2.movement.qty, 1500);
+
+  const r3 = await inv.editMovement(r1.movement.id, { qty: 400 });
+  assert.equal(r3.ingredient.stock, 400);
+
+  // نامعتبر: صفر
+  await assert.rejects(() => inv.editMovement(r1.movement.id, { qty: 0 }), /مثبت/);
+  const ingAfter = (await inv.listIngredients()).find((i) => i.id === ingX.id);
+  assert.equal(ingAfter.stock, 400, 'موجودی نباید تغییر کند وقتی ویرایش رد می‌شود');
+});
+
+await test('ویرایش خروج/ضایعات و شمارش', async () => {
+  const ingY = await inv.addIngredient({ name: 'روغن تست ویرایش', baseUnit: 'لیتر' });
+  const rIn = await inv.manualIn({ ingredientId: ingY.id, qty: 5, unit: 'لیتر' });
+  const rOut = await inv.manualOut({ ingredientId: ingY.id, qty: 2, unit: 'لیتر' }); // stock 3
+  assert.equal(rOut.ingredient.stock, 3);
+
+  // ویرایش خروج: ۲ → ۱ (خروج کمتر → مانده بیشتر)
+  const rEdit = await inv.editMovement(rOut.movement.id, { qty: 1 });
+  assert.equal(rEdit.ingredient.stock, 4, `stock=${rEdit.ingredient.stock}`);
+
+  // منفی‌شدن موجودی هنگام ویرایش خروج رد می‌شود (مانده ۴، خروج ۹ → ۴−۹<۰)
+  await assert.rejects(() => inv.editMovement(rOut.movement.id, { qty: 9 }), /منفی/);
+  const ingYAfter = (await inv.listIngredients()).find((i) => i.id === ingY.id);
+  assert.equal(ingYAfter.stock, 4, 'موجودی با ویرایش ردشده نباید تغییر کند');
+
+  // ضایعات: مانده ۴ ← ضایعات ۱ → ۳؛ ویرایش به ۳ → ۳+(−۳−(−۱))=۱
+  const rW = await inv.recordWaste({ ingredientId: ingY.id, qty: 1, unit: 'لیتر' });
+  assert.equal(rW.ingredient.stock, 3);
+  const rW2 = await inv.editMovement(rW.movement.id, { qty: 3 });
+  assert.equal(rW2.ingredient.stock, 1, `waste edit stock=${rW2.ingredient.stock}`);
+
+  // شمارش: مانده ۱ ← شمارش واقعی ۱۰ (سیستمی ۱، دلتا +۹)
+  await inv.applyCount({ items: [{ ingredientId: ingY.id, countQty: 10 }] });
+  const cntMv = (await inv.listMovements()).find((m) => m.refType === 'count' && m.ingredientId === ingY.id);
+  assert.ok(cntMv, 'حرکت شمارش ثبت نشد');
+  assert.equal(cntMv.stockAfter, 10);
+  // ویرایش شمارش به ۱۲: سیستمی لحظه شمارش ۱ ← دلتای جدید +۱۱ ← مانده ۱۰+(۱۱−۹)=۱۲
+  const rC = await inv.editMovement(cntMv.id, { qty: 12 });
+  assert.equal(rC.ingredient.stock, 12, `count edit stock=${rC.ingredient.stock}`);
+});
+
+await test('حرکت‌های فروش/خرید قابل ویرایش مستقیم نیستند', async () => {
+  const saleMv = (await inv.listMovements()).find((m) => m.refType === 'sale' || m.refType === 'purchase');
+  assert.ok(saleMv, 'برای تست حرکت فروش/خرید لازم است');
+  await assert.rejects(() => inv.editMovement(saleMv.id, { qty: 1 }), /قابل ویرایش مستقیم/);
+});
+
+await test('تنظیمات: کارتخوان‌ها ذخیره و بازخوانی می‌شوند', async () => {
+  const { saveSettings, getSettings } = await import('../js/core/settings.js');
+  saveSettings({ cardTerminals: [{ id: 't-a', name: 'صندوق ۱' }, { id: 't-b', name: 'بیرون‌بر' }] });
+  try {
+    const s = getSettings();
+    assert.equal(s.cardTerminals.length, 2);
+    assert.equal(s.cardTerminals[1].name, 'بیرون‌بر');
+  } finally {
+    saveSettings({ cardTerminals: [] });
+  }
+});
+
+await test('DOM: دکمه فروش دلخواه در POS و ثبت آن در سبد', async () => {
+  await app.navigate('sales');
+  const page = document.getElementById('page');
+  const btn = page.querySelector('#btn-quick-sale');
+  assert.ok(btn, 'دکمه «فروش دلخواه» در نوار ابزار نیست');
+
+  btn.click();
+  const amount = document.querySelector('#qs-amount');
+  assert.ok(amount, 'مودال فروش دلخواه باز نشد');
+  amount.value = '83000';
+  document.querySelector('#qs-qty').value = '2';
+  document.querySelector('.modal [data-save]').click();
+
+  const line = page.querySelector('.cart-line');
+  assert.ok(line, 'قلم دلخواه به سبد اضافه نشد');
+  assert.ok(line.textContent.includes('دلخواه'), 'نشان «دلخواه» روی قلم نیست');
+
+  // پرداخت کامل نقدی و ثبت
+  page.querySelector('#pay-full').click();
+  const salesMod = await import('../js/services/salesService.js');
+  const before = (await salesMod.listSales({ date: U.todayJalali() })).length;
+  page.querySelector('#btn-submit-sale').click();
+  await new Promise((r) => setTimeout(r, 200));
+  const after = (await salesMod.listSales({ date: U.todayJalali() })).length;
+  assert.equal(after, before + 1, 'فروش دلخواه ثبت نشد');
+  const last = (await salesMod.listSales({ date: U.todayJalali() }))[0];
+  assert.equal(last.items[0].custom, true);
+  assert.equal(last.total, 166000, `total=${last.total}`);
+});
+
+await test('DOM: انتخاب کارتخوان هنگام پرداخت کارت', async () => {
+  const { saveSettings } = await import('../js/core/settings.js');
+  saveSettings({ cardTerminals: [{ id: 't-pos-1', name: 'کارتخوان پیشخوان' }] });
+  try {
+    await app.navigate('sales');
+    const page = document.getElementById('page');
+    page.querySelector('#btn-quick-sale').click();
+    document.querySelector('#qs-amount').value = '40000';
+    document.querySelector('.modal [data-save]').click();
+
+    const cardInput = page.querySelector('#pay-card');
+    assert.ok(cardInput, 'فیلد پرداخت کارت نیست');
+    cardInput.value = '40000';
+    cardInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+
+    const sel = page.querySelector('#pay-terminal');
+    assert.ok(sel, 'انتخاب‌گر کارتخوان بعد از پرداخت کارت ظاهر نشد');
+    assert.equal(sel.options.length, 1);
+    assert.equal(sel.options[0].textContent, 'کارتخوان پیشخوان');
+
+    const salesMod = await import('../js/services/salesService.js');
+    page.querySelector('#btn-submit-sale').click();
+    await new Promise((r) => setTimeout(r, 200));
+    const last = (await salesMod.listSales({ date: U.todayJalali() }))[0];
+    assert.ok(last.cardTerminal && last.cardTerminal.name === 'کارتخوان پیشخوان',
+      `cardTerminal=${JSON.stringify(last.cardTerminal)}`);
+  } finally {
+    saveSettings({ cardTerminals: [] });
+  }
+});
+
+await test('DOM: ویرایش حرکت انبار از جدول گردش', async () => {
+  await app.navigate('warehouse');
+  const page = document.getElementById('page');
+  const editBtn = page.querySelector('[data-edit]');
+  assert.ok(editBtn, 'دکمه ویرایش در جدول گردش نیست');
+  editBtn.click();
+  const qty = document.querySelector('#em-qty');
+  assert.ok(qty, 'مودال ویرایش حرکت باز نشد');
+  document.querySelector('.modal [data-cancel]').click();
+  assert.ok(!document.querySelector('.modal-backdrop'), 'مودال بسته نشد');
+});
+
+await test('DOM: تنظیمات — کارت کارتخوان‌ها و افزودن/حذف', async () => {
+  await app.navigate('settings');
+  const page = document.getElementById('page');
+  assert.ok(page.querySelector('#add-terminal'), 'دکمه افزودن کارتخوان در تنظیمات نیست');
+  page.querySelector('#add-terminal').click();
+  await new Promise((r) => setTimeout(r, 150));
+  const { getSettings, saveSettings } = await import('../js/core/settings.js');
+  try {
+    assert.equal(getSettings().cardTerminals.length, 1, 'کارتخوان افزوده نشد');
+    const page2 = document.getElementById('page');
+    assert.ok(page2.querySelector('.term-name'), 'فیلد نام کارتخوان نیست');
+    assert.ok(page2.querySelector('.term-del'), 'دکمه حذف کارتخوان نیست');
+  } finally {
+    saveSettings({ cardTerminals: [] });
+  }
+});
+
 /* ============================================================ */
 console.log('\n════════════════════════════════');
 console.log(`نتیجه: ${passed} موفق | ${failed} ناموفق`);

@@ -745,7 +745,21 @@ table.data .row-actions { display: inline-flex; gap: 5px; }
 /* ============================================================
    موبایل — تجربه کاملاً موبایل‌فرندلی (لمسی، تمام‌عرض، امن)
    ============================================================ */
+/* اسکرول افقی جدول داخل کارت (گزارش روزانه و…) — تمام‌عرض روی موبایل */
+.tbl-scroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
 @media (max-width: 560px) {
+  /* چیدمان دوستونه: در موبایل تک‌ستونه مطلق (بدون اورفلو) */
+  .grid-2 { grid-template-columns: 1fr; }
+  .tbl-scroll {
+    margin: 0 -14px;
+    padding: 0 14px;
+  }
+  .export-sheet { padding: 14px 12px; }
+
   /* انتخابگر تاریخ: تمام‌عرض با هدف‌های لمسی بزرگ */
   .date-picker { width: 100% !important; }
   .date-picker select {
@@ -758,7 +772,17 @@ table.data .row-actions { display: inline-flex; gap: 5px; }
   /* دکمه‌ها و چیپ‌ها: حداقل ۴۴px برای انگشت */
   .btn { min-height: 44px; padding: 11px 17px; font-size: 14.5px; }
   .btn-sm { min-height: 40px; padding: 9px 14px; font-size: 13.5px; }
-  .chip { padding: 10px 16px; font-size: 13.5px; }
+  .chip { padding: 10px 16px; font-size: 13.5px; flex: none; white-space: nowrap; }
+
+  /* چیپ‌های دسته در فروش: یک ردیف افقی اسکرول‌شونده به‌جای چند ردیف شکسته */
+  .cat-chips {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-bottom: 6px;
+  }
+  .cat-chips::-webkit-scrollbar { display: none; }
   .input, .select, .textarea { min-height: 46px; font-size: 16px; }
   .field label { font-size: 13px; }
 

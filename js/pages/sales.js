@@ -4,7 +4,8 @@
 
 import { listCategories, listFoods } from '../services/menuService.js';
 import { createSale, listSales, deleteSale, receiveCredit, outstandingCredits } from '../services/salesService.js';
-import { ICONS, icon, toast, confirmDialog, buildTable, emptyState, openModal, datePickerHTML } from '../ui/components.js';
+import { ICONS, icon, toast, confirmDialog, buildTable, emptyState, openModal, datePickerHTML, fieldText, fieldNum } from '../ui/components.js';
+import { getSettings } from '../core/settings.js';
 import { exportReceipt, printReceipt } from '../core/receipt.js';
 import { fmtMoney, fmtDate, fmtDateLong, toFa, toEn, num, normalize, todayJalali, escapeHtml, roundToman, formatNumInput } from '../core/utils.js';
 
@@ -25,6 +26,7 @@ function saveDraft() {
       discount: state.discount,
       payments: state.payments,
       customer: state.customer,
+      terminalId: state.terminalId || null,
       savedAt: Date.now(),
     }));
   } catch { /* noop */ }
@@ -45,7 +47,7 @@ export async function render(root) {
 
   // بازیابی پیش‌نویس سبد (فقط اقلامی که هنوز در منو هستند)
   const draft = loadDraft();
-  const draftItems = draft ? draft.items.filter((i) => foods.some((f) => f.id === i.foodId)) : [];
+  const draftItems = draft ? draft.items.filter((i) => i.custom || foods.some((f) => f.id === i.foodId)) : [];
 
   state = {
     cats, foods,
@@ -57,6 +59,7 @@ export async function render(root) {
       ? { cash: num(draft.payments?.cash, 0), card: num(draft.payments?.card, 0), credit: num(draft.payments?.credit, 0) }
       : { cash: 0, card: 0, credit: 0 },
     customer: draft && draft.customer ? { name: draft.customer.name || '', phone: draft.customer.phone || '' } : { name: '', phone: '' },
+    terminalId: draft?.terminalId || null,
     listDate: todayJalali(),
     sales: await listSales({ date: todayJalali() }),
     outstanding,
@@ -73,10 +76,11 @@ export async function render(root) {
             <div class="card-title">
               ${icon('menuBook')} انتخاب غذا
               <div class="spacer"></div>
-              <div class="search-box" style="position:relative;min-width:200px">
+              <div class="search-box" style="position:relative;min-width:170px">
                 ${icon('search')}
                 <input class="input" id="food-search" placeholder="جست‌وجوی غذا…" style="padding-right:36px" />
               </div>
+              <button class="btn btn-outline btn-sm" id="btn-quick-sale" type="button" title="فروش با مبلغ دلخواه خارج از منو">${icon('plus')} فروش دلخواه</button>
             </div>
             <div class="cat-chips" id="cat-chips"></div>
             <div class="food-grid" id="food-grid"></div>
@@ -86,7 +90,7 @@ export async function render(root) {
             <div class="card-title">
               ${icon('cart')} سوابق فروش
               <div class="spacer"></div>
-              <input class="input" id="list-date" dir="ltr" style="width:140px;min-height:36px;padding:5px 10px" value="${state.listDate}" placeholder="1405-08-03" title="تاریخ سوابق فروش" />
+              <input class="input" id="list-date" dir="ltr" style="width:140px;min-height:36px;padding:5px 10px" value="${toFa(state.listDate)}" placeholder="1405-08-03" title="تاریخ سوابق فروش" />
               <button class="btn btn-outline btn-sm" id="btn-excel" type="button">${icon('excel')} اکسل</button>
             </div>
             <div id="credit-bar" class="mb-8"></div>
@@ -117,7 +121,7 @@ export async function render(root) {
 
   const dateInput = root.querySelector('#list-date');
   dateInput?.addEventListener('change', async () => {
-    const v = normalize(dateInput.value);
+    const v = toEn(dateInput.value).trim();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) { toast('تاریخ را با قالب 1405-08-03 وارد کنید', 'warn'); return; }
     state.listDate = v;
     state.sales = await listSales({ date: v });
@@ -146,6 +150,11 @@ export async function render(root) {
       })));
       toast('فایل اکسل ساخته شد');
     });
+  });
+
+  document.getElementById('btn-quick-sale')?.addEventListener('click', quickSaleModal);
+  document.getElementById('fab-go')?.addEventListener('click', () => {
+    document.getElementById('cart-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
 
   renderCreditBar();
@@ -248,10 +257,6 @@ function receiveModal(sale) {
 async function refreshAfterChange() {
   state.sales = await listSales({ date: state.listDate });
   state.outstanding = await outstandingCredits();
-  document.getElementById('fab-go')?.addEventListener('click', () => {
-    document.getElementById('cart-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  });
-
   renderCreditBar();
   renderSalesList();
 }
@@ -316,6 +321,34 @@ function renderFoods() {
   el.querySelectorAll('[data-food]').forEach((b) => b.addEventListener('click', () => addToCart(b.dataset.food)));
 }
 
+/** فروش دلخواه — قلم خارج از لیست منو با مبلغ و متن آزاد */
+function quickSaleModal() {
+  const content = document.createElement('div');
+  content.innerHTML = `
+    <div class="form-grid">
+      ${fieldText({ id: 'qs-name', label: 'نام دلخواه (اختیاری)', placeholder: 'مثلاً خدمات اضافه، بسته‌بندی…' })}
+      ${fieldNum({ id: 'qs-amount', label: 'مبلغ (تومان)', placeholder: '0' })}
+      ${fieldNum({ id: 'qs-qty', label: 'تعداد', value: '1', placeholder: '1' })}
+    </div>
+    <div class="text-sm text-muted mt-8">این قلم خارج از لیست منو ثبت می‌شود، روی انبار اثری ندارد و بهای تمام‌شده آن صفر است.</div>`;
+  const modal = openModal({
+    title: 'فروش دلخواه (خارج از منو)',
+    content,
+    footer: `<button class="btn btn-primary" data-save type="button">افزودن به سبد</button><button class="btn btn-outline" data-cancel type="button">انصراف</button>`,
+  });
+  modal.foot.querySelector('[data-cancel]').addEventListener('click', modal.close);
+  modal.foot.querySelector('[data-save]').addEventListener('click', () => {
+    const name = content.querySelector('#qs-name').value.trim() || 'قلم دلخواه';
+    const amount = num(content.querySelector('#qs-amount').value, 0);
+    const qty = Math.max(1, Math.round(num(content.querySelector('#qs-qty').value, 1)));
+    if (amount <= 0) { toast('مبلغ را وارد کنید', 'warn'); return; }
+    state.cart.push({ custom: true, foodId: null, name, price: roundToman(amount), qty });
+    modal.close();
+    renderCart();
+    toast(`«${name}» به سبد اضافه شد`, 'success');
+  });
+}
+
 function addToCart(foodId) {
   const food = state.foods.find((f) => f.id === foodId);
   if (!food) return;
@@ -348,7 +381,7 @@ function renderCart() {
       <div class="cart-lines">
         ${state.cart.map((l, i) => `
           <div class="cart-line" data-i="${i}">
-            <div class="cl-name">${escapeHtml(l.name)}<small>${fmtMoney(l.price)} × ${toFa(l.qty)}</small></div>
+            <div class="cl-name">${l.custom ? `<span class="badge gold" style="margin-left:4px">دلخواه</span>` : ''}${escapeHtml(l.name)}<small>${fmtMoney(l.price)} × ${toFa(l.qty)}</small></div>
             <div class="qty-box">
               <button data-dec type="button">−</button>
               <span>${toFa(l.qty)}</span>
@@ -371,6 +404,13 @@ function renderCart() {
         <div class="field"><label>کارت‌خوان</label><input class="input num" id="pay-card" inputmode="decimal" value="${p.card ? formatNumInput(p.card) : ''}" placeholder="0" /></div>
         <div class="field"><label>نسیه</label><input class="input num" id="pay-credit" inputmode="decimal" value="${p.credit ? formatNumInput(p.credit) : ''}" placeholder="0" /></div>
       </div>
+      ${(getSettings().cardTerminals || []).length && num(p.card, 0) > 0 ? `
+        <div class="field mt-8">
+          <label>کارت‌خوان تسویه‌شده</label>
+          <select class="input" id="pay-terminal">
+            ${(getSettings().cardTerminals || []).map((tm, ti) => `<option value="${escapeHtml(tm.id)}"${state.terminalId === tm.id || (!state.terminalId && ti === 0) ? ' selected' : ''}>${escapeHtml(tm.name)}</option>`).join('')}
+          </select>
+        </div>` : ''}
       <div class="flex mt-8" style="justify-content:space-between">
         <span class="text-sm ${paySum === total ? 'text-success' : 'text-danger'}">جمع پرداخت: ${fmtMoney(paySum)}</span>
         <button class="btn btn-ghost btn-sm" id="pay-full" type="button">پرداخت کامل نقدی</button>
@@ -409,6 +449,11 @@ function renderCart() {
       try { next?.setSelectionRange(pos, pos); } catch { /* noop */ }
     });
   };
+  el.querySelector('#pay-terminal')?.addEventListener('change', (e) => {
+    state.terminalId = e.target.value;
+    saveDraft();
+  });
+
   bindNum('#discount-input', (v) => { state.discount = v; });
   bindNum('#pay-cash', (v) => { state.payments.cash = v; });
   bindNum('#pay-card', (v) => { state.payments.card = v; });
@@ -435,6 +480,7 @@ function renderCart() {
     state.discount = 0;
     state.payments = { cash: 0, card: 0, credit: 0 };
     state.customer = { name: '', phone: '' };
+    state.terminalId = null;
     renderCart();
   });
 
@@ -446,16 +492,25 @@ async function submitSale() {
   if (!state.cart.length) return;
 
   try {
+    const terminals = getSettings().cardTerminals || [];
+    const cardAmt = num(state.payments.card, 0);
+    let term = terminals.find((tm) => tm.id === state.terminalId) || null;
+    if (cardAmt > 0 && !term && terminals.length) term = terminals[0];
     const { sale, warnings } = await createSale({
-      items: state.cart.map((c) => ({ foodId: c.foodId, qty: c.qty, unitPrice: c.price })),
+      items: state.cart.map((c) => ({
+        foodId: c.foodId, qty: c.qty, unitPrice: c.price,
+        custom: !!c.custom, customName: c.name,
+      })),
       discount: state.discount,
       payments: state.payments,
       customer: { name: state.customer.name, phone: state.customer.phone },
+      cardTerminal: cardAmt > 0 && term ? { id: term.id, name: term.name } : null,
     });
     state.cart = [];
     state.discount = 0;
     state.payments = { cash: 0, card: 0, credit: 0 };
     state.customer = { name: '', phone: '' };
+    state.terminalId = null;
     await refreshAfterChange();
     renderCart();
     toast(`فروش ${fmtMoney(sale.total)} تومان ثبت شد`, 'success');
@@ -562,6 +617,7 @@ export function showSaleDetail(s) {
       <div class="s-row sub"><span class="label">مبلغ کل</span><span class="mono-num">${fmtMoney(s.total)}</span></div>
       <div class="s-row"><span class="label">نقدی</span><span class="mono-num">${fmtMoney(s.payments.cash)}</span></div>
       <div class="s-row"><span class="label">کارت‌خوان</span><span class="mono-num">${fmtMoney(s.payments.card)}</span></div>
+      ${s.cardTerminal?.name && num(s.payments.card, 0) > 0 ? `<div class="s-row"><span class="label">دستگاه</span><span>${escapeHtml(s.cardTerminal.name)}</span></div>` : ''}
       <div class="s-row"><span class="label">نسیه</span><span class="mono-num">${fmtMoney(s.payments.credit)}</span></div>
       <div class="s-row"><span class="label">بهای تمام‌شده</span><span class="mono-num text-danger">−${fmtMoney(s.cogs)}</span></div>
       <div class="s-row total"><span class="label">سود ناخالص</span><span class="mono-num">${fmtMoney(s.total - s.cogs)}</span></div>

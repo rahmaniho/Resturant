@@ -5,6 +5,7 @@
 import {
   listIngredients, listMovements, manualIn, manualOut,
   recordWaste, applyCount, expiryList, lowStockList, toBaseQty, unitsFor,
+  editMovement,
 } from '../services/inventoryService.js';
 import {
   icon, toast, confirmDialog, buildTable, emptyState, openModal,
@@ -91,6 +92,9 @@ function renderMovements(el) {
       { key: 'note', label: 'شرح' },
       { key: 'stockAfterText', label: 'موجودی بعد', cls: 'num' },
     ],
+    rowActions: (r) => ['manual', 'waste', 'count'].includes(r.refType)
+      ? `<button class="btn btn-outline btn-sm" data-edit="${r.id}" type="button">${icon('edit')} ویرایش</button>`
+      : '<span class="text-muted text-sm">—</span>',
     rows: ctx.movs.map((m) => ({
       ...m,
       qtyText: `${m.qty > 0 ? '+' : ''}${fmtQty(m.qty)}`,
@@ -103,6 +107,47 @@ function renderMovements(el) {
   });
   el.innerHTML = '';
   el.appendChild(table);
+  table.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => {
+    const mv = ctx.movs.find((m) => m.id === b.dataset.edit);
+    if (mv) openMovementEdit(mv);
+  }));
+}
+
+/* ---------- ویرایش حرکت ---------- */
+
+function openMovementEdit(mv) {
+  const isCount = mv.type === 'adjust';
+  const ing = ctx.ings.find((i) => i.id === mv.ingredientId);
+  const absOld = Math.abs(Number(mv.qty));
+  const shown = isCount ? Number(mv.stockAfter) : absOld;
+  const content = document.createElement('div');
+  content.innerHTML = `
+    <div class="form-grid">
+      ${fieldNum({ id: 'em-qty', label: isCount ? 'مقدار شمارش‌شده جدید' : 'مقدار جدید', value: String(shown) })}
+      ${fieldDate({ id: 'em-date', label: 'تاریخ', value: mv.date })}
+    </div>
+    <div class="mt-8">${fieldText({ id: 'em-note', label: 'شرح', value: mv.note || '' })}</div>
+    ${ing ? `<div class="alert info mt-8">${icon('info')}<div>موجودی فعلی «${escapeHtml(ing.name)}»: <b>${fmtQty(ing.stock)} ${escapeHtml(ing.baseUnit)}</b> — تفاوت مقدار جدید با مقدار قبلی روی آن اعمال می‌شود.</div></div>` : ''}
+    <div class="alert warn mt-8">${icon('alert')}<div>فقط حرکت‌های دستی، ضایعات و شمارش قابل ویرایش‌اند؛ خرید و فروش از بخش خودشان اصلاح می‌شوند.</div></div>`;
+
+  const modal = openModal({
+    title: 'ویرایش حرکت انبار',
+    content,
+    footer: `<button class="btn btn-primary" data-save type="button">ذخیره تغییرات</button><button class="btn btn-ghost" data-cancel type="button">انصراف</button>`,
+  });
+  modal.foot.querySelector('[data-cancel]').addEventListener('click', modal.close);
+  modal.foot.querySelector('[data-save]').addEventListener('click', async () => {
+    try {
+      await editMovement(mv.id, {
+        qty: content.querySelector('#em-qty').value,
+        date: toEn(content.querySelector('#em-date').value).trim(),
+        note: content.querySelector('#em-note').value,
+      });
+      modal.close();
+      toast('حرکت ویرایش شد');
+      await render(document.getElementById('page'));
+    } catch (e) { toast(e.message, 'error'); }
+  });
 }
 
 function renderExpiry(el) {

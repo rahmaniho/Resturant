@@ -4,7 +4,7 @@
 
 import * as db from '../core/db.js';
 import { wacIn, wacOut, wacReverse } from '../core/money.js';
-import { uid, num, normalize, todayJalali, nowTime, addDaysJalali } from '../core/utils.js';
+import { uid, num, normalize, todayJalali, nowTime, addDaysJalali, isValidJalali, roundToman } from '../core/utils.js';
 
 export const BASE_UNITS = ['گرم', 'میلی‌لیتر', 'عدد', 'کیلوگرم', 'لیتر'];
 /** عوامل تبدیل نسبت به واحد پایه (کیلوگرم→گرم ۱۰۰۰ و…) — در لایه انتخاب واحد استفاده می‌شود */
@@ -115,6 +115,80 @@ export async function deleteIngredient(id) {
   await db.del('ingredients', id);
   await db.logHistory({ entity: 'ingredients', entityId: id, action: 'delete', before });
   return true;
+}
+
+/**
+ * ویرایش حرکت انبار — فقط دستی (manual)، ضایعات (waste) و شمارش (count).
+ * qty ذخیره‌شده علامت‌دار است: ورود +، خروج/ضایعات −، شمارش دلتا (±).
+ * تفاوت مقدار جدید با مقدار قبلی روی موجودی فعلی اعمال می‌شود؛ میانگین موزون
+ * دست نمی‌خورد و گردشِ ثبت‌شده همیشه با مانده سازگار می‌ماند.
+ */
+export async function editMovement(id, patch) {
+  const mv = await db.get('movements', id);
+  if (!mv) throw new Error('حرکت یافت نشد');
+  if (!['manual', 'waste', 'count'].includes(mv.refType)) {
+    throw new Error('این حرکت مرتبط با فروش/خرید است و قابل ویرایش مستقیم نیست');
+  }
+  const ing = await db.get('ingredients', mv.ingredientId);
+  if (!ing) throw new Error('ماده اولیه یافت نشد');
+
+  const oldSigned = Number(mv.qty);
+  const absOld = Math.abs(oldSigned);
+  const input = num(patch.qty, NaN);
+  if (!Number.isFinite(input) || input <= 0) throw new Error('مقدار باید عدد مثبت باشد');
+
+  let newSigned;
+  if (mv.type === 'in') newSigned = input;
+  else if (mv.type === 'out' || mv.type === 'waste') newSigned = -input;
+  else {
+    // شمارش: ورودی = مقدار شمارش‌شده جدید.
+    // سیستمیِ لحظه شمارش = stockAfter − دلتای همان حرکت؛ دلتای جدید نسبت به همان سیستمی.
+    const sysAtCount = Number((Number(mv.stockAfter) - oldSigned).toFixed(3));
+    newSigned = Number((input - sysAtCount).toFixed(3));
+  }
+
+  let date = mv.date;
+  if (patch.date != null && String(patch.date).trim() !== '') {
+    date = normalize(String(patch.date)).slice(0, 10);
+    const p = date.split('-').map(Number);
+    if (p.length !== 3 || p.some((n) => !Number.isFinite(n)) || !isValidJalali(p[0], p[1], p[2])) {
+      throw new Error('تاریخ نامعتبر (مثال: 1405-08-15)');
+    }
+  }
+  const note = patch.note != null ? String(patch.note).trim() : mv.note;
+
+  const newStockRaw = Number((Number(ing.stock) + (newSigned - oldSigned)).toFixed(3));
+  if (newStockRaw < -1e-9) throw new Error('موجودی جدید ماده اولیه نمی‌تواند منفی باشد؛ مقدار را کمتر کنید');
+  const finalStock = Math.max(0, newStockRaw);
+
+  const wac = Number(mv.wacAfter ?? ing.wac ?? 0);
+  let value = null;
+  if (mv.value != null) {
+    if (mv.type === 'in') {
+      // حفظ بهای واحد اصلی (ارزش ÷ مقدار قبلی)
+      value = roundToman(absOld > 0 ? (Number(mv.value) / absOld) * input : 0);
+    } else {
+      value = roundToman(Math.abs(newSigned) * wac);
+    }
+  }
+
+  const next = {
+    ...mv,
+    qty: Number(newSigned.toFixed(3)),
+    stockAfter: finalStock,
+    date,
+    note,
+    value: value == null ? null : Number(value.toFixed(0)),
+    updatedAt: Date.now(),
+  };
+
+  await db.writeBatch([
+    { store: 'movements', value: next },
+    { store: 'ingredients', value: { ...ing, stock: finalStock, updatedAt: Date.now() } },
+  ]);
+  await db.logHistory({ entity: 'movements', entityId: id, action: 'update', before: mv, after: next, note: 'ویرایش حرکت انبار' });
+
+  return { movement: next, ingredient: { ...ing, stock: finalStock } };
 }
 
 /* ---------- گردش انبار ---------- */
