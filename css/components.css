@@ -484,13 +484,18 @@ table.data .row-actions { display: inline-flex; gap: 5px; }
 /* ---------- کارت غذا (صفحه فروش) ---------- */
 .pos-layout {
   display: grid;
-  grid-template-columns: 1fr 340px;
+  /* minmax(0,…) تا min-content یک فرزند پهن (چیپ‌های nowrap موبایل)
+     ردیف را منفجر نکند و اورفلوی افقی ایجاد نشود. */
+  grid-template-columns: minmax(0, 1fr) 340px;
   gap: 16px;
   align-items: start;
 }
+.pos-layout > * {
+  min-width: 0;
+}
 
 @media (max-width: 1100px) {
-  .pos-layout { grid-template-columns: 1fr; }
+  .pos-layout { grid-template-columns: minmax(0, 1fr); }
 }
 
 .cat-chips {
@@ -636,6 +641,7 @@ table.data .row-actions { display: inline-flex; gap: 5px; }
 
 /* ---------- نمودار‌ها ---------- */
 .chart-box { position: relative; height: 300px; }
+.chart-box canvas { max-width: 100%; }
 .chart-box.sm { height: 240px; }
 .chart-box.lg { height: 340px; }
 
@@ -763,6 +769,7 @@ table.data .row-actions { display: inline-flex; gap: 5px; }
   .cat-chips {
     flex-wrap: nowrap;
     overflow-x: auto;
+    min-width: 0;
     -webkit-overflow-scrolling: touch;
     scrollbar-width: none;
     padding-bottom: 6px;
@@ -773,7 +780,7 @@ table.data .row-actions { display: inline-flex; gap: 5px; }
 
 @media (max-width: 560px) {
   /* چیدمان دوستونه: در موبایل تک‌ستونه مطلق (بدون اورفلو) */
-  .grid-2 { grid-template-columns: 1fr; }
+  .grid-2 { grid-template-columns: minmax(0, 1fr); }
   .tbl-scroll {
     margin: 0 -14px;
     padding: 0 14px;
@@ -870,19 +877,20 @@ table.data .row-actions { display: inline-flex; gap: 5px; }
    چیدمان موبایل را اجباری می‌کنیم. فقط با کلاس html.phone-wide
    فعال می‌شود (روی دسکتاپ واقعی هرگز فعال نمی‌شود).
    ============================================================ */
-html.phone-wide .pos-layout { grid-template-columns: 1fr; gap: 12px; }
+html.phone-wide .pos-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
 html.phone-wide .cart-panel { position: static; }
 html.phone-wide .food-grid { grid-template-columns: repeat(auto-fill, minmax(142px, 1fr)); gap: 9px; }
 html.phone-wide .cat-chips {
   flex-wrap: nowrap;
   overflow-x: auto;
+  min-width: 0;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
   padding-bottom: 6px;
 }
 html.phone-wide .cat-chips::-webkit-scrollbar { display: none; }
 html.phone-wide .chip { flex: none; white-space: nowrap; padding: 10px 16px; font-size: 13.5px; }
-html.phone-wide .grid-2 { grid-template-columns: 1fr; }
+html.phone-wide .grid-2 { grid-template-columns: minmax(0, 1fr); }
 html.phone-wide .btn { min-height: 44px; padding: 11px 17px; font-size: 14.5px; }
 html.phone-wide .btn-sm { min-height: 40px; padding: 9px 14px; font-size: 13.5px; }
 html.phone-wide .input,

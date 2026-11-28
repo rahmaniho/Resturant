@@ -1488,6 +1488,38 @@ await test('JS گارد موبایل فعال است و جست‌وجوی POS ا
   assert.ok(/flex:\s*1 1 150px/.test(salesSrc), 'search-box انعطاف‌پذیر نیست');
 });
 
+await test('ردیف‌های گرید POS در برابر min-content چیپ‌ها منفجر نمی‌شوند', () => {
+  const css = fs.readFileSync(path.join(root, 'css/components.css'), 'utf8');
+  const m = css.match(/\.pos-layout \{[\s\S]*?\}/);
+  assert.ok(m, 'بلاک .pos-layout پیدا نشد');
+  assert.ok(m[0].includes('minmax(0, 1fr)'), 'ستون اول pos-layout هنوز 1fr خام است');
+  assert.ok(/\.pos-layout > \* \{\s*min-width: 0;\s*\}/.test(css), 'min-width:0 برای فرزندان pos-layout نیست');
+  assert.ok(/\.pos-layout \{ grid-template-columns: minmax\(0, 1fr\); \}/.test(css), 'ستون تک‌ستونه (≤1100) مین‌عرض ندارد');
+  assert.ok(css.includes('html.phone-wide .pos-layout { grid-template-columns: minmax(0, 1fr);'), 'گارد phone-wide pos-layout مین‌عرض ندارد');
+});
+
+await test('چیپ‌های nowrap موبایل (≤992 و phone-wide) min-width:0 دارند', () => {
+  const css = fs.readFileSync(path.join(root, 'css/components.css'), 'utf8');
+  const m992 = css.match(/@media \(max-width: 992px\) \{[\s\S]*?\n\}/);
+  assert.ok(m992, 'بلاک ≤992 پیدا نشد');
+  const chips992 = m992[0].match(/\.cat-chips \{[\s\S]*?\}/);
+  assert.ok(chips992 && chips992[0].includes('min-width: 0'), 'cat-chips در ≤992 min-width:0 ندارد');
+  const pw = css.match(/html\.phone-wide \.cat-chips \{[\s\S]*?\}/);
+  assert.ok(pw && pw[0].includes('min-width: 0'), 'cat-chips در phone-wide min-width:0 ندارد');
+});
+
+await test('grid-2 موبایل و جعبه نمودارها اورفلوی افقی نمی‌سازند', () => {
+  const css = fs.readFileSync(path.join(root, 'css/components.css'), 'utf8');
+  const blocks560 = [...css.matchAll(/@media \(max-width: 560px\) \{[\s\S]*?\n\}/g)];
+  assert.ok(blocks560.length >= 1, 'بلاک ≤560 پیدا نشد');
+  assert.ok(
+    blocks560.some((b) => /\.grid-2 \{ grid-template-columns: minmax\(0, 1fr\); \}/.test(b[0])),
+    'grid-2 در ≤560 مین‌عرض ندارد',
+  );
+  assert.ok(css.includes('html.phone-wide .grid-2 { grid-template-columns: minmax(0, 1fr); }'), 'grid-2 در phone-wide مین‌عرض ندارد');
+  assert.ok(/\.chart-box canvas \{ max-width: 100%; \}/.test(css), 'canvas نمودار به عرض جعبه محدود نیست');
+});
+
 /* ============================================================ */
 console.log('\n════════════════════════════════');
 console.log(`نتیجه: ${passed} موفق | ${failed} ناموفق`);
