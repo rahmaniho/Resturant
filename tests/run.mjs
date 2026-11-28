@@ -1448,6 +1448,46 @@ await test('ثبت سرویس‌ورکر + نسخه‌بندی کش + متادی
   assert.ok(html.includes('apple-touch-icon'), 'آیکون اپل نیست');
 });
 
+
+/* ============================================================ */
+section('موبایل POS — بدون اورفلو و گارد حالت دسکتاپ');
+
+await test('card-title اجازه شکستن خط دارد (ردیف عنوان+جست‌وجو+دکمه از عرض موبایل رد نمی‌شود)', () => {
+  const css = fs.readFileSync(path.join(root, 'css/components.css'), 'utf8');
+  const m = css.match(/\.card-title \{[^}]*\}/s);
+  assert.ok(m, '规则 .card-title پیدا نشد');
+  assert.ok(m[0].includes('flex-wrap: wrap'), 'flex-wrap: wrap روی .card-title نیست');
+});
+
+await test('pay-grid با minmax(0,1fr) — کف عرضی اینپوت‌ها اورفلو نمی‌سازد', () => {
+  const css = fs.readFileSync(path.join(root, 'css/components.css'), 'utf8');
+  assert.ok(css.includes('grid-template-columns: repeat(3, minmax(0, 1fr))'), 'pay-grid هنوز 1fr خام است');
+  assert.ok(/\.pay-grid \.field \{ min-width: 0; \}/.test(css), 'pay-grid .field min-width:0 ندارد');
+});
+
+await test('چیپ‌های دسته در ≤992 اسکرول تک‌صفحه‌اند + گارد phone-wide کامل است', () => {
+  const css = fs.readFileSync(path.join(root, 'css/components.css'), 'utf8');
+  const m992 = css.match(/@media \(max-width: 992px\) \{[\s\S]*?\n\}/);
+  assert.ok(m992, 'بلاک ≤992 پیدا نشد');
+  assert.ok(m992[0].includes('.cat-chips'), 'اسکرول چیپ‌ها در ≤992 نیست');
+  assert.ok(m992[0].includes('overflow-x: auto'), 'overflow-x برای چیپ‌ها نیست');
+  // گارد phone-wide: هر دو فایل
+  const base = fs.readFileSync(path.join(root, 'css/base.css'), 'utf8');
+  assert.ok(base.includes('html.phone-wide #sidebar'), 'گارد sidebar در base.css نیست');
+  assert.ok(css.includes('html.phone-wide .pos-layout'), 'گارد pos-layout در components.css نیست');
+  assert.ok(css.includes('html.phone-wide .food-grid'), 'گارد food-grid نیست');
+});
+
+await test('JS گارد موبایل فعال است و جست‌وجوی POS این‌لاین min-width ندارد', () => {
+  const appSrc = fs.readFileSync(path.join(root, 'js/app.js'), 'utf8');
+  assert.ok(appSrc.includes('function syncPhoneWide'), 'syncPhoneWide در app.js نیست');
+  assert.ok(appSrc.includes('pointer: coarse'), 'تشخیص لمسی وجود ندارد');
+  assert.ok(appSrc.includes("classList.toggle('phone-wide'"), 'toggle کلاس phone-wide نیست');
+  const salesSrc = fs.readFileSync(path.join(root, 'js/pages/sales.js'), 'utf8');
+  assert.ok(!salesSrc.includes('min-width:170px'), 'min-width:170px این‌لاین هنوز در POS هست');
+  assert.ok(/flex:\s*1 1 150px/.test(salesSrc), 'search-box انعطاف‌پذیر نیست');
+});
+
 /* ============================================================ */
 console.log('\n════════════════════════════════');
 console.log(`نتیجه: ${passed} موفق | ${failed} ناموفق`);

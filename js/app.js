@@ -224,6 +224,11 @@ export async function initApp() {
   // راهنمای استفاده
   document.getElementById('btn-guide')?.addEventListener('click', openGuide);
 
+  // گارد موبایل + تطبیق با تغییر اندازه پنجره/چرخش
+  syncPhoneWide();
+  window.addEventListener('resize', syncPhoneWide);
+  window.addEventListener('orientationchange', syncPhoneWide);
+
   // یادآوری پشتیبان‌گیری (یک بار در هر نشست)
   remindBackup();
 
@@ -231,6 +236,20 @@ export async function initApp() {
   const initial = pathFromHash();
   const mod = PAGE_MODULES.find((m) => m.path === initial) || dashboard;
   await renderPage(mod);
+}
+
+/**
+ * گارد موبایل: مرورگر تلفن با عرض دید >992 (حالت «نسخه دسکتاپ» یا
+ * زوم-out) → کلاس phone-wide تا چیدمان موبایل (سایدبار کشویی، تک‌ستونه)
+ * اجباری شود. روی دسکتاپ واقعی (نشانگر دقیق) هرگز فعال نمی‌شود.
+ */
+function syncPhoneWide() {
+  try {
+    const touch = window.matchMedia('(pointer: coarse)').matches;
+    const phoneScreen = Math.min(window.screen.width, window.screen.height) <= 640;
+    const wideView = window.innerWidth > 992;
+    document.documentElement.classList.toggle('phone-wide', touch && phoneScreen && wideView);
+  } catch { /* noop */ }
 }
 
 /** نصب PWA — نمایش دکمه فقط وقتی مرورگر اجازه نصب بدهد */

@@ -76,7 +76,7 @@ export async function render(root) {
             <div class="card-title">
               ${icon('menuBook')} انتخاب غذا
               <div class="spacer"></div>
-              <div class="search-box" style="position:relative;min-width:170px">
+              <div class="search-box" style="position:relative;min-width:0;flex:1 1 150px">
                 ${icon('search')}
                 <input class="input" id="food-search" placeholder="جست‌وجوی غذا…" style="padding-right:36px" />
               </div>

@@ -208,3 +208,18 @@ svg { flex: none; }
   .topbar-title { font-size: 15px; }
   #page { padding: 12px 10px; }
 }
+
+/* ---------- گارد موبایل (حالت دسکتاپ مرورگر تلفن) ----------
+   وقتی مرورگر موبایل «نسخه دسکتاپ» را فعال کند یا صفحه زوم-out
+   شود، عرض دید >992 می‌شود و چیدمان دسکتاپ اعمال می‌شود.
+   کلاس phone-wide با تشخیص JS (لمسی + صفحه نمایش تلفن) فعال و
+   همین قواعد موبایل را اجباری می‌کند. روی دسکتاپ واقعی فعال نمی‌شود. */
+html.phone-wide #sidebar { transform: translateX(100%); box-shadow: var(--shadow-lg); }
+html.phone-wide #app.sidebar-open #sidebar { transform: translateX(0); }
+html.phone-wide #app.sidebar-open #sidebar-overlay { opacity: 1; pointer-events: auto; }
+html.phone-wide #main { margin-right: 0; }
+html.phone-wide .menu-toggle { display: inline-flex; }
+html.phone-wide #page { padding: 14px; }
+html.phone-wide #topbar { padding: 0 14px; }
+html.phone-wide .topbar-date { display: none; }
+html.phone-wide .topbar-title { font-size: 15px; }
