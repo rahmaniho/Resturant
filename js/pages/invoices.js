@@ -4,8 +4,11 @@
 
 import { listSales } from '../services/salesService.js';
 import { exportReceipt, printReceipt } from '../core/receipt.js';
+import {
+  buildOfficialInvoice, exportOfficialPdf, printOfficialInvoice, ensureOfficialNo,
+} from '../core/officialInvoice.js';
 import { showSaleDetail } from './sales.js';
-import { icon, toast, buildTable, emptyState, datePickerHTML, setDateValue } from '../ui/components.js';
+import { icon, toast, buildTable, emptyState, datePickerHTML, setDateValue, openModal } from '../ui/components.js';
 import { fmtMoney, fmtDate, toFa, num, todayJalali, addDaysJalali, escapeHtml, toEn } from '../core/utils.js';
 
 export const path = 'invoices';
@@ -20,15 +23,19 @@ export async function render(root) {
     const from = addDaysJalali(todayJalali(), -29);
     range = { from, to: todayJalali() };
   }
+  // ضابطه تقویم: سال‌های خارج از محدوده برای انتخابگر تاریخ مجاز نیستند
+  const calOk = (d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d)) && Number(String(d).slice(0, 4)) >= 1200 && Number(String(d).slice(0, 4)) <= 1700;
+  const shownFrom = calOk(range.from) ? range.from : '1380-01-01';
+  const shownTo = calOk(range.to) ? range.to : todayJalali();
 
   root.innerHTML = `
     <div class="page-enter">
       <div class="section-head">
         <h2>فاکتورها</h2>
         <div class="spacer"></div>
-        ${datePickerHTML('iv-from', range.from, { style: 'width:190px' })}
+        ${datePickerHTML('iv-from', shownFrom, { style: 'width:190px' })}
         <span class="text-muted">تا</span>
-        ${datePickerHTML('iv-to', range.to, { style: 'width:190px' })}
+        ${datePickerHTML('iv-to', shownTo, { style: 'width:190px' })}
         <button class="btn btn-primary btn-sm" id="iv-apply" type="button">نمایش</button>
         <button class="btn btn-outline btn-sm" id="iv-all" type="button">همه</button>
       </div>
@@ -53,7 +60,8 @@ export async function render(root) {
     load();
   });
   root.querySelector('#iv-all').addEventListener('click', () => {
-    range = { from: '0000-01-01', to: '9999-12-29' };
+    // بازه «همه» باید داخل محدوده معتبر تقویم شمسی بماند (سال ۹۹۹۹ باعث خرابی انتخابگر می‌شد)
+    range = { from: '1380-01-01', to: '1600-12-29' };
     setDateValue(root, 'iv-from', '');
     setDateValue(root, 'iv-to', '');
     load();
@@ -98,7 +106,7 @@ function renderTable() {
 
   const table = buildTable({
     columns: [
-      { key: 'number', label: 'شماره فاکتور', cls: 'num', render: (r) => `<span>${toFa(r.id.slice(-8))}</span>` },
+      { key: 'number', label: 'شماره فاکتور', cls: 'num', render: (r) => (r.officialNo ? `<b title="شماره فاکتور رسمی">${toFa(r.officialNo)}</b>` : `<span>${toFa(r.id.slice(-8))}</span>`) },
       { key: 'date', label: 'تاریخ', cls: 'num', render: (r) => fmtDate(r.date) },
       { key: 'customer', label: 'مشتری', render: (r) => escapeHtml(r.customer?.name || '—') },
       { key: 'itemsCount', label: 'اقلام', cls: 'num', render: (r) => toFa((r.items || []).length) },
@@ -112,8 +120,9 @@ function renderTable() {
     rowActions: (r) => `
       <div class="row-actions">
         <button class="btn btn-ghost btn-sm" data-view="${r.id}" type="button" title="جزئیات">${icon('eye')}</button>
-        <button class="btn btn-ghost btn-sm" data-print="${r.id}" type="button" title="چاپ فاکتور">${icon('pdf')}</button>
-        <button class="btn btn-ghost btn-sm" data-pdf="${r.id}" type="button" title="دانلود PDF">${icon('backup')}</button>
+        <button class="btn btn-outline btn-sm" data-official="${r.id}" type="button" title="فاکتور فروش رسمی">${icon('pdf')} رسمی</button>
+        <button class="btn btn-ghost btn-sm" data-print="${r.id}" type="button" title="چاپ رسید">${icon('pdf')}</button>
+        <button class="btn btn-ghost btn-sm" data-pdf="${r.id}" type="button" title="دانلود PDF رسید">${icon('backup')}</button>
       </div>`,
   });
 
@@ -132,12 +141,60 @@ function renderTable() {
     const s = find(b.dataset.pdf);
     if (!s) return;
     try {
-      toast('در حال ساخت فاکتور…', 'info', 2500);
+      toast('در حال ساخت رسید…', 'info', 2500);
       await exportReceipt(s);
-      toast('فاکتور PDF ساخته شد');
+      toast('رسید PDF ساخته شد');
     } catch (e) { toast(e.message || 'خطا در ساخت PDF', 'error'); }
+  }));
+  table.querySelectorAll('[data-official]').forEach((b) => b.addEventListener('click', async () => {
+    const s = find(b.dataset.official);
+    if (s) await officialPreview(s);
   }));
 
   el.innerHTML = '';
   el.appendChild(table);
+}
+
+/**
+ * پیش‌نمایش فاکتور فروش رسمی: شماره‌گذاری رسمی (ثبت)، چاپ استاندارد A4 و PDF.
+ */
+async function officialPreview(sale) {
+  let officialNo;
+  try {
+    officialNo = await ensureOfficialNo(sale);
+  } catch (e) { toast(e.message || 'خطا در شماره‌گذاری فاکتور', 'error'); return; }
+
+  // به‌روزرسانی ردیف فهرست با شماره رسمی جدید
+  const idx = rows.findIndex((x) => x.id === sale.id);
+  if (idx >= 0) rows[idx] = { ...rows[idx], officialNo };
+  renderTable();
+
+  const wrap = document.createElement('div');
+  wrap.className = 'oi-preview-wrap';
+  const sheet = await buildOfficialInvoice({ ...sale, officialNo }, { officialNo });
+  wrap.appendChild(sheet);
+
+  const modal = openModal({
+    title: `فاکتور فروش رسمی — شماره ${toFa(officialNo)}`,
+    content: wrap,
+    size: 'xwide',
+    footer: `<button class="btn btn-primary" data-print-official type="button">${icon('pdf')} چاپ</button>
+             <button class="btn btn-gold" data-pdf-official type="button">${icon('backup')} دانلود PDF</button>
+             <button class="btn btn-ghost" data-cancel type="button">بستن</button>`,
+  });
+  modal.foot.querySelector('[data-cancel]').addEventListener('click', modal.close);
+
+  modal.foot.querySelector('[data-print-official]').addEventListener('click', async () => {
+    try {
+      await printOfficialInvoice({ ...sale, officialNo });
+      toast('پنجره چاپ باز شد');
+    } catch (e) { toast(e.message || 'خطا در چاپ', 'error'); }
+  });
+  modal.foot.querySelector('[data-pdf-official]').addEventListener('click', async () => {
+    try {
+      toast('در حال ساخت PDF رسمی…', 'info', 2500);
+      await exportOfficialPdf({ ...sale, officialNo });
+      toast('PDF فاکتور رسمی ساخته شد');
+    } catch (e) { toast(e.message || 'خطا در ساخت PDF', 'error'); }
+  });
 }

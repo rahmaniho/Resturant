@@ -1,0 +1,267 @@
+/* ============================================================
+   فاکتور فروش رسمی — تایپوگرافی استاندارد A4
+   فونت: وزیرمتن (Vazirmatn) — همان فونت رابط کاربری
+   عرض ورق: ۷۹۴px معادل ۲۱۰mm در ۹۶dpi
+   ============================================================ */
+
+.oi-sheet {
+  width: 794px;
+  max-width: 100%;
+  margin: 0 auto;
+  background: #fff;
+  color: #14231d;
+  direction: rtl;
+  text-align: right;
+  font-family: 'Vazirmatn', Tahoma, sans-serif;
+  font-size: 13px;
+  line-height: 1.7;
+  border: 1px solid #e2dccb;
+  box-shadow: 0 10px 40px rgba(15, 61, 46, 0.12);
+  box-sizing: border-box;
+}
+
+.oi-pad { padding: 30px 34px 24px; }
+
+/* ---------- سربرگ ---------- */
+.oi-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  padding-bottom: 14px;
+  border-bottom: 3px double #0f3d2e;
+}
+
+.oi-brand { display: flex; gap: 12px; align-items: flex-start; }
+
+.oi-logo {
+  width: 64px;
+  height: 64px;
+  border-radius: 14px;
+  object-fit: cover;
+  background: #fff;
+  box-shadow: 0 2px 10px rgba(15, 61, 46, 0.22);
+  flex: none;
+}
+
+.oi-brand-name {
+  font-size: 19px;
+  font-weight: 800;
+  color: #0f3d2e;
+  letter-spacing: -0.3px;
+  line-height: 1.4;
+}
+
+.oi-meta {
+  font-size: 11.5px;
+  color: #5b6b64;
+  line-height: 1.75;
+}
+
+.oi-title-block { text-align: left; flex: none; }
+
+.oi-title {
+  display: inline-block;
+  background: #0f3d2e;
+  color: #f2d98c;
+  font-size: 15px;
+  font-weight: 800;
+  padding: 5px 18px;
+  border-radius: 8px;
+  letter-spacing: -0.2px;
+  margin-bottom: 6px;
+}
+
+.oi-no { font-size: 13px; color: #14231d; }
+.oi-no b { font-size: 15px; font-weight: 800; color: #0f3d2e; }
+
+/* ---------- طرفین معامله ---------- */
+.oi-parties {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.oi-party {
+  border: 1px solid #d9d2c2;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.oi-party-title {
+  background: #efe8d8;
+  color: #0f3d2e;
+  font-size: 12px;
+  font-weight: 800;
+  padding: 5px 12px;
+  border-bottom: 1px solid #d9d2c2;
+}
+
+.oi-party-rows { margin: 0; padding: 8px 12px 10px; }
+
+.oi-pr {
+  display: flex;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 1.9;
+}
+
+.oi-pr dt {
+  color: #5b6b64;
+  font-weight: 600;
+  min-width: 74px;
+  margin: 0;
+}
+
+.oi-pr dd { margin: 0; font-weight: 700; color: #14231d; }
+
+/* ---------- جدول اقلام ---------- */
+.oi-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 14px;
+  font-size: 12.5px;
+}
+
+.oi-table th {
+  background: #0f3d2e;
+  color: #fff;
+  font-weight: 700;
+  padding: 8px 10px;
+  border: 1px solid #0f3d2e;
+  text-align: center;
+  line-height: 1.6;
+}
+
+.oi-table td {
+  border: 1px solid #d9d2c2;
+  padding: 7px 10px;
+  line-height: 1.7;
+}
+
+.oi-table tbody tr:nth-child(even) td { background: #faf8f3; }
+
+.oi-c-num { text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.oi-table th.oi-c-num { text-align: center; }
+.oi-c-desc { text-align: right; font-weight: 600; }
+.oi-empty { text-align: center; color: #98a49e; padding: 18px !important; }
+
+/* ---------- جمع‌ها و به حروف ---------- */
+.oi-bottom {
+  display: flex;
+  justify-content: space-between;
+  gap: 18px;
+  margin-top: 14px;
+  align-items: flex-start;
+}
+
+.oi-words {
+  flex: 1;
+  border: 1px dashed #c9c0aa;
+  border-radius: 8px;
+  padding: 9px 12px;
+  font-size: 12.5px;
+  line-height: 2;
+  background: #fcfbf7;
+}
+
+.oi-words b { color: #0f3d2e; }
+.oi-words span { font-weight: 700; }
+
+.oi-totals { width: 320px; flex: none; }
+
+.oi-t-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 4px;
+  font-size: 12.5px;
+  border-bottom: 1px solid #eee;
+}
+
+.oi-t-row b { font-variant-numeric: tabular-nums; }
+.oi-neg { color: #b3261e; }
+
+.oi-t-row.oi-grand {
+  margin-top: 6px;
+  background: #0f3d2e;
+  color: #fff;
+  border: none;
+  border-radius: 8px;
+  padding: 9px 12px;
+  font-size: 15px;
+  font-weight: 800;
+}
+
+/* ---------- پرداخت ---------- */
+.oi-pay {
+  margin-top: 12px;
+  font-size: 12px;
+  color: #3c4a44;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  padding: 8px 12px;
+  background: #f7f4ec;
+  border-radius: 8px;
+}
+
+.oi-pay b { font-variant-numeric: tabular-nums; }
+
+/* ---------- امضا ---------- */
+.oi-signs {
+  display: flex;
+  justify-content: space-between;
+  gap: 40px;
+  margin-top: 34px;
+}
+
+.oi-sign {
+  flex: 1;
+  text-align: center;
+  font-size: 12px;
+  color: #5b6b64;
+}
+
+.oi-sign-line {
+  border-top: 1.5px solid #8d9a93;
+  margin-bottom: 7px;
+}
+
+/* ---------- پانویس ---------- */
+.oi-foot {
+  margin-top: 18px;
+  padding-top: 10px;
+  border-top: 1px solid #eee;
+  text-align: center;
+  font-size: 10.5px;
+  color: #8d9a93;
+}
+
+/* ---------- پیش‌نمایش در مودال ---------- */
+.oi-preview-wrap {
+  overflow: auto;
+  max-height: calc(100vh - 220px);
+  background: #f2efe6;
+  padding: 14px;
+  border-radius: 10px;
+}
+
+.oi-preview-wrap .oi-sheet { box-shadow: 0 6px 24px rgba(15, 61, 46, 0.16); }
+
+/* ---------- چاپ ---------- */
+@media print {
+  body > *:not(#print-root) { display: none !important; }
+  .oi-sheet {
+    border: none;
+    box-shadow: none;
+    width: 100%;
+    max-width: 100%;
+  }
+  .oi-pad { padding: 0; }
+  .oi-preview-wrap { background: #fff; padding: 0; max-height: none; }
+  .oi-table thead { display: table-header-group; }
+  .oi-table tr { break-inside: avoid; }
+  @page { margin: 12mm; size: A4; }
+}

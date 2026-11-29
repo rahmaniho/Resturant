@@ -46,6 +46,14 @@ export async function render(root) {
               <input class="input" id="set-address" value="${escapeHtml(s.restaurantAddress || '')}" placeholder="استان، شهر، خیابان" />
             </div>
             <div class="field">
+              <label for="set-national">شناسه ملی (فاکتور رسمی)</label>
+              <input class="input" id="set-national" dir="ltr" value="${escapeHtml(s.nationalId || '')}" placeholder="10xxxxxxxxxx" />
+            </div>
+            <div class="field">
+              <label for="set-economic">کد اقتصادی (فاکتور رسمی)</label>
+              <input class="input" id="set-economic" dir="ltr" value="${escapeHtml(s.economicCode || '')}" placeholder="411xxxxxxxxx" />
+            </div>
+            <div class="field">
               <label for="set-theme">حالت نمایش</label>
               <select class="select" id="set-theme">
                 <option value="light" ${s.theme === 'light' ? 'selected' : ''}>روشن</option>
@@ -143,6 +151,8 @@ export async function render(root) {
       restaurantName: root.querySelector('#set-name').value.trim() || 'صبحانه‌سرای آفتاب',
       restaurantPhone: root.querySelector('#set-phone').value.trim(),
       restaurantAddress: root.querySelector('#set-address').value.trim(),
+      nationalId: root.querySelector('#set-national')?.value.trim() || '',
+      economicCode: root.querySelector('#set-economic')?.value.trim() || '',
       expiryAlertDays: Math.max(0, num(root.querySelector('#set-expiry').value, 7)),
       lowStockAlerts: root.querySelector('#set-lowstock').checked,
     });

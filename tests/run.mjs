@@ -1542,6 +1542,213 @@ await test('همه جدول‌های data در صفحات داخل table-wrap/tb
   assert.ok(total >= 15, `تعداد جدول‌های data کمتر از انتظار: ${total}`);
 });
 
+section('مشتریان دستی و اشتراک');
+
+const dbMod = await import('../js/core/db.js');
+const custSvc = await import('../js/services/customerService.js');
+const settingsMod = await import('../js/core/settings.js');
+
+await test('پایگاه داده: فروشگاه customers و نسخه ۳', () => {
+  assert.equal(dbMod.DB_VERSION, 3, 'نسخه دیتابیس باید ۳ باشد');
+  assert.ok(dbMod.STORE_NAMES.includes('customers'), 'استور customers در SCHEMA نیست');
+});
+
+await test('افزودن مشتری دستی + جلوگیری از تلفن تکراری', async () => {
+  const rec = await custSvc.addCustomer({
+    name: '  علی رضایی  ', phone: '0912-111 2233', address: 'اصفهان، خیابان چهارباغ', nationalId: '0012345678',
+  });
+  assert.equal(rec.name, 'علی رضایی', 'نام باید نرمال شود');
+  assert.equal(custSvc.normalizePhone(rec.phone), '09121112233', 'تلفن باید نرمال شود');
+  assert.equal(rec.sub, null, 'مشتری تازه اشتراک ندارد');
+  const list = await custSvc.listRegistry();
+  assert.equal(list.length, 1);
+  await assert.rejects(() => custSvc.addCustomer({ name: '   ', phone: '09120001122' }), /نام مشتری الزامی/);
+  await assert.rejects(
+    () => custSvc.addCustomer({ name: 'دیگری', phone: '09121112233' }),
+    /قبلاً ثبت شده/,
+  );
+});
+
+await test('ثبت اشتراک و وضعیت‌ها (فعال/رو به انقضا/منقضی/لغو)', async () => {
+  const [c] = await custSvc.listRegistry();
+  assert.ok(c, 'مشتری قبلی یافت نشد');
+  await assert.rejects(() => custSvc.setSubscription(c.id, { plan: '', start: '1405-01-01', end: '1405-02-01' }), /طرح/);
+  await assert.rejects(
+    () => custSvc.setSubscription(c.id, { plan: 'ماهانه', start: '1405-02-01', end: '1405-01-01' }),
+    /پایان قبل از شروع/,
+  );
+  const saved = await custSvc.setSubscription(c.id, {
+    plan: 'ماهانه ویژه', start: '1405-09-01', end: '1405-10-01', note: 'تست',
+  });
+  assert.equal(saved.sub.plan, 'ماهانه ویژه');
+  assert.equal(custSvc.subStatus(saved.sub, '1405-09-15'), 'active');
+  assert.equal(custSvc.subStatus(saved.sub, '1405-09-27'), 'soon', 'کمتر از ۷ روز = رو به انقضا');
+  assert.equal(custSvc.subStatus(saved.sub, '1405-10-02'), 'expired');
+  assert.equal(custSvc.subStatus(null), 'none');
+  const cleared = await custSvc.clearSubscription(c.id);
+  assert.equal(cleared.sub, null);
+  assert.equal(custSvc.subStatus(cleared.sub), 'none');
+});
+
+await test('ادغام مشتریان فروش با ثبت دستی (لیست ادغام‌شده)', async () => {
+  // فروش با هویت مشتری
+  const { sale } = await sales.createSale({
+    items: [{ custom: true, customName: 'قلم ادغام', qty: 1, unitPrice: 150000 }],
+    payments: { cash: 150000 },
+    customer: { name: 'مریم احمدی', phone: '09355556677' },
+  });
+  // ثبت دستی همان مشتری با آدرس (تطابق با تلفن)
+  const reg = await custSvc.addCustomer({
+    name: 'مریم احمدی', phone: '09355556677', address: 'تهران، ولیعصر', nationalId: '1234567890',
+  });
+  // مشتری دستی بدون هیچ فروش
+  const solo = await custSvc.addCustomer({ name: 'مشتری بدون فروش', phone: '09900001111' });
+
+  const merged = await custSvc.listMergedCustomers();
+  const m = merged.find((x) => x.phone && custSvc.normalizePhone(x.phone) === '09355556677');
+  assert.ok(m, 'مشتری فروش در لیست ادغام نیست');
+  assert.ok(m.salesCount >= 1, 'آمار فروش باید حفظ شود');
+  assert.equal(m.registryId, reg.id, 'تطابق با رجیستری برقرار نشد');
+  assert.equal(m.address, 'تهران، ولیعصر', 'آدرس رجیستری به پروفایل فروش اضافه نشد');
+  assert.equal(m.nationalId, '1234567890');
+
+  const soloRow = merged.find((x) => x.registryId === solo.id);
+  assert.ok(soloRow, 'مشتری دستی بدون فروش در لیست نیست');
+  assert.equal(soloRow.salesCount, 0);
+  assert.equal(soloRow.total, 0);
+  assert.ok(sale.id);
+});
+
+await test('UI مشتریان: دکمه افزودن و مودال ثبت مشتری', async () => {
+  await app.navigate('customers');
+  const page = document.getElementById('page');
+  const addBtn = page.querySelector('#add-customer');
+  assert.ok(addBtn, 'دکمه افزودن مشتری نیست');
+  addBtn.click();
+  let modal = document.querySelector('.modal-backdrop');
+  assert.ok(modal, 'مودال افزودن باز نشد');
+  modal.querySelector('#nc-name').value = 'کاربر آزمایشی UI';
+  modal.querySelector('#nc-phone').value = '09120009988';
+  modal.querySelector('[data-save]').click();
+  await new Promise((r) => setTimeout(r, 200));
+  assert.ok(!document.querySelector('.modal-backdrop'), 'مودال پس از ثبت بسته نشد');
+  const rows = document.querySelectorAll('#customers-body tbody tr');
+  assert.ok([...rows].some((tr) => tr.textContent.includes('کاربر آزمایشی UI')), 'مشتری تازه در جدول نیست');
+  // مودال اشتراک
+  const subBtn = [...document.querySelectorAll('[data-sub]')].find((b) =>
+    b.closest('tr').textContent.includes('کاربر آزمایشی UI'));
+  assert.ok(subBtn, 'دکمه اشتراک برای مشتری تازه نیست');
+  subBtn.click();
+  modal = document.querySelector('.modal-backdrop');
+  assert.ok(modal, 'مودال اشتراک باز نشد');
+  modal.querySelector('#sub-plan').value = 'سالانه طلایی';
+  modal.querySelector('#sub-start').value = '1405-09-01';
+  modal.querySelector('#sub-end').value = '1406-09-01';
+  modal.querySelector('[data-save]').click();
+  await new Promise((r) => setTimeout(r, 200));
+  const row = [...document.querySelectorAll('#customers-body tbody tr')]
+    .find((tr) => tr.textContent.includes('کاربر آزمایشی UI'));
+  assert.ok(row.textContent.includes('سالانه طلایی'), 'برچسب اشتراک در جدول نیست');
+  assert.ok(row.textContent.includes('فعال'), 'وضعیت فعال نمایش داده نشد');
+});
+
+section('فاکتور فروش رسمی');
+
+const oi = await import('../js/core/officialInvoice.js');
+
+await test('تبدیل مبلغ به حروف فارسی', () => {
+  assert.equal(oi.numberToPersianWords(0), 'صفر');
+  assert.equal(oi.numberToPersianWords(5), 'پنج');
+  assert.equal(oi.numberToPersianWords(19), 'نوزده');
+  assert.equal(oi.numberToPersianWords(21), 'بیست و یک');
+  assert.equal(oi.numberToPersianWords(100), 'یکصد');
+  assert.equal(oi.numberToPersianWords(101), 'یکصد و یک');
+  assert.equal(oi.numberToPersianWords(1000), 'یک هزار');
+  assert.equal(oi.numberToPersianWords(1234), 'یک هزار و دویست و سی و چهار');
+  assert.equal(oi.numberToPersianWords(5000000), 'پنج میلیون');
+  assert.equal(
+    oi.numberToPersianWords(123456789),
+    'یکصد و بیست و سه میلیون و چهارصد و پنجاه و شش هزار و هفتصد و هشتاد و نه',
+  );
+  assert.equal(oi.numberToPersianWords(-42), 'چهل و دو', 'مقدار منفی مطلق می‌شود');
+});
+
+await test('تنظیمات فاکتور رسمی: کد اقتصادی، شناسه ملی، ارزش افزوده', () => {
+  const s = settingsMod.DEFAULT_SETTINGS;
+  assert.equal(s.economicCode, '');
+  assert.equal(s.nationalId, '');
+  assert.equal(s.vatRate, 9);
+  assert.equal(s.nextOfficialNo, 1000);
+});
+
+await test('ساخت المان فاکتور رسمی: سربرگ، جدول، ارزش افزوده و به حروف', async () => {
+  const settingsMod2 = await import('../js/core/settings.js');
+  settingsMod2.saveSettings({ economicCode: '4110000000000', nationalId: '1000000000' });
+  const { sale } = await sales.createSale({
+    items: [{ custom: true, customName: 'پیتزا ویژه', qty: 2, unitPrice: 500000 }],
+    payments: { cash: 1000000 },
+    customer: { name: 'مشتری رسمی', phone: '09123334455' },
+  });
+  assert.equal(sale.total, 1000000);
+  const el = await oi.buildOfficialInvoice(sale, { officialNo: 1000 });
+  const text = el.textContent;
+  assert.equal(el.getAttribute('data-official-invoice'), sale.id);
+  assert.ok(text.includes('فاکتور فروش رسمی'), 'عنوان فاکتور رسمی نیست');
+  assert.ok(text.includes('صبحانه‌سرای آفتاب'), 'نام مجموعه نیست');
+  assert.ok(text.includes('4110000000000') || text.includes('۴۱۱۰۰۰۰۰۰۰۰۰۰'), 'کد اقتصادی نیست');
+  assert.ok(text.includes('پیتزا ویژه'), 'قلم فروش در جدول نیست');
+  assert.ok(text.includes('مبلغ کل به حروف'), 'سطر به حروف نیست');
+  assert.ok(text.includes('یک میلیون'), 'حروف مبلغ ۱٬۰۰۰٬۰۰۰ باید «یک میلیون» باشد');
+  assert.ok(text.includes('۸۲٬۵۶۹'), 'ارزش افزوده ۹٪ از ۱٬۰۰۰٬۰۰۰ باید ۸۲٬۵۶۹ باشد');
+  assert.ok(text.includes('مبلغ قابل پرداخت'), 'جمع قابل پرداخت نیست');
+  assert.ok(text.includes('امضا و مهر فروشنده'), 'بلوک امضا نیست');
+  assert.ok(text.includes('شماره:'), 'شماره فاکتور نیست');
+  // هدر جدول استاندارد
+  const ths = [...el.querySelectorAll('thead th')].map((t) => t.textContent.trim());
+  assert.deepEqual(ths, ['ردیف', 'شرح کالا / خدمت', 'تعداد', 'واحد', 'قیمت واحد (تومان)', 'مبلغ کل (تومان)']);
+});
+
+await test('شماره‌گذاری رسمی: ثبت یک‌باره و پیوسته', async () => {
+  const s0 = settingsMod.getSettings().nextOfficialNo || 1000;
+  const { sale: sa } = await sales.createSale({
+    items: [{ custom: true, customName: 'قلم شماره الف', qty: 1, unitPrice: 100000 }],
+    payments: { cash: 100000 },
+  });
+  const no1 = await oi.ensureOfficialNo(sa);
+  assert.equal(no1, s0, 'اولین شماره باید از nextOfficialNo خوانده شود');
+  assert.equal(await oi.ensureOfficialNo(sa), no1, 'شماره باید ثابت بماند');
+  assert.equal(settingsMod.getSettings().nextOfficialNo, s0 + 1, 'شمارنده یکی نشد');
+  const persisted = (await dbMod.getAll('sales')).find((x) => x.id === sa.id);
+  assert.equal(persisted.officialNo, no1, 'شماره رسمی در سند فروش ذخیره نشد');
+
+  const { sale: sb } = await sales.createSale({
+    items: [{ custom: true, customName: 'قلم شماره ب', qty: 1, unitPrice: 100000 }],
+    payments: { cash: 100000 },
+  });
+  const no2 = await oi.ensureOfficialNo(sb);
+  assert.equal(no2, no1 + 1, 'شماره فاکتور بعدی باید یکی بیشتر باشد');
+});
+
+await test('UI فاکتورها: دکمه رسمی و پیش‌نمایش فاکتور رسمی', async () => {
+  await app.navigate('invoices');
+  await new Promise((r) => setTimeout(r, 250));
+  const page = document.getElementById('page');
+  const btn = page.querySelector('[data-official]');
+  assert.ok(btn, 'دکمه فاکتور رسمی در جدول نیست');
+  btn.click();
+  await new Promise((r) => setTimeout(r, 350));
+  const modal = document.querySelector('.modal-backdrop');
+  assert.ok(modal, 'پیش‌نمایش فاکتور رسمی باز نشد');
+  const sheet = modal.querySelector('.oi-sheet');
+  assert.ok(sheet, 'المان فاکتور رسمی در مودال نیست');
+  assert.ok(sheet.textContent.includes('فاکتور فروش رسمی'), 'متن فاکتور رسمی نیست');
+  assert.ok(modal.querySelector('[data-print-official]'), 'دکمه چاپ نیست');
+  assert.ok(modal.querySelector('[data-pdf-official]'), 'دکمه PDF نیست');
+  assert.ok(modal.querySelector('h3').textContent.includes('شماره'), 'شماره رسمی در عنوان مودال نیست');
+  modal.querySelector('[data-cancel]').click();
+  assert.ok(!document.querySelector('.modal-backdrop'), 'مودال بسته نشد');
+});
+
 /* ============================================================ */
 console.log('\n════════════════════════════════');
 console.log(`نتیجه: ${passed} موفق | ${failed} ناموفق`);

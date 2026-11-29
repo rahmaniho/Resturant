@@ -3,10 +3,11 @@
    ============================================================ */
 
 export const DB_NAME = 'aftab-db';
-export const DB_VERSION = 2;
+export const DB_VERSION = 3;
 
 /** تعریف استورها و ایندکس‌ها */
 const SCHEMA = {
+  customers: { indexes: { phone: 'phone' } },
   categories: { indexes: { name: 'name' } },
   foods: { indexes: { categoryId: 'categoryId', name: 'name' } },
   ingredients: { indexes: { name: 'name' } },
