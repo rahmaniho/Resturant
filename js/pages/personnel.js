@@ -80,6 +80,7 @@ function renderList() {
     const pays = await staffPayments(st.id);
     const content = document.createElement('div');
     content.innerHTML = pays.length ? `
+      <div class="table-wrap">
       <table class="data" style="min-width:0">
         <thead><tr><th>تاریخ</th><th>ماه</th><th class="num">مبلغ</th><th></th></tr></thead>
         <tbody>${pays.map((p) => `
@@ -89,7 +90,7 @@ function renderList() {
             <td class="num">${fmtMoney(p.amount)}</td>
             <td class="actions"><button class="btn btn-ghost btn-sm text-danger" data-del-pay="${p.id}" type="button">${icon('trash')}</button></td>
           </tr>`).join('')}</tbody>
-      </table>` : '<div class="text-muted">پرداختی ثبت نشده</div>';
+      </table></div>` : '<div class="text-muted">پرداختی ثبت نشده</div>';
     const modal = openModal({ title: `پرداخت‌های ${st.name}`, content, size: 'wide' });
     content.querySelectorAll('[data-del-pay]').forEach((btn) => btn.addEventListener('click', async () => {
       const ok = await confirmDialog('سند پرداخت حذف و مبلغ از صندوق برداشته شود؟', { danger: true, confirmText: 'حذف' });

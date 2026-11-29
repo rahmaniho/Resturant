@@ -1520,6 +1520,28 @@ await test('grid-2 موبایل و جعبه نمودارها اورفلوی اف
   assert.ok(/\.chart-box canvas \{ max-width: 100%; \}/.test(css), 'canvas نمودار به عرض جعبه محدود نیست');
 });
 
+await test('همه جدول‌های data در صفحات داخل table-wrap/tbl-scroll هستند', () => {
+  const dir = path.join(root, 'js/pages');
+  const files = fs.readdirSync(dir).filter((f) => f.endsWith('.js'));
+  assert.ok(files.length >= 15, `تعداد فایل صفحات غیرمنتظره: ${files.length}`);
+  let total = 0;
+  for (const f of files) {
+    const src = fs.readFileSync(path.join(dir, f), 'utf8');
+    let idx = 0;
+    while ((idx = src.indexOf('<table class="data"', idx)) !== -1) {
+      total++;
+      const before = src.slice(Math.max(0, idx - 160), idx);
+      const line = src.slice(0, idx).split('\n').length;
+      assert.ok(
+        before.includes('table-wrap') || before.includes('tbl-scroll'),
+        `${f}:${line} جدول data بدون table-wrap/tbl-scroll (اورفلوی افقی می‌سازد)`,
+      );
+      idx += 10;
+    }
+  }
+  assert.ok(total >= 15, `تعداد جدول‌های data کمتر از انتظار: ${total}`);
+});
+
 /* ============================================================ */
 console.log('\n════════════════════════════════');
 console.log(`نتیجه: ${passed} موفق | ${failed} ناموفق`);

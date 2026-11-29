@@ -598,6 +598,7 @@ export function showSaleDetail(s) {
       ${s.customer?.name ? `<div class="s-row"><span class="label">مشتری</span><span>${escapeHtml(s.customer.name)}</span></div>` : ''}
       ${s.note ? `<div class="s-row"><span class="label">یادداشت</span><span>${escapeHtml(s.note)}</span></div>` : ''}
     </div>
+    <div class="table-wrap">
     <table class="data" style="min-width:0">
       <thead><tr><th>غذا</th><th class="num">تعداد</th><th class="num">قیمت</th><th class="num">جمع</th><th class="num">بهای تمام‌شده</th></tr></thead>
       <tbody>
@@ -611,6 +612,7 @@ export function showSaleDetail(s) {
           </tr>`).join('')}
       </tbody>
     </table>
+    </div>
     <div class="summary-rows mt-16">
       <div class="s-row"><span class="label">جمع</span><span class="mono-num">${fmtMoney(s.subtotal)}</span></div>
       ${s.discount ? `<div class="s-row"><span class="label">تخفیف</span><span class="mono-num text-danger">−${fmtMoney(s.discount)}</span></div>` : ''}

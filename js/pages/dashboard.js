@@ -79,6 +79,7 @@ export async function render(root) {
         <div class="card">
           <div class="card-title">${icon('cart')} آخرین فروش‌ها</div>
           ${d.recentSales.length ? `
+            <div class="table-wrap">
             <table class="data" style="min-width:0">
               <thead><tr><th>زمان</th><th>اقلام</th><th class="num">مبلغ</th></tr></thead>
               <tbody>
@@ -89,7 +90,7 @@ export async function render(root) {
                     <td class="num">${fmtMoney(s.total)}</td>
                   </tr>`).join('')}
               </tbody>
-            </table>` : emptyState({ title: 'هنوز فروشی ثبت نشده', text: 'اولین فروش خود را ثبت کنید' })}
+            </table></div>` : emptyState({ title: 'هنوز فروشی ثبت نشده', text: 'اولین فروش خود را ثبت کنید' })}
         </div>
       </div>
 

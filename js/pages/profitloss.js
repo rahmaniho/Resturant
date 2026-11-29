@@ -150,6 +150,7 @@ async function load() {
         <div class="card">
           <div class="card-title">هزینه‌ها به تفکیک</div>
           ${data.expensesByCategory.length ? `
+            <div class="table-wrap">
             <table class="data" style="min-width:0">
               <thead><tr><th>دسته</th><th class="num">مبلغ</th><th class="num">سهم</th></tr></thead>
               <tbody>
@@ -160,7 +161,7 @@ async function load() {
                     <td class="num">${fmtPercent(data.expensesTotal ? (c.amount / data.expensesTotal) * 100 : 0, 0)}</td>
                   </tr>`).join('')}
               </tbody>
-            </table>` : '<div class="text-muted text-sm">هزینه‌ای در این بازه ثبت نشده</div>'}
+            </table></div>` : '<div class="text-muted text-sm">هزینه‌ای در این بازه ثبت نشده</div>'}
         </div>
         <div class="card">
           <div class="card-title">روند ۶ ماه اخیر (سود خالص)</div>
@@ -207,6 +208,7 @@ function renderComparison(cmp) {
       <div class="text-muted text-sm" style="margin-bottom:10px">
         بازه فعلی ${fmtDate(cmp.from)} تا ${fmtDate(cmp.to)} &nbsp;در برابر&nbsp; بازه قبلی ${fmtDate(cmp.prevFrom)} تا ${fmtDate(cmp.prevTo)}
       </div>
+      <div class="table-wrap">
       <table class="data" style="min-width:0">
         <thead>
           <tr>
@@ -226,6 +228,7 @@ function renderComparison(cmp) {
             </tr>`).join('')}
         </tbody>
       </table>
+      </div>
     </div>`;
 }
 

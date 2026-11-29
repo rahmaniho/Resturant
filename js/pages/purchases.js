@@ -124,6 +124,7 @@ function renderPurchases(el) {
         <div class="s-row"><span class="label">تاریخ</span><span>${escapeHtml(p.date)} — ${toFa(p.time)}</span></div>
         ${p.note ? `<div class="s-row"><span class="label">یادداشت</span><span>${escapeHtml(p.note)}</span></div>` : ''}
       </div>
+      <div class="table-wrap">
       <table class="data" style="min-width:0">
         <thead><tr><th>ماده</th><th class="num">مقدار</th><th class="num">واحد پایه</th><th class="num">قیمت واحد</th><th class="num">جمع</th></tr></thead>
         <tbody>${p.lines.map((l) => `
@@ -135,6 +136,7 @@ function renderPurchases(el) {
             <td class="num">${fmtMoney(l.total)}</td>
           </tr>`).join('')}</tbody>
       </table>
+      </div>
       <div class="summary-rows mt-16">
         <div class="s-row sub"><span class="label">جمع کل</span><span class="mono-num">${fmtMoney(p.total)}</span></div>
         <div class="s-row"><span class="label">پرداخت‌شده</span><span class="mono-num">${fmtMoney(p.paid)}</span></div>

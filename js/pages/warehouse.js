@@ -156,6 +156,7 @@ function renderExpiry(el) {
       <div>
         <div class="card-title">${icon('alert')} کمبود موجودی (${toFa(ctx.low.length)})</div>
         ${ctx.low.length ? `
+          <div class="table-wrap">
           <table class="data" style="min-width:0">
             <thead><tr><th>ماده</th><th class="num">موجودی</th><th class="num">حداقل</th></tr></thead>
             <tbody>${ctx.low.map((i) => `
@@ -163,11 +164,12 @@ function renderExpiry(el) {
               <td class="num text-danger">${fmtQty(i.stock)} ${escapeHtml(i.baseUnit)}</td>
               <td class="num">${fmtQty(i.minStock)}</td></tr>`).join('')}
             </tbody>
-          </table>` : '<div class="alert success">' + icon('check') + '<div>همه مواد بالای حداقل موجودی هستند</div></div>'}
+          </table></div>` : '<div class="alert success">' + icon('check') + '<div>همه مواد بالای حداقل موجودی هستند</div></div>'}
       </div>
       <div>
         <div class="card-title">${icon('calendar')} انقضای نزدیک (${toFa(ctx.expiring.length)})</div>
         ${ctx.expiring.length ? `
+          <div class="table-wrap">
           <table class="data" style="min-width:0">
             <thead><tr><th>ماده</th><th class="num">انقضا</th><th>وضعیت</th></tr></thead>
             <tbody>${ctx.expiring.map((i) => `
@@ -175,7 +177,7 @@ function renderExpiry(el) {
               <td class="num">${fmtDate(i.expiryDate)}</td>
               <td>${i.expired ? '<span class="badge red">منقضی</span>' : '<span class="badge warn">نزدیک</span>'}</td></tr>`).join('')}
             </tbody>
-          </table>` : '<div class="alert success">' + icon('check') + '<div>ماده منقضی یا رو به انقضا نیست</div></div>'}
+          </table></div>` : '<div class="alert success">' + icon('check') + '<div>ماده منقضی یا رو به انقضا نیست</div></div>'}
       </div>
     </div>
     <div class="mt-16">
