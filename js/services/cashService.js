@@ -59,8 +59,14 @@ export async function ensureInitialCash() {
   return entry;
 }
 
+/**
+ * گردش صندوق. به‌صورت پیش‌فرض فقط حرکات «نقدی» برگردانده می‌شوند؛
+ * ورودی‌های کارت‌خوان (excludeFromCashbox) برای گزارش کارت‌خوان نگه
+ * داشته می‌شوند و در دخل و مانده صندوق اثری ندارند.
+ */
 export async function listCashEntries(filters = {}) {
   let rows = await db.getAll('cashEntries');
+  if (!filters.includeExcluded) rows = rows.filter((e) => !e.excludeFromCashbox);
   if (filters.from) rows = rows.filter((e) => e.date >= filters.from);
   if (filters.to) rows = rows.filter((e) => e.date <= filters.to);
   if (filters.date) rows = rows.filter((e) => e.date === filters.date);
@@ -101,6 +107,21 @@ export async function deleteCashEntry(id) {
   await db.del('cashEntries', id);
   await db.logHistory({ entity: 'cashEntries', entityId: id, action: 'delete', before });
   return true;
+}
+
+/**
+ * مجموع فروش کارت‌خوان در یک بازه (جدا از صندوق).
+ * این مبالغ به حساب بانکی/دستگاه می‌روند و در دخل نقدی شمرده نمی‌شوند.
+ */
+export async function cardSalesFlow(from, to) {
+  const sales = await db.getAll('sales');
+  let total = 0;
+  for (const s of sales) {
+    if (from && s.date < from) continue;
+    if (to && s.date > to) continue;
+    total += num(s.payments?.card, 0);
+  }
+  return roundToman(total);
 }
 
 /** گردش نقدی یک بازه: {in, out, net} */

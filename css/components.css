@@ -33,6 +33,11 @@
   margin-bottom: 18px;
 }
 
+/* پنج KPI در یک ردیف (مثلاً دخل و صندوق: نقد + کارت‌خوان) */
+@media (min-width: 1180px) {
+  .kpi-grid.kpi-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
+
 .kpi {
   background: var(--surface);
   border: 1px solid var(--border);
