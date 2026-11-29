@@ -2,7 +2,7 @@
    Service Worker — اجرای آفلاین پس از اولین بارگذاری
    ============================================================ */
 
-const CACHE = 'aftab-cache-v5';
+const CACHE = 'aftab-cache-v6';
 
 const PRECACHE = [
   './',
@@ -54,6 +54,7 @@ const PRECACHE = [
   './vendor/xlsx.full.min.js',
   './vendor/jspdf.umd.min.js',
   './vendor/html2canvas.min.js',
+  './vendor/html-to-image.min.js',
   './fonts/Vazirmatn[wght].woff2',
   './icons/icon-192.png',
   './icons/icon-512.png',

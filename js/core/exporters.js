@@ -35,32 +35,23 @@ export function exportTableExcel(filename, sheetName, columns, rows) {
  * @param {{title?:string, subtitle?:string, landscape?:boolean}} opts
  */
 export async function exportElementPdf(element, filename, opts = {}) {
-  const html2canvas = window.html2canvas;
   const jsPDF = window.jspdf?.jsPDF;
-  if (!html2canvas || !jsPDF) throw new Error('کتابخانه PDF بارگذاری نشده است');
+  if (!jsPDF) throw new Error('کتابخانه PDF بارگذاری نشده است');
 
-  const prev = element.style.cssText;
-  element.style.width = element.style.width || '794px';
-  const canvas = await html2canvas(element, {
-    scale: Math.min(2, window.devicePixelRatio || 1.5),
-    useCORS: true,
-    backgroundColor: '#ffffff',
-    logging: false,
-  });
-  element.style.cssText = prev;
+  const width = Math.round(opts.width || element.getBoundingClientRect().width || 794);
+  const canvas = await renderElementToCanvas(element, { width, scale: opts.scale });
 
   const landscape = !!opts.landscape;
-  const pdf = new jsPDF({ orientation: landscape ? 'l' : 'p', unit: 'mm', format: 'a4' });
+  const pdf = new jsPDF({ orientation: landscape ? 'l' : 'p', unit: 'mm', format: 'a4', compress: true });
   const pageW = pdf.internal.pageSize.getWidth();
   const pageH = pdf.internal.pageSize.getHeight();
-  const margin = 6;
+  const margin = opts.margin == null ? 6 : opts.margin;
   const imgW = pageW - margin * 2;
   const imgH = (canvas.height * imgW) / canvas.width;
 
+  const imgData = canvas.toDataURL('image/jpeg', 0.95);
   let heightLeft = imgH;
   let position = margin;
-  const imgData = canvas.toDataURL('image/jpeg', 0.92);
-
   pdf.addImage(imgData, 'JPEG', margin, position, imgW, imgH);
   heightLeft -= pageH - margin * 2;
 
@@ -72,6 +63,78 @@ export async function exportElementPdf(element, filename, opts = {}) {
   }
 
   pdf.save(filename.endsWith('.pdf') ? filename : `${filename}.pdf`);
+}
+
+/**
+ * رندر عنصر به canvas با «موتور چیدمان خود مرورگر» (SVG + foreignObject).
+ * دلیل: html2canvas متن فارسی را حرف‌به‌حرف می‌کشد و بلندی خط را غلط
+ * محاسبه می‌کند (نویسه‌ها به هم می‌ریزند و متن جابه‌جا می‌شود). روش
+ * foreignObject همان چیزی را که در چاپ می‌بینید رندر می‌کند.
+ * اگر html-to-image در دسترس نباشد، به html2canvas برمی‌گردیم.
+ */
+export async function renderElementToCanvas(element, { width = 794, scale } = {}) {
+  if (typeof document.fonts?.ready?.then === 'function') {
+    await Promise.race([
+      document.fonts.ready.catch(() => {}),
+      new Promise((r) => setTimeout(r, 2000)),
+    ]);
+  }
+  const ratio = scale || Math.min(3, Math.max(2, window.devicePixelRatio || 2));
+  const htmlToImage = window.htmlToImage;
+
+  // عنصر موقتاً به یک نگه‌دارنده بیرون از دید منتقل می‌شود تا
+  // (۱) در جریان عادی چیدمان باشد و (۲) چیزی از صفحه پرش نکند.
+  const host = document.createElement('div');
+  host.setAttribute('aria-hidden', 'true');
+  host.style.cssText = `position:fixed;left:-20000px;top:0;width:${width}px;background:#fff;z-index:-1;pointer-events:none`;
+  const parent = element.parentNode;
+  const next = element.nextSibling;
+  const prevCss = element.style.cssText;
+
+  host.appendChild(element);
+  document.body.appendChild(host);
+  element.style.position = 'static';
+  element.style.right = 'auto';
+  element.style.left = 'auto';
+  element.style.top = 'auto';
+  element.style.margin = '0';
+  element.style.width = `${width}px`;
+  element.style.maxWidth = 'none';
+
+  try {
+    if (htmlToImage?.toCanvas) {
+      return await htmlToImage.toCanvas(element, {
+        width,
+        height: element.offsetHeight,
+        pixelRatio: ratio,
+        backgroundColor: '#ffffff',
+        cacheBust: false,
+        style: { margin: '0' },
+      });
+    }
+    const html2canvas = window.html2canvas;
+    if (!html2canvas) throw new Error('کتابخانه ساخت PDF بارگذاری نشده است');
+    element.classList.add('pdf-capture');
+    try {
+      return await html2canvas(element, {
+        scale: ratio,
+        useCORS: true,
+        backgroundColor: '#ffffff',
+        logging: false,
+        windowWidth: Math.max(element.scrollWidth + 80, 900),
+        windowHeight: element.scrollHeight + 80,
+      });
+    } finally {
+      element.classList.remove('pdf-capture');
+    }
+  } finally {
+    element.style.cssText = prevCss;
+    if (parent) {
+      if (next && next.parentNode === parent) parent.insertBefore(element, next);
+      else parent.appendChild(element);
+    }
+    host.remove();
+  }
 }
 
 /**

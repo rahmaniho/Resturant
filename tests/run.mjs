@@ -1681,6 +1681,16 @@ await test('تنظیمات فاکتور رسمی: کد اقتصادی، شناس
   assert.equal(s.nextOfficialNo, 1000);
 });
 
+await test('محاسبه ارزش افزوده: افزودن به مبلغ فاکتور (نه محتوی)', () => {
+  const b = oi.vatBreakdown(1000000, 9);
+  assert.equal(b.base, 1000000);
+  assert.equal(b.vat, 90000, '۹٪ از ۱٬۰۰۰٬۰۰۰ باید ۹۰٬۰۰۰ باشد');
+  assert.equal(b.payable, 1090000, 'قابل پرداخت = خالص + ارزش افزوده');
+  const zero = oi.vatBreakdown(500000, 0);
+  assert.equal(zero.vat, 0, 'نرخ صفر → بدون ارزش افزوده');
+  assert.equal(zero.payable, 500000);
+});
+
 await test('ساخت المان فاکتور رسمی: سربرگ، جدول، ارزش افزوده و به حروف', async () => {
   const settingsMod2 = await import('../js/core/settings.js');
   settingsMod2.saveSettings({ economicCode: '4110000000000', nationalId: '1000000000' });
@@ -1697,9 +1707,12 @@ await test('ساخت المان فاکتور رسمی: سربرگ، جدول، �
   assert.ok(text.includes('صبحانه‌سرای آفتاب'), 'نام مجموعه نیست');
   assert.ok(text.includes('4110000000000') || text.includes('۴۱۱۰۰۰۰۰۰۰۰۰۰'), 'کد اقتصادی نیست');
   assert.ok(text.includes('پیتزا ویژه'), 'قلم فروش در جدول نیست');
-  assert.ok(text.includes('مبلغ کل به حروف'), 'سطر به حروف نیست');
-  assert.ok(text.includes('یک میلیون'), 'حروف مبلغ ۱٬۰۰۰٬۰۰۰ باید «یک میلیون» باشد');
-  assert.ok(text.includes('۸۲٬۵۶۹'), 'ارزش افزوده ۹٪ از ۱٬۰۰۰٬۰۰۰ باید ۸۲٬۵۶۹ باشد');
+  assert.ok(text.includes('مبلغ قابل پرداخت به حروف'), 'سطر به حروف نیست');
+  // ارزش افزوده «افزوده» می‌شود: ۱٬۰۰۰٬۰۰۰ + ۹٪ = ۱٬۰۹۰٬۰۰۰
+  assert.ok(text.includes('۹۰٬۰۰۰'), 'ارزش افزوده ۹٪ از ۱٬۰۰۰٬۰۰۰ باید ۹۰٬۰۰۰ باشد');
+  assert.ok(text.includes('۱٬۰۹۰٬۰۰۰'), 'مبلغ قابل پرداخت باید خالص + ارزش افزوده باشد');
+  assert.ok(text.includes('یک میلیون و نود هزار'), 'حروف مبلغ باید «یک میلیون و نود هزار» باشد');
+  assert.ok(text.includes('مبلغ خالص'), 'سطر مبلغ خالص نیست');
   assert.ok(text.includes('مبلغ قابل پرداخت'), 'جمع قابل پرداخت نیست');
   assert.ok(text.includes('امضا و مهر فروشنده'), 'بلوک امضا نیست');
   assert.ok(text.includes('شماره:'), 'شماره فاکتور نیست');
@@ -1747,6 +1760,118 @@ await test('UI فاکتورها: دکمه رسمی و پیش‌نمایش فاک
   assert.ok(modal.querySelector('h3').textContent.includes('شماره'), 'شماره رسمی در عنوان مودال نیست');
   modal.querySelector('[data-cancel]').click();
   assert.ok(!document.querySelector('.modal-backdrop'), 'مودال بسته نشد');
+});
+
+section('مشتری روی فاکتور فروش (POS)');
+
+await test('آمار اقلام خریداری‌شده هر مشتری (چه غذایی، چند عدد)', async () => {
+  const { sale } = await sales.createSale({
+    items: [
+      { custom: true, customName: 'کباب کوبیده', qty: 2, unitPrice: 300000 },
+      { custom: true, customName: 'دوغ', qty: 3, unitPrice: 20000 },
+    ],
+    payments: { cash: 660000 },
+    customer: { name: 'سارا آماری', phone: '09120001234' },
+  });
+  assert.equal(sale.customer.name, 'سارا آماری');
+  await sales.createSale({
+    items: [{ custom: true, customName: 'کباب کوبیده', qty: 1, unitPrice: 300000 }],
+    payments: { cash: 300000 },
+    customer: { name: 'سارا آماری', phone: '09120001234' },
+  });
+
+  const list = await sales.listCustomers();
+  const c = list.find((x) => x.phone === '09120001234');
+  assert.ok(c, 'مشتری در فهرست نیست');
+  assert.equal(c.salesCount, 2, 'تعداد سند خرید');
+  assert.equal(c.itemCount, 6, 'تعداد کل اقلام = ۲+۳+۱');
+  const kabab = c.items.find((i) => i.name === 'کباب کوبیده');
+  assert.ok(kabab, 'قلم کباب در آمار نیست');
+  assert.equal(kabab.qty, 3, 'کباب: ۲+۱ عدد');
+  assert.equal(kabab.total, 900000, 'مبلغ کباب');
+  assert.equal(kabab.orders, 2, 'در دو سفارش');
+  assert.equal(c.items[0].name, 'کباب کوبیده', 'مرتب‌سازی بر اساس تعداد');
+});
+
+await test('ثبت فروش با مشتری انتخاب‌شده → شناسه مشتری ذخیره می‌شود', async () => {
+  const { addCustomer } = await import('../js/services/customerService.js');
+  const rec = await addCustomer({ name: 'مشتری انتخابی', phone: '09129998877' });
+  const { sale } = await sales.createSale({
+    items: [{ custom: true, customName: 'املت انتخابی', qty: 1, unitPrice: 120000 }],
+    payments: { cash: 120000 },
+    customer: { id: rec.id, name: rec.name, phone: rec.phone },
+  });
+  const persisted = (await dbMod.getAll('sales')).find((x) => x.id === sale.id);
+  assert.equal(persisted.customer.id, rec.id, 'شناسه مشتری در سند فروش ذخیره نشد');
+  const list = await sales.listCustomers();
+  const c = list.find((x) => x.phone === '09129998877');
+  assert.equal(c.customerId, rec.id, 'شناسه مشتری در فهرست مشتریان نیست');
+});
+
+await test('UI ثبت فروش: انتخاب مشتری از فهرست و ثبت سریع مشتری جدید', async () => {
+  localStorage.setItem('aftab.cart.draft', JSON.stringify({
+    items: [{ custom: true, foodId: null, name: 'قلم تست مشتری', price: 50000, qty: 1 }],
+    discount: 0,
+    payments: { cash: 50000, card: 0, credit: 0 },
+    customer: { name: '', phone: '' },
+    savedAt: Date.now(),
+  }));
+  await app.navigate('sales');
+  const page = document.getElementById('page');
+  assert.ok(page.querySelector('#pick-customer'), 'دکمه انتخاب مشتری در سبد نیست');
+  assert.ok(page.querySelector('#new-customer'), 'دکمه مشتری جدید در سبد نیست');
+  assert.ok(page.querySelector('#cust-name'), 'فیلد نام مشتری نیست');
+
+  // انتخاب از فهرست
+  page.querySelector('#pick-customer').click();
+  await new Promise((r) => setTimeout(r, 250));
+  let modal = document.querySelector('.modal-backdrop');
+  assert.ok(modal, 'مودال انتخاب مشتری باز نشد');
+  const rows = modal.querySelectorAll('.cust-row');
+  assert.ok(rows.length, 'فهرست مشتریان خالی است');
+  assert.ok(modal.querySelector('.cust-list').textContent.includes('خرید'), 'آمار خرید در فهرست نیست');
+  rows[0].click();
+  await new Promise((r) => setTimeout(r, 200));
+  assert.ok(!document.querySelector('.modal-backdrop'), 'مودال بسته نشد');
+  const chip = document.querySelector('[data-customer-chip]');
+  assert.ok(chip, 'چیپ مشتری انتخاب‌شده نمایش داده نشد');
+  const pickedName = document.querySelector('#cust-name').value;
+  assert.ok(pickedName, 'نام مشتری در فیلد قرار نگرفت');
+
+  // ثبت سریع مشتری جدید
+  document.querySelector('#new-customer').click();
+  await new Promise((r) => setTimeout(r, 200));
+  modal = document.querySelector('.modal-backdrop');
+  assert.ok(modal.querySelector('#qc-name'), 'مودال مشتری جدید باز نشد');
+  modal.querySelector('#qc-name').value = 'مشتری تازه POS';
+  modal.querySelector('#qc-phone').value = '09121234567';
+  modal.querySelector('[data-save]').click();
+  await new Promise((r) => setTimeout(r, 350));
+  assert.equal(document.querySelector('#cust-name').value, 'مشتری تازه POS', 'مشتری جدید انتخاب نشد');
+
+  // حذف مشتری از فاکتور
+  document.querySelector('#cust-clear').click();
+  await new Promise((r) => setTimeout(r, 120));
+  assert.equal(document.querySelector('#cust-name').value, '', 'مشتری حذف نشد');
+  page.querySelector('#btn-clear-cart').click();
+});
+
+await test('صفحه مشتریان: جدول اقلام در سوابق مشتری', async () => {
+  await app.navigate('customers');
+  const page = document.getElementById('page');
+  const viewBtn = [...page.querySelectorAll('[data-view]')].find((b) => {
+    const row = b.closest('tr');
+    return row && row.textContent.includes('سارا آماری');
+  });
+  assert.ok(viewBtn, 'دکمه سوابق مشتری آماری نیست');
+  viewBtn.click();
+  await new Promise((r) => setTimeout(r, 250));
+  const modal = document.querySelector('.modal-backdrop');
+  assert.ok(modal, 'مودال سوابق باز نشد');
+  assert.ok(modal.textContent.includes('غذاهای خریداری‌شده'), 'بخش غذاهای خریداری‌شده نیست');
+  assert.ok(modal.textContent.includes('کباب کوبیده'), 'قلم خریداری‌شده در جدول نیست');
+  assert.ok(modal.textContent.includes('تعداد اقلام خریداری‌شده'), 'خلاصه تعداد اقلام نیست');
+  modal.querySelector('[data-close]').click();
 });
 
 /* ============================================================ */

@@ -10,12 +10,18 @@ import {
 /** ساخت رسید/فاکتور مشتری به‌صورت PDF */
 export async function exportReceipt(sale) {
   const wrap = buildReceiptElement(sale);
-  document.body.appendChild(wrap);
+  // خود رسید در جریان عادی چیدمان می‌ماند تا موتور PDF دقیق رندر کند
+  const host = document.createElement('div');
+  host.style.cssText = 'position:fixed;left:-20000px;top:0;width:480px;background:#fff;pointer-events:none';
+  host.setAttribute('aria-hidden', 'true');
+  wrap.style.cssText = 'width:480px;background:#fff;padding:28px 26px;font-family:Vazirmatn,Tahoma,sans-serif;color:#14231d';
+  host.appendChild(wrap);
+  document.body.appendChild(host);
   try {
     const { exportElementPdf } = await import('./exporters.js');
-    await exportElementPdf(wrap, `factor-${sale.date}-${sale.id.slice(-6)}.pdf`);
+    await exportElementPdf(wrap, `factor-${sale.date}-${sale.id.slice(-6)}.pdf`, { width: 480 });
   } finally {
-    wrap.remove();
+    host.remove();
   }
 }
 
@@ -56,9 +62,9 @@ export function buildReceiptElement(sale) {
   wrap.innerHTML = `
     <div style="text-align:center;border-bottom:3px double #0f3d2e;padding-bottom:14px;margin-bottom:12px">
       <img src="${escapeHtml(logo)}" alt="" width="56" height="56"
-           style="border-radius:14px;box-shadow:0 2px 8px rgba(15,61,46,.25);margin-bottom:6px;object-fit:cover;background:#fff" />
-      <div style="font-size:21px;font-weight:800;color:#0f3d2e;letter-spacing:-.2px">${escapeHtml(brand)}</div>
-      <div style="display:inline-block;margin-top:6px;padding:3px 14px;background:#0f3d2e;color:#f2d98c;border-radius:999px;font-size:12px;font-weight:700">فاکتور فروش رسمی</div>
+           style="display:block;margin:0 auto 6px;border-radius:14px;box-shadow:0 2px 8px rgba(15,61,46,.25);object-fit:cover;background:#fff" />
+      <div style="font-size:21px;font-weight:800;color:#0f3d2e;line-height:1.5">${escapeHtml(brand)}</div>
+      <div style="display:block;width:fit-content;margin:6px auto 0;padding:4px 14px;background:#0f3d2e;color:#f2d98c;border-radius:999px;font-size:12px;font-weight:700;line-height:18px">فاکتور فروش رسمی</div>
       ${s.restaurantPhone ? `<div style="font-size:11.5px;color:#555;margin-top:8px" dir="ltr">تلفن: ${escapeHtml(s.restaurantPhone)}</div>` : ''}
       ${s.restaurantAddress ? `<div style="font-size:11.5px;color:#555;margin-top:2px">${escapeHtml(s.restaurantAddress)}</div>` : ''}
     </div>

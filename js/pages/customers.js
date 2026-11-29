@@ -65,6 +65,7 @@ function renderTable() {
       { key: 'name', label: 'نام مشتری', render: (r) => escapeHtml(r.name || '—') },
       { key: 'phone', label: 'تلفن', cls: 'num', render: (r) => (r.phone ? `<span dir="ltr">${escapeHtml(r.phone)}</span>` : '—') },
       { key: 'salesCount', label: 'تعداد خرید', cls: 'num', render: (r) => toFa(r.salesCount) },
+      { key: 'itemCount', label: 'تعداد اقلام', cls: 'num', render: (r) => toFa(r.itemCount || 0) },
       { key: 'totalText', label: 'مجموع خرید', cls: 'num' },
       { key: 'creditText', label: 'طلب باقی‌مانده', cls: 'num', render: (r) => (r.credit > 0 ? `<b class="text-danger">${fmtMoney(r.credit)}</b>` : `<span class="text-success">${fmtMoney(0)}</span>`) },
       { key: 'lastDate', label: 'آخرین خرید', cls: 'num', render: (r) => fmtDate(r.lastDate) },
@@ -257,8 +258,26 @@ function detailModal(c) {
       <div class="s-row"><span class="label">تلفن</span><span dir="ltr">${escapeHtml(c.phone || '—')}</span></div>
       <div class="s-row"><span class="label">تعداد خرید</span><span>${toFa(c.salesCount)} سند</span></div>
       <div class="s-row"><span class="label">مجموع خرید</span><span class="mono-num">${fmtMoney(c.total)} تومان</span></div>
+      <div class="s-row"><span class="label">تعداد اقلام خریداری‌شده</span><span>${toFa(c.itemCount || 0)} قلم</span></div>
       <div class="s-row ${c.credit > 0 ? 'neg' : 'pos'}"><span class="label">طلب باقی‌مانده</span><span class="mono-num"><b>${fmtMoney(c.credit)} تومان</b></span></div>
     </div>
+    <h4 class="mt-16 mb-8">غذاهای خریداری‌شده</h4>
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th>نام قلم</th><th class="num">تعداد</th><th class="num">مبلغ</th><th class="num">تعداد سفارش</th></tr></thead>
+        <tbody>
+          ${(c.items || []).length ? c.items.map((it) => `
+            <tr>
+              <td>${escapeHtml(it.name)}</td>
+              <td class="num">${toFa(it.qty)}</td>
+              <td class="num">${fmtMoney(it.total)}</td>
+              <td class="num">${toFa(it.orders)}</td>
+            </tr>`).join('') : '<tr><td colspan="4" class="text-muted">هنوز خریدی ثبت نشده است</td></tr>'}
+        </tbody>
+      </table>
+    </div>
+
+    <h4 class="mt-16 mb-8">سوابق خرید</h4>
     <div class="table-wrap">
       <table class="data">
         <thead><tr><th>تاریخ</th><th>شماره فاکتور</th><th class="num">مبلغ</th><th class="num">باقی‌مانده</th></tr></thead>

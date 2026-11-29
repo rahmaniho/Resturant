@@ -141,7 +141,9 @@ export async function listMergedCustomers() {
     if (reg) usedIds.add(reg.id);
     return {
       ...c,
-      registryId: reg ? reg.id : null,
+      items: c.items || [],
+      itemCount: c.itemCount || 0,
+      registryId: reg ? reg.id : c.customerId || null,
       address: reg ? reg.address || '' : '',
       nationalId: reg ? reg.nationalId || '' : '',
       sub: reg ? reg.sub || null : null,
@@ -161,11 +163,14 @@ export async function listMergedCustomers() {
       nationalId: r.nationalId || '',
       sub: r.sub || null,
       subStatus: subStatus(r.sub),
+      customerId: null,
       salesCount: 0,
       total: roundToman(0),
       credit: roundToman(0),
       lastDate: '',
       sales: [],
+      items: [],
+      itemCount: 0,
     });
   }
 
@@ -174,9 +179,16 @@ export async function listMergedCustomers() {
   );
 }
 
-/** جستجوی مشتری رجیستری بر اساس تلفن یا نام (برای فاکتور رسمی) */
-export async function findRegistryCustomer({ phone = '', name = '' } = {}) {
+/**
+ * جستجوی مشتری رجیستری: اول با شناسه (اگر از فهرست انتخاب شده)، سپس تلفن، سپس نام.
+ * برای سربرگ خریدار در فاکتور رسمی و آمار مشتری.
+ */
+export async function findRegistryCustomer({ id = '', phone = '', name = '' } = {}) {
   const all = await listRegistry();
+  if (id) {
+    const byId = all.find((c) => c.id === id);
+    if (byId) return byId;
+  }
   const p = normalizePhone(phone);
   if (p) {
     const hit = all.find((c) => normalizePhone(c.phone) === p);

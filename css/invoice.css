@@ -250,6 +250,18 @@
 
 .oi-preview-wrap .oi-sheet { box-shadow: 0 6px 24px rgba(15, 61, 46, 0.16); }
 
+/* ---------- حالت عکس‌برداری برای PDF ----------
+   html2canvas با letter-spacing غیرصفر متن را حرف‌به‌حرف می‌کشد و
+   اتصال حروف فارسی خراب می‌شود؛ این کلاس فقط در لحظه ساخت PDF اضافه
+   و بلافاصله حذف می‌شود (چاپ و نمایش دست‌نخورده می‌ماند). */
+.pdf-capture,
+.pdf-capture * {
+  letter-spacing: normal !important;
+  /* نام فونت‌های داخل کوتیشن، رشته font را برای html2canvas نامعتبر می‌کند و
+     در نتیجه بلندی خط (baseline) غلط محاسبه و متن جابه‌جا می‌شود */
+  font-family: Vazirmatn, Tahoma, sans-serif !important;
+}
+
 /* ---------- چاپ ---------- */
 @media print {
   body > *:not(#print-root) { display: none !important; }

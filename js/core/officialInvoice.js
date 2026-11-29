@@ -77,11 +77,16 @@ export async function ensureOfficialNo(sale) {
 }
 
 /* ---------- محاسبات فاکتور ---------- */
-function vatBreakdown(total, vatRate) {
-  if (!(vatRate > 0) || !(total > 0)) return { vat: 0, rate: 0 };
+/**
+ * ارزش افزوده بر مبلغ فاکتور «افزوده» می‌شود (نه محتوی در آن):
+ * مبلغ خالص = جمع اقلام − تخفیف  →  ارزش افزوده = خالص × نرخ٪  →  قابل پرداخت = خالص + ارزش افزوده
+ */
+export function vatBreakdown(net, vatRate) {
+  const base = roundToman(Math.max(0, num(net, 0)));
+  if (!(vatRate > 0) || !(base > 0)) return { vat: 0, rate: 0, base, payable: base };
   const rate = Math.min(100, Math.round(vatRate));
-  const vat = roundToman((total * rate) / (100 + rate)); // ارزش افزوده «محتوی» در مبلغ
-  return { vat, rate };
+  const vat = roundToman((base * rate) / 100);
+  return { vat, rate, base, payable: base + vat };
 }
 
 /* ---------- ساخت المان فاکتور رسمی ---------- */
@@ -96,10 +101,13 @@ export async function buildOfficialInvoice(sale, opts = {}) {
   const logo = s.restaurantLogo || './icons/logo.png';
   const officialNo = opts.officialNo ?? sale.officialNo ?? null;
   const vatRate = num(s.vatRate, 9);
-  const { vat, rate } = vatBreakdown(num(sale.total, 0), vatRate);
+  // مبلغ خالص اقلام (پس از تخفیف) — ارزش افزوده روی همین محاسبه و اضافه می‌شود
+  const net = num(sale.total, 0);
+  const { vat, rate, payable } = vatBreakdown(net, vatRate);
 
   // خریدار: اطلاعات ثبت‌شده مشتری (آدرس/کدملی) در صورت تطابق
   const buyerReg = await findRegistryCustomer({
+    id: sale.customer?.id || '',
     phone: sale.customer?.phone || '',
     name: sale.customer?.name || '',
   }).catch(() => null);
@@ -193,14 +201,15 @@ export async function buildOfficialInvoice(sale, opts = {}) {
 
       <section class="oi-bottom">
         <div class="oi-words">
-          <b>مبلغ کل به حروف:</b>
-          <span>${numberToPersianWords(num(sale.total, 0))} تومان</span>
+          <b>مبلغ قابل پرداخت به حروف:</b>
+          <span>${numberToPersianWords(payable)} تومان</span>
         </div>
         <div class="oi-totals">
-          <div class="oi-t-row"><span>جمع کل اقلام</span><b dir="ltr">${fmtMoney(num(sale.subtotal, num(sale.total, 0)))} تومان</b></div>
+          <div class="oi-t-row"><span>جمع کل اقلام</span><b dir="ltr">${fmtMoney(num(sale.subtotal, net))} تومان</b></div>
           ${num(sale.discount, 0) > 0 ? `<div class="oi-t-row oi-neg"><span>تخفیف</span><b dir="ltr">−${fmtMoney(num(sale.discount, 0))} تومان</b></div>` : ''}
-          ${rate > 0 ? `<div class="oi-t-row"><span>ارزش افزوده (${toFa(rate)}٪) — از مبلغ فوق</span><b dir="ltr">${fmtMoney(vat)} تومان</b></div>` : ''}
-          <div class="oi-t-row oi-grand"><span>مبلغ قابل پرداخت</span><b dir="ltr">${fmtMoney(num(sale.total, 0))} تومان</b></div>
+          <div class="oi-t-row"><span>مبلغ خالص</span><b dir="ltr">${fmtMoney(net)} تومان</b></div>
+          ${rate > 0 ? `<div class="oi-t-row"><span>ارزش افزوده (${toFa(rate)}٪) — افزوده به مبلغ</span><b dir="ltr">+${fmtMoney(vat)} تومان</b></div>` : ''}
+          <div class="oi-t-row oi-grand"><span>مبلغ قابل پرداخت</span><b dir="ltr">${fmtMoney(payable)} تومان</b></div>
         </div>
       </section>
 
@@ -247,17 +256,23 @@ export async function printOfficialInvoice(sale) {
 export async function exportOfficialPdf(sale) {
   const officialNo = await ensureOfficialNo(sale);
   const el = await buildOfficialInvoice(sale, { officialNo });
-  el.style.cssText = 'position:fixed;right:-10000px;top:0;background:#fff;z-index:-1';
-  document.body.appendChild(el);
+  // نگه‌دارنده پنهان: خود ورق در جریان عادی چیدمان می‌ماند (لازمه رندر دقیق PDF)
+  const host = document.createElement('div');
+  host.style.cssText = 'position:fixed;left:-20000px;top:0;width:794px;background:#fff;z-index:-1;pointer-events:none';
+  host.setAttribute('aria-hidden', 'true');
+  el.style.cssText = 'width:794px;min-width:794px;max-width:none;background:#fff';
+  el.classList.add('oi-pdf-sheet');
+  host.appendChild(el);
+  document.body.appendChild(host);
   try {
     const { exportElementPdf } = await import('./exporters.js');
     await exportElementPdf(
       el,
       `official-factor-${sale.date}-${officialNo}.pdf`,
-      { title: 'فاکتور فروش رسمی' },
+      { title: 'فاکتور فروش رسمی', width: 794, margin: 8 },
     );
   } finally {
-    el.remove();
+    host.remove();
   }
   return officialNo;
 }

@@ -110,6 +110,7 @@ export async function createSale(input) {
     payments: { cash: pay.cash, card: pay.card, credit: pay.credit },
     cogs: roundToman(items.reduce((s, i) => s + i.cost, 0)),
     customer: {
+      id: input.customer?.id || null, // شناسه مشتری ثبت‌شده (اگر از فهرست انتخاب شده باشد)
       name: String(input.customer?.name || '').trim(),
       phone: String(input.customer?.phone || '').trim(),
     },
@@ -227,6 +228,10 @@ export async function outstandingCredits() {
  * فهرست مشتریان (استخراج از اسناد فروش — بدون جدول جداگانه)
  * کلید: شماره تلفن (در صورت وجود) وگرنه نام؛ مرتب‌شده بر اساس طلب باقی‌مانده.
  */
+/**
+ * مشتریان استخراج‌شده از اسناد فروش (نام/تلفن) با آمار خرید، طلب و
+ * فهرست اقلام خریداری‌شده (items: [{name, qty, total, orders}]).
+ */
 export async function listCustomers() {
   const sales = await db.getAll('sales');
   const map = new Map();
@@ -238,19 +243,39 @@ export async function listCustomers() {
     const key = phone || normalize(name);
     let c = map.get(key);
     if (!c) {
-      c = { key, name: '', phone: '', salesCount: 0, total: 0, credit: 0, lastDate: '', sales: [] };
+      c = {
+        key, name: '', phone: '', customerId: null, salesCount: 0, total: 0, credit: 0,
+        lastDate: '', sales: [], itemMap: new Map(),
+      };
       map.set(key, c);
     }
     if (!c.name && name) c.name = name;
     if (!c.phone && phoneRaw) c.phone = phoneRaw;
+    if (!c.customerId && s.customer?.id) c.customerId = s.customer.id;
     c.salesCount += 1;
     c.total = roundToman(c.total + num(s.total, 0));
     c.credit = roundToman(c.credit + num(s.creditRemaining, 0));
     c.sales.push(s);
     if (s.date > c.lastDate) c.lastDate = s.date;
+    // آمار اقلام خریداری‌شده (چه غذایی، چند عدد، چه مبلغی)
+    for (const it of s.items || []) {
+      const nm = String(it.foodName || '').trim();
+      if (!nm) continue;
+      const row = c.itemMap.get(nm) || { name: nm, qty: 0, total: 0, orders: 0 };
+      row.qty += num(it.qty, 0);
+      row.total = roundToman(row.total + num(it.total, 0));
+      row.orders += 1;
+      c.itemMap.set(nm, row);
+    }
   }
   return [...map.values()]
-    .map((c) => ({ ...c, sales: c.sales.sort((a, b) => a.date.localeCompare(b.date) || a.ts - b.ts) }))
+    .map((c) => ({
+      ...c,
+      sales: c.sales.sort((a, b) => a.date.localeCompare(b.date) || a.ts - b.ts),
+      items: [...c.itemMap.values()].sort((a, b) => b.qty - a.qty || b.total - a.total),
+      itemCount: [...c.itemMap.values()].reduce((sum, r) => sum + r.qty, 0),
+      itemMap: undefined,
+    }))
     .sort((a, b) => b.credit - a.credit || b.total - a.total);
 }
 
