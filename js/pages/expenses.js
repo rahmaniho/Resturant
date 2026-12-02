@@ -152,7 +152,7 @@ function renderList(el) {
       { key: 'date', label: 'تاریخ', cls: 'num', width: '95px' },
       { key: 'category', label: 'دسته' },
       { key: 'description', label: 'شرح' },
-      { key: 'sourceLabel', label: 'پرداخت از', render: (r) => (r.source === 'cash' ? '<span class="badge green">صندوق</span>' : '<span class="badge blue">بانک</span>') },
+      { key: 'sourceLabel', label: 'منبع پرداخت', render: (r) => (r.source === 'cash' ? '<span class="badge green">صندوق</span>' : '<span class="badge blue">بانک</span>') },
       { key: 'typeLabel', label: 'نوع', render: (r) => (r.recurringId ? '<span class="badge gold">دوره‌ای</span>' : '') },
       { key: 'amountText', label: 'مبلغ', cls: 'num' },
     ],
@@ -236,7 +236,7 @@ function expenseModal(exp = null) {
       ${fieldDate({ id: 'x-date', label: 'تاریخ', value: exp?.date || todayJalali() })}
       ${fieldText({ id: 'x-cat', label: 'دسته', value: exp?.category || '', placeholder: 'انتخاب یا تایپ' , hint: cats.length ? `پیشنهادی: ${cats.slice(0, 4).join('، ')}` : ''})}
       ${fieldNum({ id: 'x-amount', label: 'مبلغ (تومان)', value: exp ? String(exp.amount) : '', placeholder: '0' })}
-      ${fieldSelect({ id: 'x-source', label: 'منبع پرداخت', options: [{ value: 'cash', label: 'صندوق (نقدی)' }, { value: 'card', label: 'حساب بانکی' }], value: exp?.source || 'cash', placeholder: null, hint: 'پرداخت از صندوق در گردش نقدی لحاظ می‌شود' })}
+      ${fieldSelect({ id: 'x-source', label: 'منبع پرداخت', options: [{ value: 'cash', label: 'صندوق (نقدی)' }, { value: 'card', label: 'حساب بانکی' }], value: exp?.source || 'cash', placeholder: null, hint: 'هر هزینه‌ای که ثبت شود — با هر منبعی — مستقیماً از صندوق کسر می‌شود' })}
     </div>
     <div class="mt-8">${fieldTextarea({ id: 'x-desc', label: 'شرح', value: exp?.description || '', placeholder: 'مثلاً قبض برق مهر' })}</div>
     ${exp?.recurringId ? `<div class="alert warn mt-8">${icon('refresh')}<div>این سند دوره‌ای است و برای ماه ${escapeHtml(exp.month || '')} ثبت شده (کلید یکتا: بدون امکان دوباره‌شماری)</div></div>` : ''}`;

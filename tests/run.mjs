@@ -436,7 +436,8 @@ await test('فروش ترکیبی (نقدی/کارت/نسیه) و صندوق', a
   });
   assert.equal(sale.payments.credit, 40000);
   const after = await cash.cashBalance();
-  assert.equal(after - before, 40000); // فقط نقدی وارد صندوق می‌شود
+  // نقد + کارت وارد صندوق می‌شوند؛ بخش نسیه تا دریافت طلب وارد نمی‌شود
+  assert.equal(after - before, 80000);
 });
 
 await test('فروش با تخفیف و اعتبارسنجی پرداخت', async () => {
@@ -465,7 +466,7 @@ await test('حذف فروش، انبار و صندوق را بازمی‌گرد�
   const eggAfter = (await inv.listIngredients()).find((i) => i.id === ingEgg.id).stock;
   assert.equal(eggAfter - eggBefore, 3);
   const balanceAfter = await cash.cashBalance();
-  assert.equal(balanceBefore - balanceAfter, target.payments.cash);
+  assert.equal(balanceBefore - balanceAfter, (target.payments.cash || 0) + (target.payments.card || 0));
   assert.ok(!(await sales.listSales({})).some((s) => s.id === target.id));
 });
 
@@ -1219,9 +1220,8 @@ await test('کارتخوان: اسنپ‌شات دستگاه روی فروش + �
     });
     assert.ok(sale.cardTerminal, 'sale.cardTerminal ثبت نشد');
     assert.equal(sale.cardTerminal.name, 'کارتخوان جلوی میز');
-    const entries = await cash.listCashEntries({ includeExcluded: true });
+    const entries = await cash.listCashEntries({});
     const hit = entries.find((e) => e.refId === sale.id && e.refType === 'saleCard');
-    assert.ok(!(await cash.listCashEntries({})).some((e) => e.refId === sale.id), 'کارت‌خوان نباید در گردش صندوق باشد');
     assert.ok(hit, 'ورودی صندوق فروش کارت یافت نشد');
     assert.ok(hit.description.includes('کارتخوان جلوی میز'), `شرح صندوق: ${hit.description}`);
   } finally {
@@ -1763,9 +1763,9 @@ await test('UI فاکتورها: دکمه رسمی و پیش‌نمایش فاک
   assert.ok(!document.querySelector('.modal-backdrop'), 'مودال بسته نشد');
 });
 
-section('صندوق: فقط پول نقد');
+section('صندوق: هر فروش وارد، هر هزینه خارج');
 
-await test('فروش نقدی/کارت‌خوان/نسیه — فقط نقد وارد صندوق می‌شود', async () => {
+await test('فروش نقدی و کارت‌خوان بلافاصله وارد صندوق می‌شوند، نسیه نه', async () => {
   const cashMod = await import('../js/services/cashService.js');
   const settingsMod3 = await import('../js/core/settings.js');
   settingsMod3.saveSettings({ initialCash: 0 });
@@ -1784,7 +1784,7 @@ await test('فروش نقدی/کارت‌خوان/نسیه — فقط نقد و�
     cardTerminal: { id: 't-cash-1', name: 'کارتخوان تست' },
   });
   const bal2 = await cashMod.cashBalance();
-  assert.equal(bal2, bal1, 'فروش کارت‌خوان نباید مانده صندوق را تغییر دهد');
+  assert.equal(bal2 - bal1, 220000, 'فروش کارت‌خوان باید وارد صندوق شود');
 
   await sales.createSale({
     items: [{ custom: true, customName: 'قلم نسیه صندوق', qty: 1, unitPrice: 330000 }],
@@ -1792,18 +1792,28 @@ await test('فروش نقدی/کارت‌خوان/نسیه — فقط نقد و�
     customer: { name: 'مشتری نسیه صندوق', phone: '09125550000' },
   });
   const bal3 = await cashMod.cashBalance();
-  assert.equal(bal3, bal2, 'فروش نسیه نباید وارد صندوق شود');
+  assert.equal(bal3, bal2, 'فروش نسیه تا دریافت طلب نباید وارد صندوق شود');
 
-  // گردش صندوق: هیچ ردیف کارت‌خوان یا نسیه‌ای دیده نمی‌شود
+  // گردش صندوق: ردیف نقدی و کارت‌خوان دیده می‌شود، نسیه نه
   const rows = await cashMod.listCashEntries({});
-  assert.ok(!rows.some((e) => String(e.category).includes('کارت')), 'ردیف کارت‌خوان در گردش صندوق مانده');
-  assert.ok(!rows.some((e) => e.category === 'فروش نسیه'), 'ردیف فروش نسیه در گردش صندوق مانده');
-  assert.ok(!rows.some((e) => e.excludeFromCashbox), 'ردیف خارج از صندوق در گردش صندوق مانده');
   assert.ok(rows.some((e) => e.category === 'فروش نقدی'), 'فروش نقدی در گردش صندوق نیست');
+  assert.ok(rows.some((e) => e.category === 'فروش کارت‌خوان'), 'فروش کارت‌خوان در گردش صندوق نیست');
+  assert.ok(!rows.some((e) => e.excludeFromCashbox), 'ردیف خارج از صندوق در گردش صندوق مانده');
+  assert.ok(!rows.some((e) => e.category === 'فروش نسیه'), 'ردیف فروش نسیه در گردش صندوق مانده');
+});
 
-  // اما رکورد کارت‌خوان برای گزارش‌گیری حذف نشده است
-  const all = await cashMod.listCashEntries({ includeExcluded: true });
-  assert.ok(all.some((e) => e.refType === 'saleCard' && e.excludeFromCashbox), 'رکورد کارت‌خوان نگه داشته نشد');
+await test('هر هزینه — حتی با منبع بانکی — از صندوق کسر می‌شود', async () => {
+  const cashMod = await import('../js/services/cashService.js');
+  const expMod = await import('../js/services/expenseService.js');
+  const bal0 = await cashMod.cashBalance();
+  const e = await expMod.addExpense({ category: 'تعمیرات صندوق', amount: 180000, description: 'تعمیر بانکی', source: 'card' });
+  const bal1 = await cashMod.cashBalance();
+  assert.equal(bal0 - bal1, 180000, 'هزینه بانکی هم باید از صندوق کسر شود');
+  await expMod.updateExpense(e.id, { amount: 250000 });
+  const bal2 = await cashMod.cashBalance();
+  assert.equal(bal0 - bal2, 250000, 'ویرایش هزینه، سند صندوق را هم‌گام نکرد');
+  await expMod.deleteExpense(e.id);
+  assert.equal(await cashMod.cashBalance(), bal0, 'حذف هزینه باید مبلغ را به صندوق برگرداند');
 });
 
 await test('دریافت طلب نسیه تنها راه ورود نسیه به صندوق است', async () => {
@@ -1837,11 +1847,11 @@ await test('KPI کارت‌خوان: مجموع فروش کارت‌خوان ج�
     items: [{ custom: true, customName: 'قلم KPI نقد', qty: 1, unitPrice: 60000 }],
     payments: { cash: 60000 },
   });
-  assert.equal((await cashMod.cashBalance()) - bal0, 60000, 'فقط بخش نقدی وارد صندوق می‌شود');
-  assert.ok(!(await cashMod.listCashEntries({})).some((e) => e.category === 'فروش کارت‌خوان'), 'کارت‌خوان در صندوق است');
+  assert.equal((await cashMod.cashBalance()) - bal0, 60000, 'فروش نقدی باید وارد صندوق شود');
+  assert.ok((await cashMod.listCashEntries({})).some((e) => e.category === 'فروش کارت‌خوان'), 'کارت‌خوان باید در صندوق باشد');
 });
 
-await test('UI دخل و صندوق: فقط نقد در جدول، KPI کارت‌خوان موجود', async () => {
+await test('UI دخل و صندوق: فروش نقدی و کارت‌خوان در جدول، هیچ ردیف نسیه‌ای', async () => {
   await app.navigate('cashbox');
   await new Promise((r) => setTimeout(r, 250));
   const page = document.getElementById('page');
@@ -1849,9 +1859,10 @@ await test('UI دخل و صندوق: فقط نقد در جدول، KPI کارت�
   const kpis = [...page.querySelectorAll('.kpi-label')].map((x) => x.textContent.trim());
   assert.ok(kpis.some((k) => k.includes('کارت‌خوان')), 'KPI فروش کارت‌خوان نیست');
   const bodyText = page.querySelector('#list').textContent;
-  assert.ok(!bodyText.includes('فروش کارت‌خوان'), 'ردیف فروش کارت‌خوان در گردش صندوق دیده می‌شود');
+  assert.ok(bodyText.includes('فروش کارت‌خوان'), 'ردیف فروش کارت‌خوان در گردش صندوق نیست');
   assert.ok(bodyText.includes('فروش نقدی') || bodyText.includes('دریافت نسیه'), 'حرکات نقدی در جدول نیست');
-  assert.ok(page.querySelector('.alert.info').textContent.includes('نقد'), 'توضیح رفتار صندوق نیست');
+  const alertText = page.querySelector('.alert.info').textContent;
+  assert.ok(alertText.includes('هزینه'), 'توضیح کسر هزینه‌ها از صندوق نیست');
 });
 
 section('مشتری روی فاکتور فروش (POS)');

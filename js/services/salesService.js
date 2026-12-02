@@ -149,7 +149,8 @@ export async function createSale(input) {
     if (newStock < 0) warnings.push(`موجودی «${ing.name}» منفی شد`);
   }
 
-  // ورود نقدی به صندوق (کارت‌خوان جداگانه ثبت می‌شود و وارد صندوق نمی‌شود)
+  // ورود فروش به صندوق: نقدی و کارت‌خوان هر دو به مانده صندوق اضافه می‌شوند
+  // (فروش نسیه فقط زمانی وارد صندوق می‌شود که طلب از مشتری دریافت شود)
   if (pay.cash > 0) {
     ops.push({
       store: 'cashEntries',
@@ -168,7 +169,7 @@ export async function createSale(input) {
         id: uid('cash'), date, time: sale.time, ts: Date.now(),
         type: 'in', amount: pay.card, category: 'فروش کارت‌خوان',
         description: `کارت‌خوان${termName ? ` ${termName}` : ''} — فروش ${sale.items.reduce((s, i) => s + i.qty, 0)} قلم`,
-        refType: 'saleCard', refId: sale.id, excludeFromCashbox: true,
+        refType: 'saleCard', refId: sale.id,
       },
     });
   }
