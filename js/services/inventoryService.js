@@ -338,6 +338,32 @@ export async function lowStockList() {
   return all.filter((i) => i.minStock > 0 && num(i.stock, 0) <= num(i.minStock, 0));
 }
 
+/**
+ * فهرست کسورات مواد اولیه برای تهیه «لیست خرید».
+ * کسور = موجودی زیر حد بحرانی (minStock) یا موجودی منفی.
+ * suggested = مقدار پیشنهادی خرید برای رسیدن به حد بحرانی (یا صفر شدن کسری منفی).
+ */
+export async function shortageList({ includeAll = false } = {}) {
+  const all = await listIngredients();
+  const rows = all.map((i) => {
+    const stock = num(i.stock, 0);
+    const minStock = num(i.minStock, 0);
+    const wac = num(i.wac, 0);
+    const deficit = Math.max(0, Number((minStock - stock).toFixed(3)));
+    const below = (minStock > 0 && stock <= minStock) || stock < 0;
+    const suggested = deficit > 0 ? deficit : stock < 0 ? Number((-stock).toFixed(3)) : 0;
+    return {
+      ...i,
+      stock, minStock, wac,
+      deficit,
+      below,
+      suggested,
+      estimated: roundToman(suggested * wac),
+    };
+  }).filter((r) => includeAll || r.below);
+  return rows.sort((a, b) => (b.deficit - a.deficit) || String(a.name).localeCompare(String(b.name), 'fa'));
+}
+
 export async function expiryList(days = 7) {
   const all = await listIngredients();
   const today = todayJalali();

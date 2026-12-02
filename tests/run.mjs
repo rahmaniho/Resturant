@@ -1370,6 +1370,92 @@ await test('DOM: ویرایش حرکت انبار از جدول گردش', async
   assert.ok(!document.querySelector('.modal-backdrop'), 'مودال بسته نشد');
 });
 
+section('کسورات مواد اولیه و لیست خرید');
+
+await test('shortageList: کسور، مقدار پیشنهادی و مبلغ تقریبی', async () => {
+  const ing = await inv.addIngredient({ name: 'آرد تست کسور', baseUnit: 'کیلوگرم', minStock: 50 });
+  let row = (await inv.shortageList()).find((x) => x.id === ing.id);
+  assert.ok(row, 'ماده زیر حد بحرانی در فهرست کسورات نیست');
+  assert.equal(row.deficit, 50, `deficit=${row.deficit}`);
+  assert.equal(row.suggested, 50, `suggested=${row.suggested}`);
+  assert.equal(row.below, true);
+
+  // ۲۰ کیلو با بهای کل ۱٬۰۰۰٬۰۰۰ → میانگین ۵۰٬۰۰۰
+  await inv.manualIn({ ingredientId: ing.id, qty: 20, unit: 'کیلوگرم', unitCost: 1000000, date: U.todayJalali() });
+  row = (await inv.shortageList()).find((x) => x.id === ing.id);
+  assert.equal(row.deficit, 30, `deficit پس از ورود=${row.deficit}`);
+  assert.equal(row.wac, 50000, `wac=${row.wac}`);
+  assert.equal(row.estimated, 30 * 50000, `estimated=${row.estimated}`);
+
+  // رسیدن به بالای حد بحرانی → خروج از کسورات، ولی در حالت includeAll دیده می‌شود
+  await inv.manualIn({ ingredientId: ing.id, qty: 40, unit: 'کیلوگرم', unitCost: 2000000, date: U.todayJalali() });
+  assert.ok(!(await inv.shortageList()).some((x) => x.id === ing.id), 'ماده بالای حد بحرانی نباید در کسورات بیاید');
+  const all = (await inv.shortageList({ includeAll: true })).find((x) => x.id === ing.id);
+  assert.ok(all, 'حالت includeAll همه مواد را برنمی‌گرداند');
+  assert.equal(all.below, false);
+  assert.equal(all.deficit, 0);
+});
+
+await test('shortageList: موجودی منفی هم کسور حساب می‌شود', async () => {
+  const ing = await inv.addIngredient({ name: 'خامه تست منفی', baseUnit: 'عدد', minStock: 0 });
+  await inv.manualOut({ ingredientId: ing.id, qty: 4, unit: 'عدد', date: U.todayJalali(), note: 'مصرف آزمایشی' });
+  const row = (await inv.shortageList()).find((x) => x.id === ing.id);
+  assert.ok(row, 'موجودی منفی در کسورات نیست');
+  assert.equal(row.stock, -4);
+  assert.equal(row.suggested, 4, 'مقدار پیشنهادی باید کسری منفی را صفر کند');
+});
+
+await test('UI انبار: تب «کسورات و لیست خرید» با جدول، انتخاب و جمع مبلغ', async () => {
+  await app.navigate('warehouse');
+  await new Promise((r) => setTimeout(r, 250));
+  const page = document.getElementById('page');
+  const tabBtn = page.querySelector('[data-tab="shortage"]');
+  assert.ok(tabBtn, 'تب کسورات در مدیریت انبار نیست');
+  tabBtn.click();
+  await new Promise((r) => setTimeout(r, 300));
+  const table = page.querySelector('#sh-table');
+  assert.ok(table, 'جدول کسورات رندر نشد');
+  assert.ok(page.querySelector('#sh-pdf'), 'دکمه PDF لیست خرید نیست');
+  assert.ok(page.querySelector('#sh-print'), 'دکمه چاپ لیست خرید نیست');
+  assert.ok(page.querySelector('#sh-excel'), 'دکمه اکسل لیست خرید نیست');
+  assert.ok(page.querySelector('#sh-copy'), 'دکمه کپی متن نیست');
+  assert.ok(table.querySelector('tbody tr[data-id]'), 'ردیفی در جدول کسورات نیست');
+
+  page.querySelector('#sh-pick-none').click();
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(page.querySelector('#sh-count').textContent, U.toFa(0), '«هیچ‌کدام» کار نکرد');
+
+  const row = table.querySelector('tbody tr[data-id]');
+  const pick = row.querySelector('.pick');
+  pick.checked = true;
+  pick.dispatchEvent(new window.Event('change', { bubbles: true }));
+  const qty = row.querySelector('.qty');
+  qty.value = '7';
+  qty.dispatchEvent(new window.Event('input', { bubbles: true }));
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(page.querySelector('#sh-count').textContent, U.toFa(1), 'شمارش اقلام انتخاب‌شده به‌روز نشد');
+  assert.notEqual(page.querySelector('#sh-total').textContent, '۰', 'جمع مبلغ به‌روز نشد');
+
+  page.querySelector('#sh-pick-all').click();
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(page.querySelector('#sh-count').textContent, U.toFa(table.querySelectorAll('.pick:checked').length), '«انتخاب همه» کار نکرد');
+});
+
+await test('سند لیست خرید: قالب یکسان گزارش با اقلام و جمع', async () => {
+  const w = await import('../js/pages/warehouse.js');
+  const { buildReportDocument } = await import('../js/core/exporters.js');
+  const doc = buildReportDocument(w.purchaseDocCfg([
+    { name: 'آرد تست کسور', unit: 'کیلوگرم', qty: 30, wac: 50000 },
+    { name: 'خامه تست منفی', unit: 'عدد', qty: 4, wac: 25000 },
+  ]));
+  const text = doc.textContent;
+  assert.ok(doc.classList.contains('report-doc'), 'قالب گزارش اعمال نشد');
+  assert.ok(text.includes('لیست خرید مواد اولیه'), 'عنوان سند نیست');
+  assert.ok(text.includes('آرد تست کسور') && text.includes('خامه تست منفی'), 'اقلام در سند نیست');
+  // ۳۰×۵۰٬۰۰۰ + ۴×۲۵٬۰۰۰ = ۱٬۶۰۰٬۰۰۰
+  assert.ok(text.includes(U.fmtMoney(1600000)), 'جمع مبلغ در سند نیست');
+});
+
 await test('DOM: تنظیمات — کارت کارتخوان‌ها و افزودن/حذف', async () => {
   await app.navigate('settings');
   const page = document.getElementById('page');
