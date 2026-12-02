@@ -3,7 +3,7 @@
    ============================================================ */
 
 import {
-  cashBalance, listCashEntries, addCashEntry, deleteCashEntry, cashFlow, ensureInitialCash,
+  cashBalance, listCashEntries, addCashEntry, deleteCashEntry, cashFlow, cardSalesFlow, ensureInitialCash,
 } from '../services/cashService.js';
 import { getSettings } from '../core/settings.js';
 import {
@@ -21,10 +21,12 @@ let filters = { from: '', to: '', type: '' };
 
 export async function render(root) {
   await ensureInitialCash();
+  const month = currentMonth();
   ctx = {
     balance: await cashBalance(),
     entries: await listCashEntries(),
-    monthFlow: await cashFlow(currentMonth().from, currentMonth().to),
+    monthFlow: await cashFlow(month.from, month.to),
+    monthCard: await cardSalesFlow(month.from, month.to),
   };
 
   root.innerHTML = `
@@ -36,14 +38,18 @@ export async function render(root) {
         <button class="btn btn-outline" id="btn-excel" type="button">${icon('excel')} اکسل</button>
       </div>
 
-      <div class="kpi-grid">
+      <div class="kpi-grid kpi-5">
         <div class="kpi gold"><div class="kpi-label">${icon('wallet')} مانده صندوق</div><div class="kpi-value">${fmtMoney(ctx.balance)}<span class="unit">تومان</span></div></div>
         <div class="kpi good"><div class="kpi-label">${icon('arrowIn')} ورودی ماه جاری</div><div class="kpi-value">${fmtMoney(ctx.monthFlow.in)}<span class="unit">تومان</span></div></div>
         <div class="kpi bad"><div class="kpi-label">${icon('arrowOut')} خروجی ماه جاری</div><div class="kpi-value">${fmtMoney(ctx.monthFlow.out)}<span class="unit">تومان</span></div></div>
         <div class="kpi"><div class="kpi-label">${icon('chart')} خالص ماه جاری</div><div class="kpi-value ${ctx.monthFlow.net >= 0 ? 'text-success' : 'text-danger'}">${fmtMoney(ctx.monthFlow.net)}<span class="unit">تومان</span></div></div>
+        <div class="kpi"><div class="kpi-label">${icon('wallet')} فروش کارت‌خوان ماه</div><div class="kpi-value">${fmtMoney(ctx.monthCard)}<span class="unit">تومان</span></div><div class="kpi-sub">خارج از صندوق</div></div>
       </div>
 
-      <div class="alert info mb-16">${icon('info')}<div>صندوق فقط تراکنش‌های نقدی را ثبت می‌کند؛ مبالغ کارت‌خوان در فروش ثبت می‌شوند و در این گردش لحاظ نمی‌شوند. ${getSettings().initialCash > 0 ? '' : 'موجودی ابتدای صندوق را از بخش تنظیمات تعیین کنید.'}</div></div>
+      <div class="alert info mb-16">${icon('info')}<div>
+        <b>صندوق فقط پول نقد را نگه می‌دارد:</b> فروش نقدی وارد صندوق می‌شود، اما <b>فروش کارت‌خوان</b> و <b>فروش نسیه</b> وارد نمی‌شوند — نسیه فقط زمانی وارد صندوق می‌شود که طلب از مشتری دریافت شود (دسته «دریافت نسیه»).
+        ${getSettings().initialCash > 0 ? '' : 'موجودی ابتدای صندوق را از بخش تنظیمات تعیین کنید.'}
+      </div></div>
 
       <div class="card">
         <div class="table-toolbar">
@@ -94,7 +100,7 @@ async function renderList() {
   const el = document.getElementById('list');
   const rows = await listCashEntries(filters);
   if (!rows.length) {
-    el.innerHTML = emptyState({ title: 'تراکنشی یافت نشد', text: 'فروش نقدی، خرید، هزینه و ثبت‌های دستی اینجا دیده می‌شوند', iconName: 'wallet' });
+    el.innerHTML = emptyState({ title: 'تراکنشی یافت نشد', text: 'فروش نقدی، دریافت نسیه، خرید، هزینه و ثبت‌های دستی اینجا دیده می‌شوند', iconName: 'wallet' });
     return;
   }
   const table = buildTable({

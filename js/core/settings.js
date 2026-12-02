@@ -9,9 +9,14 @@ export const DEFAULT_SETTINGS = {
   restaurantPhone: '', // تلفن چاپ‌شونده روی فاکتور
   restaurantAddress: '', // نشانی چاپ‌شونده روی فاکتور
   restaurantLogo: null, // dataURL لوگو (چاپ فاکتور و سربرگ گزارش‌ها)
+  economicCode: '', // کد اقتصادی (فاکتور رسمی)
+  nationalId: '', // شناسه ملی (فاکتور رسمی)
+  vatRate: 9, // نرخ ارزش افزوده (٪) در فاکتور رسمی
+  nextOfficialNo: 1000, // شماره رسمی بعدی فاکتورها
   theme: 'light', // light | dark
   initialCash: 0, // موجودی ابتدای صندوق (تومان)
   expenseCategories: ['اجاره', 'حقوق', 'قبوض', 'حمل‌ونقل', 'تعمیرات', 'لوازم آشپزخانه', 'بهداشتی', 'متفرقه'],
+  cardTerminals: [], // دستگاه‌های کارتخوان تعریف‌شده توسط مدیر
   recurringAuto: true, // ایجاد خودکار هزینه‌های دوره جاری
   lowStockAlerts: true,
   expiryAlertDays: 7,

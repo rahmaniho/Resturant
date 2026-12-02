@@ -2,7 +2,7 @@
    Service Worker — اجرای آفلاین پس از اولین بارگذاری
    ============================================================ */
 
-const CACHE = 'aftab-cache-v1';
+const CACHE = 'aftab-cache-v7';
 
 const PRECACHE = [
   './',
@@ -11,6 +11,7 @@ const PRECACHE = [
   './css/theme.css',
   './css/base.css',
   './css/components.css',
+  './css/invoice.css',
   './js/app.js',
   './js/core/utils.js',
   './js/core/jalaali.js',
@@ -19,6 +20,8 @@ const PRECACHE = [
   './js/core/money.js',
   './js/core/exporters.js',
   './js/core/receipt.js',
+  './js/core/officialInvoice.js',
+  './js/services/customerService.js',
   './js/services/menuService.js',
   './js/services/inventoryService.js',
   './js/services/recipeService.js',
@@ -51,9 +54,12 @@ const PRECACHE = [
   './vendor/xlsx.full.min.js',
   './vendor/jspdf.umd.min.js',
   './vendor/html2canvas.min.js',
+  './vendor/html-to-image.min.js',
   './fonts/Vazirmatn[wght].woff2',
   './icons/icon-192.png',
   './icons/icon-512.png',
+  './icons/icon-maskable-192.png',
+  './icons/icon-maskable-512.png',
   './icons/logo.png',
   './icons/logo-full.png',
 ];

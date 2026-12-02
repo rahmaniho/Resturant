@@ -18,6 +18,7 @@
   font-weight: 800;
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 14px;
 }
@@ -30,6 +31,11 @@
   grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
   gap: 14px;
   margin-bottom: 18px;
+}
+
+/* پنج KPI در یک ردیف (مثلاً دخل و صندوق: نقد + کارت‌خوان) */
+@media (min-width: 1180px) {
+  .kpi-grid.kpi-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 }
 
 .kpi {
@@ -251,6 +257,9 @@ table.data .row-actions { display: inline-flex; gap: 5px; }
   padding: 34px 16px !important;
   font-size: 13.5px;
 }
+
+#credit-bar .alert { flex-wrap: wrap; }
+#credit-bar .alert div { min-width: 0; }
 
 .table-foot {
   display: flex;
@@ -480,13 +489,18 @@ table.data .row-actions { display: inline-flex; gap: 5px; }
 /* ---------- کارت غذا (صفحه فروش) ---------- */
 .pos-layout {
   display: grid;
-  grid-template-columns: 1fr 340px;
+  /* minmax(0,…) تا min-content یک فرزند پهن (چیپ‌های nowrap موبایل)
+     ردیف را منفجر نکند و اورفلوی افقی ایجاد نشود. */
+  grid-template-columns: minmax(0, 1fr) 340px;
   gap: 16px;
   align-items: start;
 }
+.pos-layout > * {
+  min-width: 0;
+}
 
 @media (max-width: 1100px) {
-  .pos-layout { grid-template-columns: 1fr; }
+  .pos-layout { grid-template-columns: minmax(0, 1fr); }
 }
 
 .cat-chips {
@@ -624,12 +638,15 @@ table.data .row-actions { display: inline-flex; gap: 5px; }
   margin-top: 4px;
 }
 
-.pay-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-top: 12px; }
+.pay-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+.pay-grid .field { min-width: 0; }
+.pay-grid .input { min-width: 0; }
 .pay-grid .field label { font-size: 11.5px; }
 .pay-grid .input { min-height: 38px; padding: 6px 9px; font-size: 13.5px; }
 
 /* ---------- نمودار‌ها ---------- */
 .chart-box { position: relative; height: 300px; }
+.chart-box canvas { max-width: 100%; }
 .chart-box.sm { height: 240px; }
 .chart-box.lg { height: 340px; }
 
@@ -637,8 +654,9 @@ table.data .row-actions { display: inline-flex; gap: 5px; }
 .summary-rows { display: flex; flex-direction: column; gap: 0; }
 .summary-rows .s-row {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 12px;
+  gap: 4px 12px;
   padding: 10px 4px;
   border-bottom: 1px dashed var(--border);
   font-size: 14px;
@@ -686,6 +704,86 @@ table.data .row-actions { display: inline-flex; gap: 5px; }
 .export-sheet table.data th { background: #efe8d8 !important; color: #333 !important; }
 .export-sheet table.data td, .export-sheet table.data th { border-color: #ddd !important; color: #14231d !important; }
 
+/* ---------- مشتری روی فاکتور (ثبت فروش) ---------- */
+.cust-block {
+  border: 1px dashed var(--border, #d9d2c2);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--surface-2, #faf8f3);
+}
+.cust-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.cust-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.cust-title svg { width: 16px; height: 16px; }
+.cust-chip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: space-between;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: var(--surface, #fff);
+  border: 1px solid var(--border, #e2dccb);
+}
+.cc-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  min-width: 0;
+}
+.cc-info b { font-size: 13.5px; }
+.cc-info small { color: var(--muted, #5b6b64); font-size: 11.5px; }
+.cc-actions { display: flex; gap: 2px; flex: none; }
+
+.cust-list {
+  margin-top: 10px;
+  max-height: min(52vh, 420px);
+  overflow: auto;
+  border: 1px solid var(--border, #e2dccb);
+  border-radius: 10px;
+  background: var(--surface, #fff);
+}
+.cust-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--border-soft, #f0ece1);
+  cursor: pointer;
+  text-align: right;
+  font: inherit;
+  color: inherit;
+  flex-wrap: wrap;
+}
+.cust-row:last-child { border-bottom: 0; }
+.cust-row:hover, .cust-row:focus-visible { background: var(--hover, #f5f1e6); }
+.cr-name { font-weight: 700; font-size: 13.5px; }
+.cr-name small { color: var(--muted, #5b6b64); font-weight: 500; }
+.cr-stats { display: flex; gap: 6px; flex-wrap: wrap; }
+.cr-stats .badge { font-size: 11px; }
+.cust-empty { padding: 18px 12px; text-align: center; color: var(--muted, #5b6b64); font-size: 12.5px; }
+
+@media (max-width: 560px) {
+  .cust-row { align-items: flex-start; }
+  .cr-stats { width: 100%; }
+}
+
 /* ---------- متفرقه ---------- */
 .flex { display: flex; align-items: center; gap: 10px; }
 .flex-wrap { flex-wrap: wrap; }
@@ -709,6 +807,26 @@ table.data .row-actions { display: inline-flex; gap: 5px; }
 @media print {
   html, body { background: #fff !important; }
   body > *:not(#print-root) { display: none !important; }
+  /* برگه گزارش: بدون بریدگی وسط جدول‌ها و کارت‌ها */
+  #print-root .export-sheet,
+  #print-root .report-doc {
+    box-shadow: none !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    background: #fff !important;
+  }
+  #print-root .card,
+  #print-root .kpi-grid,
+  #print-root table,
+  #print-root .report-doc .rdoc-table,
+  #print-root .report-doc .rdoc-sec {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    box-shadow: none !important;
+  }
+  #print-root .tbl-scroll { overflow: visible !important; }
+  #print-root table.data { min-width: 0 !important; }
   #print-root {
     position: static !important;
     right: auto !important;
@@ -720,7 +838,7 @@ table.data .row-actions { display: inline-flex; gap: 5px; }
     background: #fff !important;
     box-shadow: none !important;
   }
-  @page { margin: 12mm; }
+  @page { size: A4; margin: 8mm; }
 }
 
 /* ---------- انتخابگر تاریخ سه‌ستونی (روز | ماه | سال) ---------- */
@@ -745,7 +863,35 @@ table.data .row-actions { display: inline-flex; gap: 5px; }
 /* ============================================================
    موبایل — تجربه کاملاً موبایل‌فرندلی (لمسی، تمام‌عرض، امن)
    ============================================================ */
+/* اسکرول افقی جدول داخل کارت (گزارش روزانه و…) — تمام‌عرض روی موبایل */
+.tbl-scroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+@media (max-width: 992px) {
+  /* چیپ‌های دسته در فروش: تک‌صفحه افقی اسکرول‌شونده (موبایل و تبلت) */
+  .cat-chips {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    min-width: 0;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-bottom: 6px;
+  }
+  .cat-chips::-webkit-scrollbar { display: none; }
+  .chip { flex: none; white-space: nowrap; }
+}
+
 @media (max-width: 560px) {
+  /* چیدمان دوستونه: در موبایل تک‌ستونه مطلق (بدون اورفلو) */
+  .grid-2 { grid-template-columns: minmax(0, 1fr); }
+  .tbl-scroll {
+    margin: 0 -14px;
+    padding: 0 14px;
+  }
+  .export-sheet { padding: 14px 12px; }
+
   /* انتخابگر تاریخ: تمام‌عرض با هدف‌های لمسی بزرگ */
   .date-picker { width: 100% !important; }
   .date-picker select {
@@ -758,7 +904,8 @@ table.data .row-actions { display: inline-flex; gap: 5px; }
   /* دکمه‌ها و چیپ‌ها: حداقل ۴۴px برای انگشت */
   .btn { min-height: 44px; padding: 11px 17px; font-size: 14.5px; }
   .btn-sm { min-height: 40px; padding: 9px 14px; font-size: 13.5px; }
-  .chip { padding: 10px 16px; font-size: 13.5px; }
+  .chip { padding: 10px 16px; font-size: 13.5px; flex: none; white-space: nowrap; }
+
   .input, .select, .textarea { min-height: 46px; font-size: 16px; }
   .field label { font-size: 13px; }
 
@@ -827,3 +974,42 @@ table.data .row-actions { display: inline-flex; gap: 5px; }
   .btn:active, .chip:active, .food-card:active { transform: scale(0.98); }
   * { -webkit-tap-highlight-color: transparent; }
 }
+
+
+/* ============================================================
+   گارد موبایل: وقتی مرورگر تلفن در حالت دسکتاپ/زوم باز می‌شود
+   عرض دید >992 می‌شود و قواعد دسکتاپ اعمال می‌شوند — در این حالت
+   چیدمان موبایل را اجباری می‌کنیم. فقط با کلاس html.phone-wide
+   فعال می‌شود (روی دسکتاپ واقعی هرگز فعال نمی‌شود).
+   ============================================================ */
+html.phone-wide .pos-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+html.phone-wide .cart-panel { position: static; }
+html.phone-wide .food-grid { grid-template-columns: repeat(auto-fill, minmax(142px, 1fr)); gap: 9px; }
+html.phone-wide .cat-chips {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  min-width: 0;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  padding-bottom: 6px;
+}
+html.phone-wide .cat-chips::-webkit-scrollbar { display: none; }
+html.phone-wide .chip { flex: none; white-space: nowrap; padding: 10px 16px; font-size: 13.5px; }
+html.phone-wide .grid-2 { grid-template-columns: minmax(0, 1fr); }
+html.phone-wide .btn { min-height: 44px; padding: 11px 17px; font-size: 14.5px; }
+html.phone-wide .btn-sm { min-height: 40px; padding: 9px 14px; font-size: 13.5px; }
+html.phone-wide .input,
+html.phone-wide .select,
+html.phone-wide .textarea { min-height: 46px; font-size: 16px; }
+html.phone-wide .date-picker { width: 100% !important; }
+html.phone-wide .date-picker select { min-height: 46px; font-size: 15.5px; padding: 8px 6px; }
+html.phone-wide .modal-backdrop { padding: 10px; align-items: flex-end; }
+html.phone-wide .modal {
+  max-width: 100%;
+  max-height: calc(100dvh - 16px);
+  border-radius: 18px 18px 0 0;
+}
+html.phone-wide .modal-body { padding: 16px 14px; }
+html.phone-wide #page.has-cart-fab { padding-bottom: 86px; }
+html.phone-wide .table-toolbar { flex-wrap: wrap; }
+html.phone-wide .table-toolbar .search-box { min-width: 100%; max-width: none; }

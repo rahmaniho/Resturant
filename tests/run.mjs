@@ -1179,6 +1179,793 @@ await test('شماره فاکتور فارسی در رسید + همگام‌سا
   }
 });
 
+
+/* ============================================================ */
+section('فروش دلخواه، کارتخوان و ویرایش انبار (مرحله جدید)');
+
+await test('فروش دلخواه خارج از منو: بدون اثر انبار، بهای تمام‌شده صفر', async () => {
+  const eggBefore = (await inv.listIngredients()).find((i) => i.id === ingEgg.id).stock;
+  const { sale } = await sales.createSale({
+    items: [{ custom: true, customName: 'خدمات بسته‌بندی', qty: 2, unitPrice: 50000 }],
+    payments: { cash: 100000 },
+  });
+  assert.equal(sale.total, 100000);
+  assert.equal(sale.cogs, 0, `cogs=${sale.cogs}`);
+  const item = sale.items[0];
+  assert.equal(item.foodId, null, 'foodId باید null باشد');
+  assert.equal(item.custom, true);
+  assert.equal(item.foodName, 'خدمات بسته‌بندی');
+  const eggAfter = (await inv.listIngredients()).find((i) => i.id === ingEgg.id).stock;
+  assert.equal(eggBefore, eggAfter, 'انبار نباید تغییر کند');
+});
+
+await test('نام دلخواه خالی → نام پیش‌فرض «قلم دلخواه»', async () => {
+  const { sale } = await sales.createSale({
+    items: [{ custom: true, qty: 1, unitPrice: 10000 }],
+    payments: { cash: 10000 },
+  });
+  assert.equal(sale.items[0].foodName, 'قلم دلخواه');
+});
+
+await test('کارتخوان: اسنپ‌شات دستگاه روی فروش + شرح صندوق با نام دستگاه', async () => {
+  const cash = await import('../js/services/cashService.js');
+  const { saveSettings, getSettings } = await import('../js/core/settings.js');
+  saveSettings({ cardTerminals: [{ id: 'term-test-1', name: 'کارتخوان جلوی میز' }] });
+  try {
+    const { sale } = await sales.createSale({
+      items: [{ custom: true, customName: 'قلم تست کارت', qty: 1, unitPrice: 75000 }],
+      payments: { card: 75000 },
+      cardTerminal: { id: 'term-test-1', name: 'کارتخوان جلوی میز' },
+    });
+    assert.ok(sale.cardTerminal, 'sale.cardTerminal ثبت نشد');
+    assert.equal(sale.cardTerminal.name, 'کارتخوان جلوی میز');
+    const entries = await cash.listCashEntries({ includeExcluded: true });
+    const hit = entries.find((e) => e.refId === sale.id && e.refType === 'saleCard');
+    assert.ok(!(await cash.listCashEntries({})).some((e) => e.refId === sale.id), 'کارت‌خوان نباید در گردش صندوق باشد');
+    assert.ok(hit, 'ورودی صندوق فروش کارت یافت نشد');
+    assert.ok(hit.description.includes('کارتخوان جلوی میز'), `شرح صندوق: ${hit.description}`);
+  } finally {
+    saveSettings({ cardTerminals: [] });
+    assert.deepEqual(getSettings().cardTerminals, []);
+  }
+});
+
+await test('ویرایش حرکت ورود دستی: مقدار جدید روی موجودی اعمال می‌شود', async () => {
+  const ingX = await inv.addIngredient({ name: 'ماکارونی تست ویرایش', baseUnit: 'گرم' });
+  const r1 = await inv.manualIn({ ingredientId: ingX.id, qty: 1000, unit: 'گرم' });
+  assert.equal(r1.ingredient.stock, 1000);
+
+  const r2 = await inv.editMovement(r1.movement.id, { qty: 1500 });
+  assert.equal(r2.ingredient.stock, 1500, `stock=${r2.ingredient.stock}`);
+  assert.equal(r2.movement.qty, 1500);
+
+  const r3 = await inv.editMovement(r1.movement.id, { qty: 400 });
+  assert.equal(r3.ingredient.stock, 400);
+
+  // نامعتبر: صفر
+  await assert.rejects(() => inv.editMovement(r1.movement.id, { qty: 0 }), /مثبت/);
+  const ingAfter = (await inv.listIngredients()).find((i) => i.id === ingX.id);
+  assert.equal(ingAfter.stock, 400, 'موجودی نباید تغییر کند وقتی ویرایش رد می‌شود');
+});
+
+await test('ویرایش خروج/ضایعات و شمارش', async () => {
+  const ingY = await inv.addIngredient({ name: 'روغن تست ویرایش', baseUnit: 'لیتر' });
+  const rIn = await inv.manualIn({ ingredientId: ingY.id, qty: 5, unit: 'لیتر' });
+  const rOut = await inv.manualOut({ ingredientId: ingY.id, qty: 2, unit: 'لیتر' }); // stock 3
+  assert.equal(rOut.ingredient.stock, 3);
+
+  // ویرایش خروج: ۲ → ۱ (خروج کمتر → مانده بیشتر)
+  const rEdit = await inv.editMovement(rOut.movement.id, { qty: 1 });
+  assert.equal(rEdit.ingredient.stock, 4, `stock=${rEdit.ingredient.stock}`);
+
+  // منفی‌شدن موجودی هنگام ویرایش خروج رد می‌شود (مانده ۴، خروج ۹ → ۴−۹<۰)
+  await assert.rejects(() => inv.editMovement(rOut.movement.id, { qty: 9 }), /منفی/);
+  const ingYAfter = (await inv.listIngredients()).find((i) => i.id === ingY.id);
+  assert.equal(ingYAfter.stock, 4, 'موجودی با ویرایش ردشده نباید تغییر کند');
+
+  // ضایعات: مانده ۴ ← ضایعات ۱ → ۳؛ ویرایش به ۳ → ۳+(−۳−(−۱))=۱
+  const rW = await inv.recordWaste({ ingredientId: ingY.id, qty: 1, unit: 'لیتر' });
+  assert.equal(rW.ingredient.stock, 3);
+  const rW2 = await inv.editMovement(rW.movement.id, { qty: 3 });
+  assert.equal(rW2.ingredient.stock, 1, `waste edit stock=${rW2.ingredient.stock}`);
+
+  // شمارش: مانده ۱ ← شمارش واقعی ۱۰ (سیستمی ۱، دلتا +۹)
+  await inv.applyCount({ items: [{ ingredientId: ingY.id, countQty: 10 }] });
+  const cntMv = (await inv.listMovements()).find((m) => m.refType === 'count' && m.ingredientId === ingY.id);
+  assert.ok(cntMv, 'حرکت شمارش ثبت نشد');
+  assert.equal(cntMv.stockAfter, 10);
+  // ویرایش شمارش به ۱۲: سیستمی لحظه شمارش ۱ ← دلتای جدید +۱۱ ← مانده ۱۰+(۱۱−۹)=۱۲
+  const rC = await inv.editMovement(cntMv.id, { qty: 12 });
+  assert.equal(rC.ingredient.stock, 12, `count edit stock=${rC.ingredient.stock}`);
+});
+
+await test('حرکت‌های فروش/خرید قابل ویرایش مستقیم نیستند', async () => {
+  const saleMv = (await inv.listMovements()).find((m) => m.refType === 'sale' || m.refType === 'purchase');
+  assert.ok(saleMv, 'برای تست حرکت فروش/خرید لازم است');
+  await assert.rejects(() => inv.editMovement(saleMv.id, { qty: 1 }), /قابل ویرایش مستقیم/);
+});
+
+await test('تنظیمات: کارتخوان‌ها ذخیره و بازخوانی می‌شوند', async () => {
+  const { saveSettings, getSettings } = await import('../js/core/settings.js');
+  saveSettings({ cardTerminals: [{ id: 't-a', name: 'صندوق ۱' }, { id: 't-b', name: 'بیرون‌بر' }] });
+  try {
+    const s = getSettings();
+    assert.equal(s.cardTerminals.length, 2);
+    assert.equal(s.cardTerminals[1].name, 'بیرون‌بر');
+  } finally {
+    saveSettings({ cardTerminals: [] });
+  }
+});
+
+await test('DOM: دکمه فروش دلخواه در POS و ثبت آن در سبد', async () => {
+  await app.navigate('sales');
+  const page = document.getElementById('page');
+  const btn = page.querySelector('#btn-quick-sale');
+  assert.ok(btn, 'دکمه «فروش دلخواه» در نوار ابزار نیست');
+
+  btn.click();
+  const amount = document.querySelector('#qs-amount');
+  assert.ok(amount, 'مودال فروش دلخواه باز نشد');
+  amount.value = '83000';
+  document.querySelector('#qs-qty').value = '2';
+  document.querySelector('.modal [data-save]').click();
+
+  const line = page.querySelector('.cart-line');
+  assert.ok(line, 'قلم دلخواه به سبد اضافه نشد');
+  assert.ok(line.textContent.includes('دلخواه'), 'نشان «دلخواه» روی قلم نیست');
+
+  // پرداخت کامل نقدی و ثبت
+  page.querySelector('#pay-full').click();
+  const salesMod = await import('../js/services/salesService.js');
+  const before = (await salesMod.listSales({ date: U.todayJalali() })).length;
+  page.querySelector('#btn-submit-sale').click();
+  await new Promise((r) => setTimeout(r, 200));
+  const after = (await salesMod.listSales({ date: U.todayJalali() })).length;
+  assert.equal(after, before + 1, 'فروش دلخواه ثبت نشد');
+  const last = (await salesMod.listSales({ date: U.todayJalali() }))[0];
+  assert.equal(last.items[0].custom, true);
+  assert.equal(last.total, 166000, `total=${last.total}`);
+});
+
+await test('DOM: انتخاب کارتخوان هنگام پرداخت کارت', async () => {
+  const { saveSettings } = await import('../js/core/settings.js');
+  saveSettings({ cardTerminals: [{ id: 't-pos-1', name: 'کارتخوان پیشخوان' }] });
+  try {
+    await app.navigate('sales');
+    const page = document.getElementById('page');
+    page.querySelector('#btn-quick-sale').click();
+    document.querySelector('#qs-amount').value = '40000';
+    document.querySelector('.modal [data-save]').click();
+
+    const cardInput = page.querySelector('#pay-card');
+    assert.ok(cardInput, 'فیلد پرداخت کارت نیست');
+    cardInput.value = '40000';
+    cardInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+
+    const sel = page.querySelector('#pay-terminal');
+    assert.ok(sel, 'انتخاب‌گر کارتخوان بعد از پرداخت کارت ظاهر نشد');
+    assert.equal(sel.options.length, 1);
+    assert.equal(sel.options[0].textContent, 'کارتخوان پیشخوان');
+
+    const salesMod = await import('../js/services/salesService.js');
+    page.querySelector('#btn-submit-sale').click();
+    await new Promise((r) => setTimeout(r, 200));
+    const last = (await salesMod.listSales({ date: U.todayJalali() }))[0];
+    assert.ok(last.cardTerminal && last.cardTerminal.name === 'کارتخوان پیشخوان',
+      `cardTerminal=${JSON.stringify(last.cardTerminal)}`);
+  } finally {
+    saveSettings({ cardTerminals: [] });
+  }
+});
+
+await test('DOM: ویرایش حرکت انبار از جدول گردش', async () => {
+  await app.navigate('warehouse');
+  const page = document.getElementById('page');
+  const editBtn = page.querySelector('[data-edit]');
+  assert.ok(editBtn, 'دکمه ویرایش در جدول گردش نیست');
+  editBtn.click();
+  const qty = document.querySelector('#em-qty');
+  assert.ok(qty, 'مودال ویرایش حرکت باز نشد');
+  document.querySelector('.modal [data-cancel]').click();
+  assert.ok(!document.querySelector('.modal-backdrop'), 'مودال بسته نشد');
+});
+
+await test('DOM: تنظیمات — کارت کارتخوان‌ها و افزودن/حذف', async () => {
+  await app.navigate('settings');
+  const page = document.getElementById('page');
+  assert.ok(page.querySelector('#add-terminal'), 'دکمه افزودن کارتخوان در تنظیمات نیست');
+  page.querySelector('#add-terminal').click();
+  await new Promise((r) => setTimeout(r, 150));
+  const { getSettings, saveSettings } = await import('../js/core/settings.js');
+  try {
+    assert.equal(getSettings().cardTerminals.length, 1, 'کارتخوان افزوده نشد');
+    const page2 = document.getElementById('page');
+    assert.ok(page2.querySelector('.term-name'), 'فیلد نام کارتخوان نیست');
+    assert.ok(page2.querySelector('.term-del'), 'دکمه حذف کارتخوان نیست');
+  } finally {
+    saveSettings({ cardTerminals: [] });
+  }
+});
+
+
+/* ============================================================ */
+section('PWA — سرویس‌ورکر، کش و نصب‌پذیری');
+
+const swSrc = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
+const precacheEntries = (() => {
+  const m = swSrc.match(/const PRECACHE = \[([\s\S]*?)\];/);
+  assert.ok(m, 'فهرست PRECACHE در sw.js پیدا نشد');
+  return [...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1]);
+})();
+
+await test('فهرست precache: همه فایل‌ها روی دیسک وجود دارند', () => {
+  assert.ok(precacheEntries.length >= 50, `تعداد ورودی‌ها: ${precacheEntries.length}`);
+  const missing = precacheEntries.filter((p) => {
+    const rel = p.replace(/^\.\//, '');
+    if (!rel) return false;
+    return !fs.existsSync(path.join(root, rel));
+  });
+  assert.deepEqual(missing, [], `فایل غایب از دیسک: ${missing.join('، ')}`);
+});
+
+await test('همه ماژول‌های js و آیکون‌های manifest در precache هستند (آفلاین کامل)', () => {
+  const set = new Set(precacheEntries);
+  const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => {
+    const p = path.join(dir, d.name);
+    if (d.isDirectory()) return walk(p);
+    return d.name.endsWith('.js') ? [p] : [];
+  });
+  const jsFiles = walk(path.join(root, 'js')).map((p) => './' + path.relative(root, p).split(path.sep).join('/'));
+  const missingJs = jsFiles.filter((p) => !set.has(p));
+  assert.deepEqual(missingJs, [], `ماژول غایب از precache: ${missingJs.join('، ')}`);
+
+  const man = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
+  const missingIcons = man.icons.map((i) => i.src).filter((s) => !set.has(s));
+  assert.deepEqual(missingIcons, [], `آیکون manifest غایب از precache: ${missingIcons.join('، ')}`);
+});
+
+await test('manifest.json نصب‌پذیر است (RTL، standalone، آیکون‌ها موجود)', () => {
+  const man = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
+  assert.equal(man.dir, 'rtl');
+  assert.equal(man.lang, 'fa');
+  assert.equal(man.display, 'standalone');
+  assert.ok(man.start_url && man.scope, 'start_url/scope ندارد');
+  assert.ok(man.icons.length >= 2, 'آیکون کافی نیست');
+  for (const ic of man.icons) {
+    const rel = ic.src.replace(/^\.\//, '');
+    assert.ok(fs.existsSync(path.join(root, rel)), `آیکون غایب: ${ic.src}`);
+    assert.ok(ic.sizes && ic.type === 'image/png', `تعریف ناقص آیکون: ${ic.src}`);
+  }
+});
+
+await test('ثبت سرویس‌ورکر + نسخه‌بندی کش + متادیتای index.html', () => {
+  const appSrc = fs.readFileSync(path.join(root, 'js/app.js'), 'utf8');
+  assert.ok(appSrc.includes("serviceWorker.register('./sw.js'"), 'ثبت SW در app.js نیست');
+  assert.ok(appSrc.includes("scope: './'"), 'scope سرویس‌ورکر ثبت نشده');
+  const cm = swSrc.match(/const CACHE = '([^']+)'/);
+  assert.ok(cm && /^aftab-cache-v\d+$/.test(cm[1]), `نام کش نامعتبر: ${cm && cm[1]}`);
+  assert.ok(html.includes('rel="manifest"'), 'لینک manifest در index.html نیست');
+  assert.ok(html.includes('theme-color'), 'متا theme-color نیست');
+  assert.ok(html.includes('apple-touch-icon'), 'آیکون اپل نیست');
+});
+
+
+/* ============================================================ */
+section('موبایل POS — بدون اورفلو و گارد حالت دسکتاپ');
+
+await test('card-title اجازه شکستن خط دارد (ردیف عنوان+جست‌وجو+دکمه از عرض موبایل رد نمی‌شود)', () => {
+  const css = fs.readFileSync(path.join(root, 'css/components.css'), 'utf8');
+  const m = css.match(/\.card-title \{[^}]*\}/s);
+  assert.ok(m, '规则 .card-title پیدا نشد');
+  assert.ok(m[0].includes('flex-wrap: wrap'), 'flex-wrap: wrap روی .card-title نیست');
+});
+
+await test('pay-grid با minmax(0,1fr) — کف عرضی اینپوت‌ها اورفلو نمی‌سازد', () => {
+  const css = fs.readFileSync(path.join(root, 'css/components.css'), 'utf8');
+  assert.ok(css.includes('grid-template-columns: repeat(3, minmax(0, 1fr))'), 'pay-grid هنوز 1fr خام است');
+  assert.ok(/\.pay-grid \.field \{ min-width: 0; \}/.test(css), 'pay-grid .field min-width:0 ندارد');
+});
+
+await test('چیپ‌های دسته در ≤992 اسکرول تک‌صفحه‌اند + گارد phone-wide کامل است', () => {
+  const css = fs.readFileSync(path.join(root, 'css/components.css'), 'utf8');
+  const m992 = css.match(/@media \(max-width: 992px\) \{[\s\S]*?\n\}/);
+  assert.ok(m992, 'بلاک ≤992 پیدا نشد');
+  assert.ok(m992[0].includes('.cat-chips'), 'اسکرول چیپ‌ها در ≤992 نیست');
+  assert.ok(m992[0].includes('overflow-x: auto'), 'overflow-x برای چیپ‌ها نیست');
+  // گارد phone-wide: هر دو فایل
+  const base = fs.readFileSync(path.join(root, 'css/base.css'), 'utf8');
+  assert.ok(base.includes('html.phone-wide #sidebar'), 'گارد sidebar در base.css نیست');
+  assert.ok(css.includes('html.phone-wide .pos-layout'), 'گارد pos-layout در components.css نیست');
+  assert.ok(css.includes('html.phone-wide .food-grid'), 'گارد food-grid نیست');
+});
+
+await test('JS گارد موبایل فعال است و جست‌وجوی POS این‌لاین min-width ندارد', () => {
+  const appSrc = fs.readFileSync(path.join(root, 'js/app.js'), 'utf8');
+  assert.ok(appSrc.includes('function syncPhoneWide'), 'syncPhoneWide در app.js نیست');
+  assert.ok(appSrc.includes('pointer: coarse'), 'تشخیص لمسی وجود ندارد');
+  assert.ok(appSrc.includes("classList.toggle('phone-wide'"), 'toggle کلاس phone-wide نیست');
+  const salesSrc = fs.readFileSync(path.join(root, 'js/pages/sales.js'), 'utf8');
+  assert.ok(!salesSrc.includes('min-width:170px'), 'min-width:170px این‌لاین هنوز در POS هست');
+  assert.ok(/flex:\s*1 1 150px/.test(salesSrc), 'search-box انعطاف‌پذیر نیست');
+});
+
+await test('ردیف‌های گرید POS در برابر min-content چیپ‌ها منفجر نمی‌شوند', () => {
+  const css = fs.readFileSync(path.join(root, 'css/components.css'), 'utf8');
+  const m = css.match(/\.pos-layout \{[\s\S]*?\}/);
+  assert.ok(m, 'بلاک .pos-layout پیدا نشد');
+  assert.ok(m[0].includes('minmax(0, 1fr)'), 'ستون اول pos-layout هنوز 1fr خام است');
+  assert.ok(/\.pos-layout > \* \{\s*min-width: 0;\s*\}/.test(css), 'min-width:0 برای فرزندان pos-layout نیست');
+  assert.ok(/\.pos-layout \{ grid-template-columns: minmax\(0, 1fr\); \}/.test(css), 'ستون تک‌ستونه (≤1100) مین‌عرض ندارد');
+  assert.ok(css.includes('html.phone-wide .pos-layout { grid-template-columns: minmax(0, 1fr);'), 'گارد phone-wide pos-layout مین‌عرض ندارد');
+});
+
+await test('چیپ‌های nowrap موبایل (≤992 و phone-wide) min-width:0 دارند', () => {
+  const css = fs.readFileSync(path.join(root, 'css/components.css'), 'utf8');
+  const m992 = css.match(/@media \(max-width: 992px\) \{[\s\S]*?\n\}/);
+  assert.ok(m992, 'بلاک ≤992 پیدا نشد');
+  const chips992 = m992[0].match(/\.cat-chips \{[\s\S]*?\}/);
+  assert.ok(chips992 && chips992[0].includes('min-width: 0'), 'cat-chips در ≤992 min-width:0 ندارد');
+  const pw = css.match(/html\.phone-wide \.cat-chips \{[\s\S]*?\}/);
+  assert.ok(pw && pw[0].includes('min-width: 0'), 'cat-chips در phone-wide min-width:0 ندارد');
+});
+
+await test('grid-2 موبایل و جعبه نمودارها اورفلوی افقی نمی‌سازند', () => {
+  const css = fs.readFileSync(path.join(root, 'css/components.css'), 'utf8');
+  const blocks560 = [...css.matchAll(/@media \(max-width: 560px\) \{[\s\S]*?\n\}/g)];
+  assert.ok(blocks560.length >= 1, 'بلاک ≤560 پیدا نشد');
+  assert.ok(
+    blocks560.some((b) => /\.grid-2 \{ grid-template-columns: minmax\(0, 1fr\); \}/.test(b[0])),
+    'grid-2 در ≤560 مین‌عرض ندارد',
+  );
+  assert.ok(css.includes('html.phone-wide .grid-2 { grid-template-columns: minmax(0, 1fr); }'), 'grid-2 در phone-wide مین‌عرض ندارد');
+  assert.ok(/\.chart-box canvas \{ max-width: 100%; \}/.test(css), 'canvas نمودار به عرض جعبه محدود نیست');
+});
+
+await test('همه جدول‌های data در صفحات داخل table-wrap/tbl-scroll هستند', () => {
+  const dir = path.join(root, 'js/pages');
+  const files = fs.readdirSync(dir).filter((f) => f.endsWith('.js'));
+  assert.ok(files.length >= 15, `تعداد فایل صفحات غیرمنتظره: ${files.length}`);
+  let total = 0;
+  for (const f of files) {
+    const src = fs.readFileSync(path.join(dir, f), 'utf8');
+    let idx = 0;
+    while ((idx = src.indexOf('<table class="data"', idx)) !== -1) {
+      total++;
+      const before = src.slice(Math.max(0, idx - 160), idx);
+      const line = src.slice(0, idx).split('\n').length;
+      assert.ok(
+        before.includes('table-wrap') || before.includes('tbl-scroll'),
+        `${f}:${line} جدول data بدون table-wrap/tbl-scroll (اورفلوی افقی می‌سازد)`,
+      );
+      idx += 10;
+    }
+  }
+  assert.ok(total >= 15, `تعداد جدول‌های data کمتر از انتظار: ${total}`);
+});
+
+section('مشتریان دستی و اشتراک');
+
+const dbMod = await import('../js/core/db.js');
+const custSvc = await import('../js/services/customerService.js');
+const settingsMod = await import('../js/core/settings.js');
+
+await test('پایگاه داده: فروشگاه customers و نسخه ۳', () => {
+  assert.equal(dbMod.DB_VERSION, 3, 'نسخه دیتابیس باید ۳ باشد');
+  assert.ok(dbMod.STORE_NAMES.includes('customers'), 'استور customers در SCHEMA نیست');
+});
+
+await test('افزودن مشتری دستی + جلوگیری از تلفن تکراری', async () => {
+  const rec = await custSvc.addCustomer({
+    name: '  علی رضایی  ', phone: '0912-111 2233', address: 'اصفهان، خیابان چهارباغ', nationalId: '0012345678',
+  });
+  assert.equal(rec.name, 'علی رضایی', 'نام باید نرمال شود');
+  assert.equal(custSvc.normalizePhone(rec.phone), '09121112233', 'تلفن باید نرمال شود');
+  assert.equal(rec.sub, null, 'مشتری تازه اشتراک ندارد');
+  const list = await custSvc.listRegistry();
+  assert.equal(list.length, 1);
+  await assert.rejects(() => custSvc.addCustomer({ name: '   ', phone: '09120001122' }), /نام مشتری الزامی/);
+  await assert.rejects(
+    () => custSvc.addCustomer({ name: 'دیگری', phone: '09121112233' }),
+    /قبلاً ثبت شده/,
+  );
+});
+
+await test('ثبت اشتراک و وضعیت‌ها (فعال/رو به انقضا/منقضی/لغو)', async () => {
+  const [c] = await custSvc.listRegistry();
+  assert.ok(c, 'مشتری قبلی یافت نشد');
+  await assert.rejects(() => custSvc.setSubscription(c.id, { plan: '', start: '1405-01-01', end: '1405-02-01' }), /طرح/);
+  await assert.rejects(
+    () => custSvc.setSubscription(c.id, { plan: 'ماهانه', start: '1405-02-01', end: '1405-01-01' }),
+    /پایان قبل از شروع/,
+  );
+  const saved = await custSvc.setSubscription(c.id, {
+    plan: 'ماهانه ویژه', start: '1405-09-01', end: '1405-10-01', note: 'تست',
+  });
+  assert.equal(saved.sub.plan, 'ماهانه ویژه');
+  assert.equal(custSvc.subStatus(saved.sub, '1405-09-15'), 'active');
+  assert.equal(custSvc.subStatus(saved.sub, '1405-09-27'), 'soon', 'کمتر از ۷ روز = رو به انقضا');
+  assert.equal(custSvc.subStatus(saved.sub, '1405-10-02'), 'expired');
+  assert.equal(custSvc.subStatus(null), 'none');
+  const cleared = await custSvc.clearSubscription(c.id);
+  assert.equal(cleared.sub, null);
+  assert.equal(custSvc.subStatus(cleared.sub), 'none');
+});
+
+await test('ادغام مشتریان فروش با ثبت دستی (لیست ادغام‌شده)', async () => {
+  // فروش با هویت مشتری
+  const { sale } = await sales.createSale({
+    items: [{ custom: true, customName: 'قلم ادغام', qty: 1, unitPrice: 150000 }],
+    payments: { cash: 150000 },
+    customer: { name: 'مریم احمدی', phone: '09355556677' },
+  });
+  // ثبت دستی همان مشتری با آدرس (تطابق با تلفن)
+  const reg = await custSvc.addCustomer({
+    name: 'مریم احمدی', phone: '09355556677', address: 'تهران، ولیعصر', nationalId: '1234567890',
+  });
+  // مشتری دستی بدون هیچ فروش
+  const solo = await custSvc.addCustomer({ name: 'مشتری بدون فروش', phone: '09900001111' });
+
+  const merged = await custSvc.listMergedCustomers();
+  const m = merged.find((x) => x.phone && custSvc.normalizePhone(x.phone) === '09355556677');
+  assert.ok(m, 'مشتری فروش در لیست ادغام نیست');
+  assert.ok(m.salesCount >= 1, 'آمار فروش باید حفظ شود');
+  assert.equal(m.registryId, reg.id, 'تطابق با رجیستری برقرار نشد');
+  assert.equal(m.address, 'تهران، ولیعصر', 'آدرس رجیستری به پروفایل فروش اضافه نشد');
+  assert.equal(m.nationalId, '1234567890');
+
+  const soloRow = merged.find((x) => x.registryId === solo.id);
+  assert.ok(soloRow, 'مشتری دستی بدون فروش در لیست نیست');
+  assert.equal(soloRow.salesCount, 0);
+  assert.equal(soloRow.total, 0);
+  assert.ok(sale.id);
+});
+
+await test('UI مشتریان: دکمه افزودن و مودال ثبت مشتری', async () => {
+  await app.navigate('customers');
+  const page = document.getElementById('page');
+  const addBtn = page.querySelector('#add-customer');
+  assert.ok(addBtn, 'دکمه افزودن مشتری نیست');
+  addBtn.click();
+  let modal = document.querySelector('.modal-backdrop');
+  assert.ok(modal, 'مودال افزودن باز نشد');
+  modal.querySelector('#nc-name').value = 'کاربر آزمایشی UI';
+  modal.querySelector('#nc-phone').value = '09120009988';
+  modal.querySelector('[data-save]').click();
+  await new Promise((r) => setTimeout(r, 200));
+  assert.ok(!document.querySelector('.modal-backdrop'), 'مودال پس از ثبت بسته نشد');
+  const rows = document.querySelectorAll('#customers-body tbody tr');
+  assert.ok([...rows].some((tr) => tr.textContent.includes('کاربر آزمایشی UI')), 'مشتری تازه در جدول نیست');
+  // مودال اشتراک
+  const subBtn = [...document.querySelectorAll('[data-sub]')].find((b) =>
+    b.closest('tr').textContent.includes('کاربر آزمایشی UI'));
+  assert.ok(subBtn, 'دکمه اشتراک برای مشتری تازه نیست');
+  subBtn.click();
+  modal = document.querySelector('.modal-backdrop');
+  assert.ok(modal, 'مودال اشتراک باز نشد');
+  modal.querySelector('#sub-plan').value = 'سالانه طلایی';
+  modal.querySelector('#sub-start').value = '1405-09-01';
+  modal.querySelector('#sub-end').value = '1406-09-01';
+  modal.querySelector('[data-save]').click();
+  await new Promise((r) => setTimeout(r, 200));
+  const row = [...document.querySelectorAll('#customers-body tbody tr')]
+    .find((tr) => tr.textContent.includes('کاربر آزمایشی UI'));
+  assert.ok(row.textContent.includes('سالانه طلایی'), 'برچسب اشتراک در جدول نیست');
+  assert.ok(row.textContent.includes('فعال'), 'وضعیت فعال نمایش داده نشد');
+});
+
+section('فاکتور فروش رسمی');
+
+const oi = await import('../js/core/officialInvoice.js');
+
+await test('تبدیل مبلغ به حروف فارسی', () => {
+  assert.equal(oi.numberToPersianWords(0), 'صفر');
+  assert.equal(oi.numberToPersianWords(5), 'پنج');
+  assert.equal(oi.numberToPersianWords(19), 'نوزده');
+  assert.equal(oi.numberToPersianWords(21), 'بیست و یک');
+  assert.equal(oi.numberToPersianWords(100), 'یکصد');
+  assert.equal(oi.numberToPersianWords(101), 'یکصد و یک');
+  assert.equal(oi.numberToPersianWords(1000), 'یک هزار');
+  assert.equal(oi.numberToPersianWords(1234), 'یک هزار و دویست و سی و چهار');
+  assert.equal(oi.numberToPersianWords(5000000), 'پنج میلیون');
+  assert.equal(
+    oi.numberToPersianWords(123456789),
+    'یکصد و بیست و سه میلیون و چهارصد و پنجاه و شش هزار و هفتصد و هشتاد و نه',
+  );
+  assert.equal(oi.numberToPersianWords(-42), 'چهل و دو', 'مقدار منفی مطلق می‌شود');
+});
+
+await test('تنظیمات فاکتور رسمی: کد اقتصادی، شناسه ملی، ارزش افزوده', () => {
+  const s = settingsMod.DEFAULT_SETTINGS;
+  assert.equal(s.economicCode, '');
+  assert.equal(s.nationalId, '');
+  assert.equal(s.vatRate, 9);
+  assert.equal(s.nextOfficialNo, 1000);
+});
+
+await test('محاسبه ارزش افزوده: افزودن به مبلغ فاکتور (نه محتوی)', () => {
+  const b = oi.vatBreakdown(1000000, 9);
+  assert.equal(b.base, 1000000);
+  assert.equal(b.vat, 90000, '۹٪ از ۱٬۰۰۰٬۰۰۰ باید ۹۰٬۰۰۰ باشد');
+  assert.equal(b.payable, 1090000, 'قابل پرداخت = خالص + ارزش افزوده');
+  const zero = oi.vatBreakdown(500000, 0);
+  assert.equal(zero.vat, 0, 'نرخ صفر → بدون ارزش افزوده');
+  assert.equal(zero.payable, 500000);
+});
+
+await test('ساخت المان فاکتور رسمی: سربرگ، جدول، ارزش افزوده و به حروف', async () => {
+  const settingsMod2 = await import('../js/core/settings.js');
+  settingsMod2.saveSettings({ economicCode: '4110000000000', nationalId: '1000000000' });
+  const { sale } = await sales.createSale({
+    items: [{ custom: true, customName: 'پیتزا ویژه', qty: 2, unitPrice: 500000 }],
+    payments: { cash: 1000000 },
+    customer: { name: 'مشتری رسمی', phone: '09123334455' },
+  });
+  assert.equal(sale.total, 1000000);
+  const el = await oi.buildOfficialInvoice(sale, { officialNo: 1000 });
+  const text = el.textContent;
+  assert.equal(el.getAttribute('data-official-invoice'), sale.id);
+  assert.ok(text.includes('فاکتور فروش رسمی'), 'عنوان فاکتور رسمی نیست');
+  assert.ok(text.includes('صبحانه‌سرای آفتاب'), 'نام مجموعه نیست');
+  assert.ok(text.includes('4110000000000') || text.includes('۴۱۱۰۰۰۰۰۰۰۰۰۰'), 'کد اقتصادی نیست');
+  assert.ok(text.includes('پیتزا ویژه'), 'قلم فروش در جدول نیست');
+  assert.ok(text.includes('مبلغ قابل پرداخت به حروف'), 'سطر به حروف نیست');
+  // ارزش افزوده «افزوده» می‌شود: ۱٬۰۰۰٬۰۰۰ + ۹٪ = ۱٬۰۹۰٬۰۰۰
+  assert.ok(text.includes('۹۰٬۰۰۰'), 'ارزش افزوده ۹٪ از ۱٬۰۰۰٬۰۰۰ باید ۹۰٬۰۰۰ باشد');
+  assert.ok(text.includes('۱٬۰۹۰٬۰۰۰'), 'مبلغ قابل پرداخت باید خالص + ارزش افزوده باشد');
+  assert.ok(text.includes('یک میلیون و نود هزار'), 'حروف مبلغ باید «یک میلیون و نود هزار» باشد');
+  assert.ok(text.includes('مبلغ خالص'), 'سطر مبلغ خالص نیست');
+  assert.ok(text.includes('مبلغ قابل پرداخت'), 'جمع قابل پرداخت نیست');
+  assert.ok(text.includes('امضا و مهر فروشنده'), 'بلوک امضا نیست');
+  assert.ok(text.includes('شماره:'), 'شماره فاکتور نیست');
+  // هدر جدول استاندارد
+  const ths = [...el.querySelectorAll('thead th')].map((t) => t.textContent.trim());
+  assert.deepEqual(ths, ['ردیف', 'شرح کالا / خدمت', 'تعداد', 'واحد', 'قیمت واحد (تومان)', 'مبلغ کل (تومان)']);
+});
+
+await test('شماره‌گذاری رسمی: ثبت یک‌باره و پیوسته', async () => {
+  const s0 = settingsMod.getSettings().nextOfficialNo || 1000;
+  const { sale: sa } = await sales.createSale({
+    items: [{ custom: true, customName: 'قلم شماره الف', qty: 1, unitPrice: 100000 }],
+    payments: { cash: 100000 },
+  });
+  const no1 = await oi.ensureOfficialNo(sa);
+  assert.equal(no1, s0, 'اولین شماره باید از nextOfficialNo خوانده شود');
+  assert.equal(await oi.ensureOfficialNo(sa), no1, 'شماره باید ثابت بماند');
+  assert.equal(settingsMod.getSettings().nextOfficialNo, s0 + 1, 'شمارنده یکی نشد');
+  const persisted = (await dbMod.getAll('sales')).find((x) => x.id === sa.id);
+  assert.equal(persisted.officialNo, no1, 'شماره رسمی در سند فروش ذخیره نشد');
+
+  const { sale: sb } = await sales.createSale({
+    items: [{ custom: true, customName: 'قلم شماره ب', qty: 1, unitPrice: 100000 }],
+    payments: { cash: 100000 },
+  });
+  const no2 = await oi.ensureOfficialNo(sb);
+  assert.equal(no2, no1 + 1, 'شماره فاکتور بعدی باید یکی بیشتر باشد');
+});
+
+await test('UI فاکتورها: دکمه رسمی و پیش‌نمایش فاکتور رسمی', async () => {
+  await app.navigate('invoices');
+  await new Promise((r) => setTimeout(r, 250));
+  const page = document.getElementById('page');
+  const btn = page.querySelector('[data-official]');
+  assert.ok(btn, 'دکمه فاکتور رسمی در جدول نیست');
+  btn.click();
+  await new Promise((r) => setTimeout(r, 350));
+  const modal = document.querySelector('.modal-backdrop');
+  assert.ok(modal, 'پیش‌نمایش فاکتور رسمی باز نشد');
+  const sheet = modal.querySelector('.oi-sheet');
+  assert.ok(sheet, 'المان فاکتور رسمی در مودال نیست');
+  assert.ok(sheet.textContent.includes('فاکتور فروش رسمی'), 'متن فاکتور رسمی نیست');
+  assert.ok(modal.querySelector('[data-print-official]'), 'دکمه چاپ نیست');
+  assert.ok(modal.querySelector('[data-pdf-official]'), 'دکمه PDF نیست');
+  assert.ok(modal.querySelector('h3').textContent.includes('شماره'), 'شماره رسمی در عنوان مودال نیست');
+  modal.querySelector('[data-cancel]').click();
+  assert.ok(!document.querySelector('.modal-backdrop'), 'مودال بسته نشد');
+});
+
+section('صندوق: فقط پول نقد');
+
+await test('فروش نقدی/کارت‌خوان/نسیه — فقط نقد وارد صندوق می‌شود', async () => {
+  const cashMod = await import('../js/services/cashService.js');
+  const settingsMod3 = await import('../js/core/settings.js');
+  settingsMod3.saveSettings({ initialCash: 0 });
+
+  const bal0 = await cashMod.cashBalance();
+  await sales.createSale({
+    items: [{ custom: true, customName: 'قلم نقدی صندوق', qty: 1, unitPrice: 110000 }],
+    payments: { cash: 110000 },
+  });
+  const bal1 = await cashMod.cashBalance();
+  assert.equal(bal1 - bal0, 110000, 'فروش نقدی باید وارد صندوق شود');
+
+  await sales.createSale({
+    items: [{ custom: true, customName: 'قلم کارتی صندوق', qty: 1, unitPrice: 220000 }],
+    payments: { card: 220000 },
+    cardTerminal: { id: 't-cash-1', name: 'کارتخوان تست' },
+  });
+  const bal2 = await cashMod.cashBalance();
+  assert.equal(bal2, bal1, 'فروش کارت‌خوان نباید مانده صندوق را تغییر دهد');
+
+  await sales.createSale({
+    items: [{ custom: true, customName: 'قلم نسیه صندوق', qty: 1, unitPrice: 330000 }],
+    payments: { credit: 330000 },
+    customer: { name: 'مشتری نسیه صندوق', phone: '09125550000' },
+  });
+  const bal3 = await cashMod.cashBalance();
+  assert.equal(bal3, bal2, 'فروش نسیه نباید وارد صندوق شود');
+
+  // گردش صندوق: هیچ ردیف کارت‌خوان یا نسیه‌ای دیده نمی‌شود
+  const rows = await cashMod.listCashEntries({});
+  assert.ok(!rows.some((e) => String(e.category).includes('کارت')), 'ردیف کارت‌خوان در گردش صندوق مانده');
+  assert.ok(!rows.some((e) => e.category === 'فروش نسیه'), 'ردیف فروش نسیه در گردش صندوق مانده');
+  assert.ok(!rows.some((e) => e.excludeFromCashbox), 'ردیف خارج از صندوق در گردش صندوق مانده');
+  assert.ok(rows.some((e) => e.category === 'فروش نقدی'), 'فروش نقدی در گردش صندوق نیست');
+
+  // اما رکورد کارت‌خوان برای گزارش‌گیری حذف نشده است
+  const all = await cashMod.listCashEntries({ includeExcluded: true });
+  assert.ok(all.some((e) => e.refType === 'saleCard' && e.excludeFromCashbox), 'رکورد کارت‌خوان نگه داشته نشد');
+});
+
+await test('دریافت طلب نسیه تنها راه ورود نسیه به صندوق است', async () => {
+  const cashMod = await import('../js/services/cashService.js');
+  const { sale } = await sales.createSale({
+    items: [{ custom: true, customName: 'قلم دریافت طلب', qty: 1, unitPrice: 90000 }],
+    payments: { credit: 90000 },
+    customer: { name: 'مشتری دریافت طلب', phone: '09125551111' },
+  });
+  const bal0 = await cashMod.cashBalance();
+  await sales.receiveCredit({ saleId: sale.id, amount: 40000 });
+  const bal1 = await cashMod.cashBalance();
+  assert.equal(bal1 - bal0, 40000, 'دریافت طلب باید وارد صندوق شود');
+  const rows = await cashMod.listCashEntries({});
+  assert.ok(rows.some((e) => e.category === 'دریافت نسیه'), 'ردیف دریافت نسیه ثبت نشد');
+});
+
+await test('KPI کارت‌خوان: مجموع فروش کارت‌خوان جدا از صندوق', async () => {
+  const cashMod = await import('../js/services/cashService.js');
+  const today = U.todayJalali();
+  const before = await cashMod.cardSalesFlow(today, today);
+  await sales.createSale({
+    items: [{ custom: true, customName: 'قلم KPI کارت', qty: 1, unitPrice: 150000 }],
+    payments: { card: 150000 },
+    cardTerminal: { id: 't-cash-2', name: 'کارتخوان KPI' },
+  });
+  const after = await cashMod.cardSalesFlow(today, today);
+  assert.equal(after - before, 150000, 'کارت‌خوان باید در KPI کارت‌خوان شمرده شود');
+  const bal0 = await cashMod.cashBalance();
+  await sales.createSale({
+    items: [{ custom: true, customName: 'قلم KPI نقد', qty: 1, unitPrice: 60000 }],
+    payments: { cash: 60000 },
+  });
+  assert.equal((await cashMod.cashBalance()) - bal0, 60000, 'فقط بخش نقدی وارد صندوق می‌شود');
+  assert.ok(!(await cashMod.listCashEntries({})).some((e) => e.category === 'فروش کارت‌خوان'), 'کارت‌خوان در صندوق است');
+});
+
+await test('UI دخل و صندوق: فقط نقد در جدول، KPI کارت‌خوان موجود', async () => {
+  await app.navigate('cashbox');
+  await new Promise((r) => setTimeout(r, 250));
+  const page = document.getElementById('page');
+  assert.equal(document.getElementById('page-title').textContent, 'دخل و صندوق');
+  const kpis = [...page.querySelectorAll('.kpi-label')].map((x) => x.textContent.trim());
+  assert.ok(kpis.some((k) => k.includes('کارت‌خوان')), 'KPI فروش کارت‌خوان نیست');
+  const bodyText = page.querySelector('#list').textContent;
+  assert.ok(!bodyText.includes('فروش کارت‌خوان'), 'ردیف فروش کارت‌خوان در گردش صندوق دیده می‌شود');
+  assert.ok(bodyText.includes('فروش نقدی') || bodyText.includes('دریافت نسیه'), 'حرکات نقدی در جدول نیست');
+  assert.ok(page.querySelector('.alert.info').textContent.includes('نقد'), 'توضیح رفتار صندوق نیست');
+});
+
+section('مشتری روی فاکتور فروش (POS)');
+
+await test('آمار اقلام خریداری‌شده هر مشتری (چه غذایی، چند عدد)', async () => {
+  const { sale } = await sales.createSale({
+    items: [
+      { custom: true, customName: 'کباب کوبیده', qty: 2, unitPrice: 300000 },
+      { custom: true, customName: 'دوغ', qty: 3, unitPrice: 20000 },
+    ],
+    payments: { cash: 660000 },
+    customer: { name: 'سارا آماری', phone: '09120001234' },
+  });
+  assert.equal(sale.customer.name, 'سارا آماری');
+  await sales.createSale({
+    items: [{ custom: true, customName: 'کباب کوبیده', qty: 1, unitPrice: 300000 }],
+    payments: { cash: 300000 },
+    customer: { name: 'سارا آماری', phone: '09120001234' },
+  });
+
+  const list = await sales.listCustomers();
+  const c = list.find((x) => x.phone === '09120001234');
+  assert.ok(c, 'مشتری در فهرست نیست');
+  assert.equal(c.salesCount, 2, 'تعداد سند خرید');
+  assert.equal(c.itemCount, 6, 'تعداد کل اقلام = ۲+۳+۱');
+  const kabab = c.items.find((i) => i.name === 'کباب کوبیده');
+  assert.ok(kabab, 'قلم کباب در آمار نیست');
+  assert.equal(kabab.qty, 3, 'کباب: ۲+۱ عدد');
+  assert.equal(kabab.total, 900000, 'مبلغ کباب');
+  assert.equal(kabab.orders, 2, 'در دو سفارش');
+  assert.equal(c.items[0].name, 'کباب کوبیده', 'مرتب‌سازی بر اساس تعداد');
+});
+
+await test('ثبت فروش با مشتری انتخاب‌شده → شناسه مشتری ذخیره می‌شود', async () => {
+  const { addCustomer } = await import('../js/services/customerService.js');
+  const rec = await addCustomer({ name: 'مشتری انتخابی', phone: '09129998877' });
+  const { sale } = await sales.createSale({
+    items: [{ custom: true, customName: 'املت انتخابی', qty: 1, unitPrice: 120000 }],
+    payments: { cash: 120000 },
+    customer: { id: rec.id, name: rec.name, phone: rec.phone },
+  });
+  const persisted = (await dbMod.getAll('sales')).find((x) => x.id === sale.id);
+  assert.equal(persisted.customer.id, rec.id, 'شناسه مشتری در سند فروش ذخیره نشد');
+  const list = await sales.listCustomers();
+  const c = list.find((x) => x.phone === '09129998877');
+  assert.equal(c.customerId, rec.id, 'شناسه مشتری در فهرست مشتریان نیست');
+});
+
+await test('UI ثبت فروش: انتخاب مشتری از فهرست و ثبت سریع مشتری جدید', async () => {
+  localStorage.setItem('aftab.cart.draft', JSON.stringify({
+    items: [{ custom: true, foodId: null, name: 'قلم تست مشتری', price: 50000, qty: 1 }],
+    discount: 0,
+    payments: { cash: 50000, card: 0, credit: 0 },
+    customer: { name: '', phone: '' },
+    savedAt: Date.now(),
+  }));
+  await app.navigate('sales');
+  const page = document.getElementById('page');
+  assert.ok(page.querySelector('#pick-customer'), 'دکمه انتخاب مشتری در سبد نیست');
+  assert.ok(page.querySelector('#new-customer'), 'دکمه مشتری جدید در سبد نیست');
+  assert.ok(page.querySelector('#cust-name'), 'فیلد نام مشتری نیست');
+
+  // انتخاب از فهرست
+  page.querySelector('#pick-customer').click();
+  await new Promise((r) => setTimeout(r, 250));
+  let modal = document.querySelector('.modal-backdrop');
+  assert.ok(modal, 'مودال انتخاب مشتری باز نشد');
+  const rows = modal.querySelectorAll('.cust-row');
+  assert.ok(rows.length, 'فهرست مشتریان خالی است');
+  assert.ok(modal.querySelector('.cust-list').textContent.includes('خرید'), 'آمار خرید در فهرست نیست');
+  rows[0].click();
+  await new Promise((r) => setTimeout(r, 200));
+  assert.ok(!document.querySelector('.modal-backdrop'), 'مودال بسته نشد');
+  const chip = document.querySelector('[data-customer-chip]');
+  assert.ok(chip, 'چیپ مشتری انتخاب‌شده نمایش داده نشد');
+  const pickedName = document.querySelector('#cust-name').value;
+  assert.ok(pickedName, 'نام مشتری در فیلد قرار نگرفت');
+
+  // ثبت سریع مشتری جدید
+  document.querySelector('#new-customer').click();
+  await new Promise((r) => setTimeout(r, 200));
+  modal = document.querySelector('.modal-backdrop');
+  assert.ok(modal.querySelector('#qc-name'), 'مودال مشتری جدید باز نشد');
+  modal.querySelector('#qc-name').value = 'مشتری تازه POS';
+  modal.querySelector('#qc-phone').value = '09121234567';
+  modal.querySelector('[data-save]').click();
+  await new Promise((r) => setTimeout(r, 350));
+  assert.equal(document.querySelector('#cust-name').value, 'مشتری تازه POS', 'مشتری جدید انتخاب نشد');
+
+  // حذف مشتری از فاکتور
+  document.querySelector('#cust-clear').click();
+  await new Promise((r) => setTimeout(r, 120));
+  assert.equal(document.querySelector('#cust-name').value, '', 'مشتری حذف نشد');
+  page.querySelector('#btn-clear-cart').click();
+});
+
+await test('صفحه مشتریان: جدول اقلام در سوابق مشتری', async () => {
+  await app.navigate('customers');
+  const page = document.getElementById('page');
+  const viewBtn = [...page.querySelectorAll('[data-view]')].find((b) => {
+    const row = b.closest('tr');
+    return row && row.textContent.includes('سارا آماری');
+  });
+  assert.ok(viewBtn, 'دکمه سوابق مشتری آماری نیست');
+  viewBtn.click();
+  await new Promise((r) => setTimeout(r, 250));
+  const modal = document.querySelector('.modal-backdrop');
+  assert.ok(modal, 'مودال سوابق باز نشد');
+  assert.ok(modal.textContent.includes('غذاهای خریداری‌شده'), 'بخش غذاهای خریداری‌شده نیست');
+  assert.ok(modal.textContent.includes('کباب کوبیده'), 'قلم خریداری‌شده در جدول نیست');
+  assert.ok(modal.textContent.includes('تعداد اقلام خریداری‌شده'), 'خلاصه تعداد اقلام نیست');
+  modal.querySelector('[data-close]').click();
+});
+
 /* ============================================================ */
 console.log('\n════════════════════════════════');
 console.log(`نتیجه: ${passed} موفق | ${failed} ناموفق`);

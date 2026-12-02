@@ -2,9 +2,12 @@
    صفحه مشتریان — پروفایل از روی فروش‌ها، طلب نسیه و تسویه حساب
    ============================================================ */
 
-import { listCustomers, settleCustomer } from '../services/salesService.js';
+import { settleCustomer } from '../services/salesService.js';
+import {
+  listMergedCustomers, addCustomer, setSubscription, clearSubscription, countActiveSubs,
+} from '../services/customerService.js';
 import { icon, toast, buildTable, emptyState, openModal, fieldNum, fieldText } from '../ui/components.js';
-import { fmtMoney, fmtDate, toFa, num, escapeHtml } from '../core/utils.js';
+import { fmtMoney, fmtDate, toFa, num, escapeHtml, todayJalali, addDaysJalali } from '../core/utils.js';
 
 export const path = 'customers';
 export const title = 'مشتریان';
@@ -13,28 +16,32 @@ export const iconKey = 'users';
 let customers = [];
 
 export async function render(root) {
-  customers = await listCustomers();
+  customers = await listMergedCustomers();
   const debtors = customers.filter((c) => c.credit > 0);
   const totalCredit = debtors.reduce((s, c) => s + c.credit, 0);
+  const activeSubs = countActiveSubs(customers);
 
   root.innerHTML = `
     <div class="page-enter">
       <div class="section-head">
         <h2>مشتریان</h2>
         <div class="spacer"></div>
-        <span class="badge">داده‌ها از اسناد فروش</span>
+        <button class="btn btn-primary btn-sm" id="add-customer" type="button">${icon('plus')} افزودن مشتری</button>
+        <span class="badge">ثبت دستی + اسناد فروش</span>
       </div>
 
       <div class="kpi-grid">
         <div class="kpi"><div class="kpi-label">${icon('users')} تعداد مشتریان</div><div class="kpi-value">${toFa(customers.length)}</div></div>
         <div class="kpi gold"><div class="kpi-label">${icon('wallet')} بدهکاران نسیه</div><div class="kpi-value">${toFa(debtors.length)}</div></div>
         <div class="kpi ${totalCredit > 0 ? 'bad' : 'good'}"><div class="kpi-label">${icon('chart')} مجموع طلب مشتریان</div><div class="kpi-value">${fmtMoney(totalCredit)}<span class="unit">تومان</span></div></div>
+        <div class="kpi ${activeSubs ? 'good' : ''}"><div class="kpi-label">${icon('calendar')} اشتراک فعال</div><div class="kpi-value">${toFa(activeSubs)}</div></div>
       </div>
 
-      <div class="alert info mb-16">${icon('info')}<div>هر مشتری با اولین فروش نام/تلفن‌دار ساخته می‌شود. با «تسویه حساب» مبلغ دریافتی روی طلب‌های قدیمی‌تر تقسیم و با پرداخت کامل، <b>حساب مشتری صفر</b> می‌شود.</div></div>
+      <div class="alert info mb-16">${icon('info')}<div>مشتری را می‌توانید <b>دستی اضافه کنید</b> یا با اولین فروش (نام/تلفن‌دار) خودکار بسازید. با «اشتراک» برای مشتری طرح و تاریخ پایان تعریف کنید؛ با «تسویه حساب» طلب‌های قدیمی‌تر تسویه و حساب صفر می‌شود.</div></div>
 
       <div class="card" id="customers-body"></div>
     </div>`;
+  root.querySelector('#add-customer').addEventListener('click', addModal);
 
   renderTable();
 }
@@ -44,11 +51,12 @@ function renderTable() {
   if (!customers.length) {
     el.innerHTML = emptyState({
       title: 'مشتری‌ای ثبت نشده',
-      text: 'مشتریان با ثبت فروش (نام یا تلفن) به‌صورت خودکار ساخته می‌شوند',
-      actionHtml: '<button class="btn btn-primary" id="go-sales" type="button">رفتن به ثبت فروش</button>',
+      text: 'مشتری را دستی اضافه کنید یا با ثبت فروش (نام یا تلفن) به‌صورت خودکار بسازید',
+      actionHtml: '<button class="btn btn-primary" id="go-sales" type="button">ثبت فروش</button>\n             <button class="btn btn-outline" id="empty-add" type="button">افزودن مشتری</button>',
       iconName: 'users',
     });
     el.querySelector('#go-sales')?.addEventListener('click', () => { location.hash = '#/sales'; });
+    el.querySelector('#empty-add')?.addEventListener('click', addModal);
     return;
   }
 
@@ -57,9 +65,11 @@ function renderTable() {
       { key: 'name', label: 'نام مشتری', render: (r) => escapeHtml(r.name || '—') },
       { key: 'phone', label: 'تلفن', cls: 'num', render: (r) => (r.phone ? `<span dir="ltr">${escapeHtml(r.phone)}</span>` : '—') },
       { key: 'salesCount', label: 'تعداد خرید', cls: 'num', render: (r) => toFa(r.salesCount) },
+      { key: 'itemCount', label: 'تعداد اقلام', cls: 'num', render: (r) => toFa(r.itemCount || 0) },
       { key: 'totalText', label: 'مجموع خرید', cls: 'num' },
       { key: 'creditText', label: 'طلب باقی‌مانده', cls: 'num', render: (r) => (r.credit > 0 ? `<b class="text-danger">${fmtMoney(r.credit)}</b>` : `<span class="text-success">${fmtMoney(0)}</span>`) },
       { key: 'lastDate', label: 'آخرین خرید', cls: 'num', render: (r) => fmtDate(r.lastDate) },
+      { key: 'sub', label: 'اشتراک', render: (r) => subBadge(r) },
     ],
     rows: customers.map((c) => ({ ...c, totalText: fmtMoney(c.total), creditText: fmtMoney(c.credit) })),
     searchKeys: ['name', 'phone'],
@@ -67,6 +77,7 @@ function renderTable() {
     rowActions: (r) => `
       <div class="row-actions">
         ${r.credit > 0 ? `<button class="btn btn-gold btn-sm" data-settle="${escapeHtml(r.key)}" type="button">تسویه حساب</button>` : ''}
+        <button class="btn btn-outline btn-sm" data-sub="${escapeHtml(r.key)}" type="button">${icon('calendar')} اشتراک</button>
         <button class="btn btn-ghost btn-sm" data-view="${escapeHtml(r.key)}" type="button" title="سوابق">${icon('eye')}</button>
       </div>`,
   });
@@ -83,9 +94,116 @@ function renderTable() {
       if (c) detailModal(c);
     });
   });
+  table.querySelectorAll('[data-sub]').forEach((b) => {
+    b.addEventListener('click', () => {
+      const c = customers.find((x) => x.key === b.dataset.sub);
+      if (c) subModal(c);
+    });
+  });
 
   el.innerHTML = '';
   el.appendChild(table);
+}
+
+/** برچسب وضعیت اشتراک در جدول */
+function subBadge(c) {
+  const st = c.subStatus || 'none';
+  if (st === 'none' || !c.sub) return '<span class="text-muted">—</span>';
+  const plan = escapeHtml(c.sub.plan || 'اشتراک');
+  if (st === 'active') return `<span class="badge green">${plan} — فعال</span>`;
+  if (st === 'soon') return `<span class="badge gold">${plan} — رو به انقضا</span>`;
+  return `<span class="badge red">${plan} — منقضی</span>`;
+}
+
+/** اطمینان از وجود رکورد رجیستری برای مشتری (برای اشتراک لازم است) */
+async function ensureRegistry(c) {
+  if (c.registryId) return c.registryId;
+  const name = (c.name || '').trim();
+  const phone = (c.phone || '').trim();
+  if (!name && !phone) throw new Error('برای این مشتری ابتدا نام یا تلفن ثبت کنید');
+  const rec = await addCustomer({ name: name || phone, phone });
+  return rec.id;
+}
+
+/** مودال افزودن مشتری دستی */
+function addModal() {
+  const content = document.createElement('div');
+  content.innerHTML = `
+    ${fieldText({ id: 'nc-name', label: 'نام مشتری *', placeholder: 'مثلاً علی رضایی' })}
+    <div class="mt-8">${fieldText({ id: 'nc-phone', label: 'تلفن', placeholder: '0912…', type: 'tel', cls: 'dir-ltr' })}</div>
+    <div class="mt-8">${fieldText({ id: 'nc-address', label: 'نشانی', placeholder: 'اختیاری — برای فاکتور رسمی' })}</div>
+    <div class="mt-8">${fieldText({ id: 'nc-national', label: 'کد ملی / شناسه ملی', placeholder: 'اختیاری', type: 'text' })}</div>`;
+
+  const modal = openModal({
+    title: 'افزودن مشتری جدید',
+    content,
+    footer: `<button class="btn btn-primary" data-save type="button">${icon('check')} ثبت مشتری</button>
+             <button class="btn btn-ghost" data-cancel type="button">انصراف</button>`,
+  });
+  modal.foot.querySelector('[data-cancel]').addEventListener('click', modal.close);
+  modal.foot.querySelector('[data-save]').addEventListener('click', async () => {
+    try {
+      const rec = await addCustomer({
+        name: content.querySelector('#nc-name').value,
+        phone: content.querySelector('#nc-phone').value,
+        address: content.querySelector('#nc-address').value,
+        nationalId: content.querySelector('#nc-national').value,
+      });
+      modal.close();
+      toast(`مشتری «${rec.name}» ثبت شد`, 'success');
+      await render(document.getElementById('page'));
+    } catch (e) { toast(e.message, 'error'); }
+  });
+  content.querySelector('#nc-name').focus();
+}
+
+/** مودال ثبت/ویرایش اشتراک مشتری */
+function subModal(c) {
+  const content = document.createElement('div');
+  const today = todayJalali();
+  const sub = c.sub || null;
+  content.innerHTML = `
+    <div class="summary-rows mb-16">
+      <div class="s-row"><span class="label">مشتری</span><span>${escapeHtml(c.name || '—')}${c.phone ? ` — <span dir="ltr">${escapeHtml(c.phone)}</span>` : ''}</span></div>
+      <div class="s-row"><span class="label">وضعیت فعلی</span><span>${subBadge(c)}</span></div>
+    </div>
+    ${fieldText({ id: 'sub-plan', label: 'نام طرح اشتراک *', value: sub?.plan || '', placeholder: 'مثلاً ماهانه ویژه' })}
+    <div class="mt-8">${fieldText({ id: 'sub-start', label: 'تاریخ شروع', value: sub?.start || today, placeholder: '1405-01-01' })}</div>
+    <div class="mt-8">${fieldText({ id: 'sub-end', label: 'تاریخ پایان', value: sub?.end || addDaysJalali(today, 30), placeholder: '1405-02-01' })}</div>
+    <div class="mt-8">${fieldText({ id: 'sub-note', label: 'یادداشت', value: sub?.note || '', placeholder: 'اختیاری' })}</div>
+    <div class="hint text-muted text-sm mt-8">تاریخ‌ها به شکل شمسی ۱۴۰۵-۰۱-۰۱ وارد شوند؛ اشتراک تا پایان روز پایان فعال است.</div>`;
+
+  const modal = openModal({
+    title: `اشتراک — ${c.name || c.phone || 'مشتری'}`,
+    content,
+    footer: `<button class="btn btn-primary" data-save type="button">${icon('check')} ${sub ? 'به‌روزرسانی اشتراک' : 'ثبت اشتراک'}</button>
+             ${sub ? `<button class="btn btn-danger" data-clear type="button">لغو اشتراک</button>` : ''}
+             <button class="btn btn-ghost" data-cancel type="button">انصراف</button>`,
+  });
+  modal.foot.querySelector('[data-cancel]').addEventListener('click', modal.close);
+  modal.foot.querySelector('[data-clear]')?.addEventListener('click', async () => {
+    try {
+      const id = await ensureRegistry(c);
+      await clearSubscription(id);
+      modal.close();
+      toast('اشتراک لغو شد', 'success');
+      await render(document.getElementById('page'));
+    } catch (e) { toast(e.message, 'error'); }
+  });
+  modal.foot.querySelector('[data-save]').addEventListener('click', async () => {
+    try {
+      const id = await ensureRegistry(c);
+      await setSubscription(id, {
+        plan: content.querySelector('#sub-plan').value,
+        start: content.querySelector('#sub-start').value.trim(),
+        end: content.querySelector('#sub-end').value.trim(),
+        note: content.querySelector('#sub-note').value,
+      });
+      modal.close();
+      toast('اشتراک ثبت شد', 'success');
+      await render(document.getElementById('page'));
+    } catch (e) { toast(e.message, 'error'); }
+  });
 }
 
 /** مودال تسویه حساب — پرداخت کامل = صفر کردن حساب مشتری */
@@ -140,8 +258,26 @@ function detailModal(c) {
       <div class="s-row"><span class="label">تلفن</span><span dir="ltr">${escapeHtml(c.phone || '—')}</span></div>
       <div class="s-row"><span class="label">تعداد خرید</span><span>${toFa(c.salesCount)} سند</span></div>
       <div class="s-row"><span class="label">مجموع خرید</span><span class="mono-num">${fmtMoney(c.total)} تومان</span></div>
+      <div class="s-row"><span class="label">تعداد اقلام خریداری‌شده</span><span>${toFa(c.itemCount || 0)} قلم</span></div>
       <div class="s-row ${c.credit > 0 ? 'neg' : 'pos'}"><span class="label">طلب باقی‌مانده</span><span class="mono-num"><b>${fmtMoney(c.credit)} تومان</b></span></div>
     </div>
+    <h4 class="mt-16 mb-8">غذاهای خریداری‌شده</h4>
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th>نام قلم</th><th class="num">تعداد</th><th class="num">مبلغ</th><th class="num">تعداد سفارش</th></tr></thead>
+        <tbody>
+          ${(c.items || []).length ? c.items.map((it) => `
+            <tr>
+              <td>${escapeHtml(it.name)}</td>
+              <td class="num">${toFa(it.qty)}</td>
+              <td class="num">${fmtMoney(it.total)}</td>
+              <td class="num">${toFa(it.orders)}</td>
+            </tr>`).join('') : '<tr><td colspan="4" class="text-muted">هنوز خریدی ثبت نشده است</td></tr>'}
+        </tbody>
+      </table>
+    </div>
+
+    <h4 class="mt-16 mb-8">سوابق خرید</h4>
     <div class="table-wrap">
       <table class="data">
         <thead><tr><th>تاریخ</th><th>شماره فاکتور</th><th class="num">مبلغ</th><th class="num">باقی‌مانده</th></tr></thead>

@@ -9,7 +9,7 @@ import {
   icon, toast, confirmDialog, buildTable, openModal,
   fieldText, fieldNum, fieldSelect,
 } from '../ui/components.js';
-import { fmtMoney, fmtDate, toFa, escapeHtml, num, todayJalali } from '../core/utils.js';
+import { fmtMoney, fmtDate, toFa, escapeHtml, num, todayJalali, uid } from '../core/utils.js';
 
 export const path = 'settings';
 export const title = 'تنظیمات';
@@ -44,6 +44,14 @@ export async function render(root) {
             <div class="field">
               <label for="set-address">نشانی (روی فاکتور)</label>
               <input class="input" id="set-address" value="${escapeHtml(s.restaurantAddress || '')}" placeholder="استان، شهر، خیابان" />
+            </div>
+            <div class="field">
+              <label for="set-national">شناسه ملی (فاکتور رسمی)</label>
+              <input class="input" id="set-national" dir="ltr" value="${escapeHtml(s.nationalId || '')}" placeholder="10xxxxxxxxxx" />
+            </div>
+            <div class="field">
+              <label for="set-economic">کد اقتصادی (فاکتور رسمی)</label>
+              <input class="input" id="set-economic" dir="ltr" value="${escapeHtml(s.economicCode || '')}" placeholder="411xxxxxxxxx" />
             </div>
             <div class="field">
               <label for="set-theme">حالت نمایش</label>
@@ -95,6 +103,21 @@ export async function render(root) {
       </div>
 
       <div class="card mt-16">
+        <div class="card-title">${icon('wallet')} کارتخوان‌ها
+          <div class="spacer"></div>
+          <button class="btn btn-outline btn-sm" id="add-terminal" type="button">${icon('plus')} کارتخوان</button>
+        </div>
+        <div class="text-sm text-muted" style="margin-bottom:10px">در هنگام ثبت فروش با پرداخت کارت، می‌توانید دستگاه را انتخاب کنید؛ نام آن روی فاکتور و در صندوق ثبت می‌شود.</div>
+        <div id="term-list" class="flex flex-wrap" style="gap:8px;align-items:center">
+          ${(s.cardTerminals || []).map((tm) => `
+            <span class="flex term-row" style="gap:6px;align-items:center;background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:6px 8px">
+              <input class="input term-name" data-id="${escapeHtml(tm.id)}" value="${escapeHtml(tm.name)}" style="width:160px;padding:6px 10px;font-size:13px" />
+              <button class="btn btn-ghost btn-sm term-del" data-id="${escapeHtml(tm.id)}" type="button" title="حذف" style="padding:6px">${icon('trash')}</button>
+            </span>`).join('') || '<span class="text-muted text-sm">کارتخوانی ثبت نشده؛ با دکمه بالا اضافه کنید</span>'}
+        </div>
+      </div>
+
+      <div class="card mt-16">
         <div class="card-title">${icon('expense')} دسته‌های هزینه
           <div class="spacer"></div>
           <button class="btn btn-outline btn-sm" id="add-exp-cat" type="button">${icon('plus')} دسته</button>
@@ -128,6 +151,8 @@ export async function render(root) {
       restaurantName: root.querySelector('#set-name').value.trim() || 'صبحانه‌سرای آفتاب',
       restaurantPhone: root.querySelector('#set-phone').value.trim(),
       restaurantAddress: root.querySelector('#set-address').value.trim(),
+      nationalId: root.querySelector('#set-national')?.value.trim() || '',
+      economicCode: root.querySelector('#set-economic')?.value.trim() || '',
       expiryAlertDays: Math.max(0, num(root.querySelector('#set-expiry').value, 7)),
       lowStockAlerts: root.querySelector('#set-lowstock').checked,
     });
@@ -190,6 +215,36 @@ export async function render(root) {
       render(root);
     });
   });
+
+  root.querySelector('#add-terminal').addEventListener('click', async () => {
+    const list = [...(getSettings().cardTerminals || [])];
+    list.push({ id: uid('term'), name: `کارتخوان ${toFa(list.length + 1)}` });
+    saveSettings({ cardTerminals: list });
+    toast('کارتخوان افزوده شد؛ نام را ویرایش کنید');
+    await render(root);
+  });
+
+  root.querySelectorAll('.term-name').forEach((inp) => inp.addEventListener('change', () => {
+    const list = [...(getSettings().cardTerminals || [])];
+    const tm = list.find((x) => x.id === inp.dataset.id);
+    if (!tm) return;
+    const name = inp.value.trim();
+    if (!name) { inp.value = tm.name; toast('نام کارتخوان خالی نمی‌ماند', 'warn'); return; }
+    tm.name = name;
+    saveSettings({ cardTerminals: list });
+    toast('نام کارتخوان ذخیره شد');
+  }));
+
+  root.querySelectorAll('.term-del').forEach((b) => b.addEventListener('click', async () => {
+    const list = [...(getSettings().cardTerminals || [])];
+    const tm = list.find((x) => x.id === b.dataset.id);
+    if (!tm) return;
+    const ok = await confirmDialog(`کارتخوان «${tm.name}» حذف شود؟ فروش‌های قبلی که با این دستگاه ثبت شده‌اند دست‌نخورده می‌مانند.`, { danger: true, confirmText: 'حذف' });
+    if (!ok) return;
+    saveSettings({ cardTerminals: list.filter((x) => x.id !== b.dataset.id) });
+    toast('کارتخوان حذف شد');
+    await render(root);
+  }));
 
   root.querySelector('#btn-update-sw').addEventListener('click', async () => {
     try {

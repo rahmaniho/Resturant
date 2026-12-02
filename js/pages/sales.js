@@ -4,7 +4,9 @@
 
 import { listCategories, listFoods } from '../services/menuService.js';
 import { createSale, listSales, deleteSale, receiveCredit, outstandingCredits } from '../services/salesService.js';
-import { ICONS, icon, toast, confirmDialog, buildTable, emptyState, openModal, datePickerHTML } from '../ui/components.js';
+import { listMergedCustomers, addCustomer, normalizePhone } from '../services/customerService.js';
+import { ICONS, icon, toast, confirmDialog, buildTable, emptyState, openModal, datePickerHTML, fieldText, fieldNum } from '../ui/components.js';
+import { getSettings } from '../core/settings.js';
 import { exportReceipt, printReceipt } from '../core/receipt.js';
 import { fmtMoney, fmtDate, fmtDateLong, toFa, toEn, num, normalize, todayJalali, escapeHtml, roundToman, formatNumInput } from '../core/utils.js';
 
@@ -25,6 +27,7 @@ function saveDraft() {
       discount: state.discount,
       payments: state.payments,
       customer: state.customer,
+      terminalId: state.terminalId || null,
       savedAt: Date.now(),
     }));
   } catch { /* noop */ }
@@ -41,11 +44,13 @@ function loadDraft() {
 }
 
 export async function render(root) {
-  const [cats, foods, outstanding] = await Promise.all([listCategories(), listFoods(), outstandingCredits()]);
+  const [cats, foods, outstanding, customers] = await Promise.all([
+    listCategories(), listFoods(), outstandingCredits(), listMergedCustomers().catch(() => []),
+  ]);
 
   // بازیابی پیش‌نویس سبد (فقط اقلامی که هنوز در منو هستند)
   const draft = loadDraft();
-  const draftItems = draft ? draft.items.filter((i) => foods.some((f) => f.id === i.foodId)) : [];
+  const draftItems = draft ? draft.items.filter((i) => i.custom || foods.some((f) => f.id === i.foodId)) : [];
 
   state = {
     cats, foods,
@@ -56,7 +61,11 @@ export async function render(root) {
     payments: draft
       ? { cash: num(draft.payments?.cash, 0), card: num(draft.payments?.card, 0), credit: num(draft.payments?.credit, 0) }
       : { cash: 0, card: 0, credit: 0 },
-    customer: draft && draft.customer ? { name: draft.customer.name || '', phone: draft.customer.phone || '' } : { name: '', phone: '' },
+    customer: draft && draft.customer
+      ? { id: draft.customer.id || null, name: draft.customer.name || '', phone: draft.customer.phone || '' }
+      : { id: null, name: '', phone: '' },
+    customers,
+    terminalId: draft?.terminalId || null,
     listDate: todayJalali(),
     sales: await listSales({ date: todayJalali() }),
     outstanding,
@@ -73,10 +82,11 @@ export async function render(root) {
             <div class="card-title">
               ${icon('menuBook')} انتخاب غذا
               <div class="spacer"></div>
-              <div class="search-box" style="position:relative;min-width:200px">
+              <div class="search-box" style="position:relative;min-width:0;flex:1 1 150px">
                 ${icon('search')}
                 <input class="input" id="food-search" placeholder="جست‌وجوی غذا…" style="padding-right:36px" />
               </div>
+              <button class="btn btn-outline btn-sm" id="btn-quick-sale" type="button" title="فروش با مبلغ دلخواه خارج از منو">${icon('plus')} فروش دلخواه</button>
             </div>
             <div class="cat-chips" id="cat-chips"></div>
             <div class="food-grid" id="food-grid"></div>
@@ -86,7 +96,7 @@ export async function render(root) {
             <div class="card-title">
               ${icon('cart')} سوابق فروش
               <div class="spacer"></div>
-              <input class="input" id="list-date" dir="ltr" style="width:140px;min-height:36px;padding:5px 10px" value="${state.listDate}" placeholder="1405-08-03" title="تاریخ سوابق فروش" />
+              <input class="input" id="list-date" dir="ltr" style="width:140px;min-height:36px;padding:5px 10px" value="${toFa(state.listDate)}" placeholder="1405-08-03" title="تاریخ سوابق فروش" />
               <button class="btn btn-outline btn-sm" id="btn-excel" type="button">${icon('excel')} اکسل</button>
             </div>
             <div id="credit-bar" class="mb-8"></div>
@@ -117,7 +127,7 @@ export async function render(root) {
 
   const dateInput = root.querySelector('#list-date');
   dateInput?.addEventListener('change', async () => {
-    const v = normalize(dateInput.value);
+    const v = toEn(dateInput.value).trim();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) { toast('تاریخ را با قالب 1405-08-03 وارد کنید', 'warn'); return; }
     state.listDate = v;
     state.sales = await listSales({ date: v });
@@ -146,6 +156,11 @@ export async function render(root) {
       })));
       toast('فایل اکسل ساخته شد');
     });
+  });
+
+  document.getElementById('btn-quick-sale')?.addEventListener('click', quickSaleModal);
+  document.getElementById('fab-go')?.addEventListener('click', () => {
+    document.getElementById('cart-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
 
   renderCreditBar();
@@ -248,10 +263,6 @@ function receiveModal(sale) {
 async function refreshAfterChange() {
   state.sales = await listSales({ date: state.listDate });
   state.outstanding = await outstandingCredits();
-  document.getElementById('fab-go')?.addEventListener('click', () => {
-    document.getElementById('cart-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  });
-
   renderCreditBar();
   renderSalesList();
 }
@@ -316,6 +327,169 @@ function renderFoods() {
   el.querySelectorAll('[data-food]').forEach((b) => b.addEventListener('click', () => addToCart(b.dataset.food)));
 }
 
+/** فروش دلخواه — قلم خارج از لیست منو با مبلغ و متن آزاد */
+function quickSaleModal() {
+  const content = document.createElement('div');
+  content.innerHTML = `
+    <div class="form-grid">
+      ${fieldText({ id: 'qs-name', label: 'نام دلخواه (اختیاری)', placeholder: 'مثلاً خدمات اضافه، بسته‌بندی…' })}
+      ${fieldNum({ id: 'qs-amount', label: 'مبلغ (تومان)', placeholder: '0' })}
+      ${fieldNum({ id: 'qs-qty', label: 'تعداد', value: '1', placeholder: '1' })}
+    </div>
+    <div class="text-sm text-muted mt-8">این قلم خارج از لیست منو ثبت می‌شود، روی انبار اثری ندارد و بهای تمام‌شده آن صفر است.</div>`;
+  const modal = openModal({
+    title: 'فروش دلخواه (خارج از منو)',
+    content,
+    footer: `<button class="btn btn-primary" data-save type="button">افزودن به سبد</button><button class="btn btn-outline" data-cancel type="button">انصراف</button>`,
+  });
+  modal.foot.querySelector('[data-cancel]').addEventListener('click', modal.close);
+  modal.foot.querySelector('[data-save]').addEventListener('click', () => {
+    const name = content.querySelector('#qs-name').value.trim() || 'قلم دلخواه';
+    const amount = num(content.querySelector('#qs-amount').value, 0);
+    const qty = Math.max(1, Math.round(num(content.querySelector('#qs-qty').value, 1)));
+    if (amount <= 0) { toast('مبلغ را وارد کنید', 'warn'); return; }
+    state.cart.push({ custom: true, foodId: null, name, price: roundToman(amount), qty });
+    modal.close();
+    renderCart();
+    toast(`«${name}» به سبد اضافه شد`, 'success');
+  });
+}
+
+/* ---------- مشتری روی فاکتور ---------- */
+
+/** مشتری فعلی از فهرست (برای نمایش آمار خرید روی چیپ) */
+function currentCustomerRecord() {
+  const c = state.customer;
+  if (!c || (!c.id && !c.name && !c.phone)) return null;
+  const list = state.customers || [];
+  return list.find((x) => c.id && (x.registryId === c.id || x.customerId === c.id))
+    || list.find((x) => c.phone && x.phone && normalizePhone(x.phone) === normalizePhone(c.phone))
+    || list.find((x) => c.name && x.name && normalize(x.name) === normalize(c.name))
+    || null;
+}
+
+/** چیپ مشتری انتخاب‌شده در سبد */
+function custChipHTML() {
+  const c = state.customer;
+  if (!c || (!c.id && !c.name && !c.phone)) return '';
+  const rec = currentCustomerRecord();
+  const stats = rec
+    ? `<small class="cust-stats">${toFa(rec.salesCount)} خرید · ${fmtMoney(rec.total)} تومان${rec.itemCount ? ` · ${toFa(rec.itemCount)} قلم` : ''}</small>`
+    : '<small class="cust-stats">مشتری جدید — با ثبت فروش در دفتر مشتریان ذخیره می‌شود</small>';
+  return `
+    <div class="cust-chip" data-customer-chip>
+      <div class="cc-info">
+        <b>${escapeHtml(c.name || c.phone || 'مشتری')}</b>
+        ${c.phone ? `<small dir="ltr">${escapeHtml(c.phone)}</small>` : ''}
+        ${stats}
+      </div>
+      <div class="cc-actions">
+        <button class="btn btn-ghost btn-sm" id="cust-change" type="button">تغییر</button>
+        <button class="btn btn-ghost btn-sm" id="cust-clear" type="button" title="حذف مشتری">${icon('x')}</button>
+      </div>
+    </div>`;
+}
+
+/** انتخاب مشتری از فهرست مشتریان (جست‌وجو + آمار) */
+async function pickCustomerModal() {
+  // تازه‌سازی فهرست تا آمار و مشتریان تازه ثبت‌شده دیده شوند
+  state.customers = await listMergedCustomers().catch(() => state.customers || []);
+
+  const content = document.createElement('div');
+  content.innerHTML = `
+    <div class="field">
+      <label for="cust-search">جست‌وجوی مشتری</label>
+      <input class="input" id="cust-search" placeholder="نام یا تلفن…" autocomplete="off" />
+    </div>
+    <div class="cust-list" id="cust-list"></div>
+    <div class="hint text-muted text-sm mt-8">${toFa((state.customers || []).length)} مشتری در فهرست — با «مشتری جدید» همان‌جا مشتری تازه بسازید.</div>`;
+
+  const modal = openModal({
+    title: 'انتخاب مشتری برای فاکتور',
+    content,
+    footer: `<button class="btn btn-primary" data-new type="button">${icon('plus')} مشتری جدید</button>
+             <button class="btn btn-ghost" data-cancel type="button">انصراف</button>`,
+  });
+
+  const listEl = content.querySelector('#cust-list');
+  const draw = (q = '') => {
+    const term = normalize(q);
+    const rows = (state.customers || []).filter((c) => !term
+      || normalize(c.name).includes(term)
+      || normalize(c.phone).includes(term));
+    if (!rows.length) {
+      listEl.innerHTML = `<div class="cust-empty">${q ? 'مشتری‌ای با این مشخصات پیدا نشد' : 'هنوز مشتری‌ای ثبت نشده — با «مشتری جدید» بسازید'}</div>`;
+      return;
+    }
+    listEl.innerHTML = rows.map((c, i) => `
+      <button class="cust-row" type="button" data-pick="${i}">
+        <span class="cr-name">${escapeHtml(c.name || '—')}${c.phone ? ` <small dir="ltr">${escapeHtml(c.phone)}</small>` : ''}</span>
+        <span class="cr-stats">
+          <span class="badge">${toFa(c.salesCount)} خرید</span>
+          ${c.total ? `<span class="badge">${fmtMoney(c.total)} تومان</span>` : ''}
+          ${c.itemCount ? `<span class="badge">${toFa(c.itemCount)} قلم</span>` : ''}
+          ${c.subStatus && c.subStatus !== 'none' ? `<span class="badge green">${escapeHtml(c.sub?.plan || 'اشتراک')}</span>` : ''}
+        </span>
+      </button>`).join('');
+    listEl.querySelectorAll('[data-pick]').forEach((b) => {
+      b.addEventListener('click', () => selectCustomer(rows[Number(b.dataset.pick)]));
+    });
+  };
+  const selectCustomer = (c) => {
+    state.customer = {
+      id: c.registryId || c.customerId || null,
+      name: c.name || '',
+      phone: c.phone || '',
+    };
+    saveDraft();
+    modal.close();
+    renderCart();
+    toast(`مشتری «${c.name || c.phone}» به فاکتور اضافه شد`, 'success', 2500);
+  };
+
+  content.querySelector('#cust-search').addEventListener('input', (e) => draw(e.target.value));
+  modal.foot.querySelector('[data-cancel]').addEventListener('click', modal.close);
+  modal.foot.querySelector('[data-new]').addEventListener('click', () => { modal.close(); quickCustomerModal(); });
+  draw('');
+  content.querySelector('#cust-search').focus();
+}
+
+/** ثبت سریع مشتری جدید همان‌جا در صفحه فروش */
+function quickCustomerModal() {
+  const content = document.createElement('div');
+  content.innerHTML = `
+    <div class="form-grid">
+      ${fieldText({ id: 'qc-name', label: 'نام مشتری *', placeholder: 'مثلاً سارا کریمی' })}
+      ${fieldText({ id: 'qc-phone', label: 'تلفن', placeholder: '0912…', type: 'tel', cls: 'dir-ltr' })}
+    </div>
+    <div class="mt-8">${fieldText({ id: 'qc-address', label: 'نشانی', placeholder: 'اختیاری — برای فاکتور رسمی' })}</div>
+    <div class="hint text-muted text-sm mt-8">مشتری در دفتر مشتریان ذخیره می‌شود و در فاکتورهای بعدی قابل انتخاب است.</div>`;
+
+  const modal = openModal({
+    title: 'مشتری جدید',
+    content,
+    footer: `<button class="btn btn-primary" data-save type="button">${icon('check')} ثبت و انتخاب</button>
+             <button class="btn btn-ghost" data-cancel type="button">انصراف</button>`,
+  });
+  modal.foot.querySelector('[data-cancel]').addEventListener('click', modal.close);
+  modal.foot.querySelector('[data-save]').addEventListener('click', async () => {
+    try {
+      const rec = await addCustomer({
+        name: content.querySelector('#qc-name').value,
+        phone: content.querySelector('#qc-phone').value,
+        address: content.querySelector('#qc-address').value,
+      });
+      state.customer = { id: rec.id, name: rec.name, phone: rec.phone };
+      state.customers = await listMergedCustomers().catch(() => state.customers || []);
+      saveDraft();
+      modal.close();
+      renderCart();
+      toast(`مشتری «${rec.name}» ثبت و به فاکتور اضافه شد`, 'success');
+    } catch (e) { toast(e.message, 'error'); }
+  });
+  content.querySelector('#qc-name').focus();
+}
+
 function addToCart(foodId) {
   const food = state.foods.find((f) => f.id === foodId);
   if (!food) return;
@@ -348,7 +522,7 @@ function renderCart() {
       <div class="cart-lines">
         ${state.cart.map((l, i) => `
           <div class="cart-line" data-i="${i}">
-            <div class="cl-name">${escapeHtml(l.name)}<small>${fmtMoney(l.price)} × ${toFa(l.qty)}</small></div>
+            <div class="cl-name">${l.custom ? `<span class="badge gold" style="margin-left:4px">دلخواه</span>` : ''}${escapeHtml(l.name)}<small>${fmtMoney(l.price)} × ${toFa(l.qty)}</small></div>
             <div class="qty-box">
               <button data-dec type="button">−</button>
               <span>${toFa(l.qty)}</span>
@@ -371,14 +545,32 @@ function renderCart() {
         <div class="field"><label>کارت‌خوان</label><input class="input num" id="pay-card" inputmode="decimal" value="${p.card ? formatNumInput(p.card) : ''}" placeholder="0" /></div>
         <div class="field"><label>نسیه</label><input class="input num" id="pay-credit" inputmode="decimal" value="${p.credit ? formatNumInput(p.credit) : ''}" placeholder="0" /></div>
       </div>
+      ${(getSettings().cardTerminals || []).length && num(p.card, 0) > 0 ? `
+        <div class="field mt-8">
+          <label>کارت‌خوان تسویه‌شده</label>
+          <select class="input" id="pay-terminal">
+            ${(getSettings().cardTerminals || []).map((tm, ti) => `<option value="${escapeHtml(tm.id)}"${state.terminalId === tm.id || (!state.terminalId && ti === 0) ? ' selected' : ''}>${escapeHtml(tm.name)}</option>`).join('')}
+          </select>
+        </div>` : ''}
       <div class="flex mt-8" style="justify-content:space-between">
         <span class="text-sm ${paySum === total ? 'text-success' : 'text-danger'}">جمع پرداخت: ${fmtMoney(paySum)}</span>
         <button class="btn btn-ghost btn-sm" id="pay-full" type="button">پرداخت کامل نقدی</button>
       </div>
 
-      <div id="credit-fields" class="mt-8 ${num(p.credit, 0) > 0 ? '' : 'hidden'}">
-        <div class="field mb-8"><label>نام مشتری (نسیه)</label><input class="input" id="cust-name" value="${escapeHtml(state.customer.name)}" placeholder="اختیاری" /></div>
-        <div class="field"><label>تلفن</label><input class="input" id="cust-phone" value="${escapeHtml(state.customer.phone)}" placeholder="اختیاری" dir="ltr" /></div>
+      <div id="credit-fields" class="cust-block mt-8">
+        <div class="cust-head">
+          <span class="cust-title">${icon('users')} مشتری این فاکتور <small class="text-muted">(اختیاری)</small></span>
+          <div class="spacer"></div>
+          <button class="btn btn-outline btn-sm" id="pick-customer" type="button">${icon('search')} انتخاب از فهرست</button>
+          <button class="btn btn-ghost btn-sm" id="new-customer" type="button">${icon('plus')} مشتری جدید</button>
+        </div>
+        ${custChipHTML()}
+        <div class="form-grid mt-8">
+          <div class="field"><label for="cust-name">نام مشتری</label><input class="input" id="cust-name" value="${escapeHtml(state.customer.name)}" placeholder="اختیاری — برای فاکتور و آمار مشتری" /></div>
+          <div class="field"><label for="cust-phone">تلفن</label><input class="input" id="cust-phone" value="${escapeHtml(state.customer.phone)}" placeholder="0912…" dir="ltr" /></div>
+        </div>
+        ${num(p.credit, 0) > 0 && !state.customer.name && !state.customer.phone
+          ? '<div class="hint text-danger">برای فروش نسیه، مشتری را انتخاب یا نام/تلفن را وارد کنید.</div>' : ''}
       </div>
 
       <button class="btn btn-gold btn-lg btn-block mt-16" id="btn-submit-sale" type="button">${icon('check')} ثبت فروش — ${fmtMoney(total)} تومان</button>
@@ -409,6 +601,11 @@ function renderCart() {
       try { next?.setSelectionRange(pos, pos); } catch { /* noop */ }
     });
   };
+  el.querySelector('#pay-terminal')?.addEventListener('change', (e) => {
+    state.terminalId = e.target.value;
+    saveDraft();
+  });
+
   bindNum('#discount-input', (v) => { state.discount = v; });
   bindNum('#pay-cash', (v) => { state.payments.cash = v; });
   bindNum('#pay-card', (v) => { state.payments.card = v; });
@@ -416,14 +613,27 @@ function renderCart() {
     state.payments.credit = v;
   });
 
-  // نمایش فیلدهای مشتری وقتی نسیه > 0 — با re-render ساده
-  el.querySelector('#pay-credit')?.addEventListener('change', () => {
-    document.getElementById('credit-fields')?.classList.toggle('hidden', num(state.payments.credit, 0) <= 0);
+  // همگام‌سازی اطلاعات مشتری با پیش‌نویس (بدون رندر مجدد تا فوکوس از بین نرود)
+  el.querySelector('#cust-name')?.addEventListener('input', (e) => {
+    state.customer.name = e.target.value;
+    if (state.customer.id) state.customer.id = null; // نام دستی تغییر کرد → اتصال فهرست برداشته می‌شود
+    saveDraft();
+  });
+  el.querySelector('#cust-phone')?.addEventListener('input', (e) => {
+    state.customer.phone = e.target.value;
+    if (state.customer.id) state.customer.id = null;
+    saveDraft();
   });
 
-  // همگام‌سازی اطلاعات مشتری با پیش‌نویس (بدون رندر مجدد تا فوکوس از بین نرود)
-  el.querySelector('#cust-name')?.addEventListener('input', (e) => { state.customer.name = e.target.value; saveDraft(); });
-  el.querySelector('#cust-phone')?.addEventListener('input', (e) => { state.customer.phone = e.target.value; saveDraft(); });
+  // انتخاب مشتری از فهرست / ثبت سریع مشتری جدید
+  el.querySelector('#pick-customer')?.addEventListener('click', pickCustomerModal);
+  el.querySelector('#new-customer')?.addEventListener('click', quickCustomerModal);
+  el.querySelector('#cust-clear')?.addEventListener('click', () => {
+    state.customer = { id: null, name: '', phone: '' };
+    renderCart();
+    toast('مشتری از فاکتور حذف شد', 'info', 2500);
+  });
+  el.querySelector('#cust-change')?.addEventListener('click', pickCustomerModal);
 
   el.querySelector('#pay-full')?.addEventListener('click', () => {
     state.payments = { cash: cartTotals().total, card: 0, credit: 0 };
@@ -434,7 +644,8 @@ function renderCart() {
     state.cart = [];
     state.discount = 0;
     state.payments = { cash: 0, card: 0, credit: 0 };
-    state.customer = { name: '', phone: '' };
+    state.customer = { id: null, name: '', phone: '' };
+    state.terminalId = null;
     renderCart();
   });
 
@@ -446,16 +657,32 @@ async function submitSale() {
   if (!state.cart.length) return;
 
   try {
+    const terminals = getSettings().cardTerminals || [];
+    const cardAmt = num(state.payments.card, 0);
+    let term = terminals.find((tm) => tm.id === state.terminalId) || null;
+    if (cardAmt > 0 && !term && terminals.length) term = terminals[0];
+    // مشتری تایپ‌شده (غیر از فهرست) هم در دفتر مشتریان ثبت می‌شود تا بعداً آمار/اشتراک داشته باشد
+    if (!state.customer.id && (state.customer.name.trim() || state.customer.phone.trim())) {
+      try {
+        const rec = await addCustomer({ name: state.customer.name.trim() || state.customer.phone.trim(), phone: state.customer.phone });
+        state.customer.id = rec.id;
+      } catch { /* تکراری یا نامعتبر — از ثبت فروش جلوگیری نمی‌کند */ }
+    }
     const { sale, warnings } = await createSale({
-      items: state.cart.map((c) => ({ foodId: c.foodId, qty: c.qty, unitPrice: c.price })),
+      items: state.cart.map((c) => ({
+        foodId: c.foodId, qty: c.qty, unitPrice: c.price,
+        custom: !!c.custom, customName: c.name,
+      })),
       discount: state.discount,
       payments: state.payments,
-      customer: { name: state.customer.name, phone: state.customer.phone },
+      customer: { id: state.customer.id || null, name: state.customer.name, phone: state.customer.phone },
+      cardTerminal: cardAmt > 0 && term ? { id: term.id, name: term.name } : null,
     });
     state.cart = [];
     state.discount = 0;
     state.payments = { cash: 0, card: 0, credit: 0 };
-    state.customer = { name: '', phone: '' };
+    state.customer = { id: null, name: '', phone: '' };
+    state.terminalId = null;
     await refreshAfterChange();
     renderCart();
     toast(`فروش ${fmtMoney(sale.total)} تومان ثبت شد`, 'success');
@@ -543,6 +770,7 @@ export function showSaleDetail(s) {
       ${s.customer?.name ? `<div class="s-row"><span class="label">مشتری</span><span>${escapeHtml(s.customer.name)}</span></div>` : ''}
       ${s.note ? `<div class="s-row"><span class="label">یادداشت</span><span>${escapeHtml(s.note)}</span></div>` : ''}
     </div>
+    <div class="table-wrap">
     <table class="data" style="min-width:0">
       <thead><tr><th>غذا</th><th class="num">تعداد</th><th class="num">قیمت</th><th class="num">جمع</th><th class="num">بهای تمام‌شده</th></tr></thead>
       <tbody>
@@ -556,12 +784,14 @@ export function showSaleDetail(s) {
           </tr>`).join('')}
       </tbody>
     </table>
+    </div>
     <div class="summary-rows mt-16">
       <div class="s-row"><span class="label">جمع</span><span class="mono-num">${fmtMoney(s.subtotal)}</span></div>
       ${s.discount ? `<div class="s-row"><span class="label">تخفیف</span><span class="mono-num text-danger">−${fmtMoney(s.discount)}</span></div>` : ''}
       <div class="s-row sub"><span class="label">مبلغ کل</span><span class="mono-num">${fmtMoney(s.total)}</span></div>
       <div class="s-row"><span class="label">نقدی</span><span class="mono-num">${fmtMoney(s.payments.cash)}</span></div>
       <div class="s-row"><span class="label">کارت‌خوان</span><span class="mono-num">${fmtMoney(s.payments.card)}</span></div>
+      ${s.cardTerminal?.name && num(s.payments.card, 0) > 0 ? `<div class="s-row"><span class="label">دستگاه</span><span>${escapeHtml(s.cardTerminal.name)}</span></div>` : ''}
       <div class="s-row"><span class="label">نسیه</span><span class="mono-num">${fmtMoney(s.payments.credit)}</span></div>
       <div class="s-row"><span class="label">بهای تمام‌شده</span><span class="mono-num text-danger">−${fmtMoney(s.cogs)}</span></div>
       <div class="s-row total"><span class="label">سود ناخالص</span><span class="mono-num">${fmtMoney(s.total - s.cogs)}</span></div>

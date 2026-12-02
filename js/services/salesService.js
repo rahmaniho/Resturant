@@ -34,6 +34,20 @@ export async function createSale(input) {
   const warnings = [];
 
   for (const raw of rawItems) {
+    // قلم دلخواه خارج از منو — بدون اثر روی انبار و بهای تمام‌شده صفر
+    if (raw.custom === true || raw.foodId == null) {
+      const cname = String(raw.customName || raw.name || '').trim() || 'قلم دلخواه';
+      const cqty = num(raw.qty, 0);
+      if (!Number.isInteger(cqty) || cqty <= 0) throw new Error('تعداد باید عدد صحیح مثبت باشد');
+      const cprice = roundToman(num(raw.unitPrice, 0));
+      if (cprice < 0) throw new Error('قیمت نمی‌تواند منفی باشد');
+      items.push({
+        foodId: null, foodName: cname, categoryId: null, custom: true,
+        qty: cqty, unitPrice: cprice, total: roundToman(cprice * cqty),
+        costPerServing: 0, cost: 0,
+      });
+      continue;
+    }
     const food = foodMap.get(raw.foodId);
     if (!food) throw new Error('غذایی در منو یافت نشد؛ منو را بررسی کنید');
     if (food.active === false) throw new Error(`«${food.name}» غیرفعال است`);
@@ -85,13 +99,18 @@ export async function createSale(input) {
   const pay = validatePayments(total, input.payments || {});
   if (!pay.ok) throw new Error(pay.msg);
 
+  const termName = String(input.cardTerminal?.name || '').trim();
   const sale = {
     id: uid('sale'),
     date, time: nowTime(), ts: Date.now(),
+    cardTerminal: pay.card > 0 && termName
+      ? { id: String(input.cardTerminal.id || ''), name: termName }
+      : null,
     items, subtotal, discount, total,
     payments: { cash: pay.cash, card: pay.card, credit: pay.credit },
     cogs: roundToman(items.reduce((s, i) => s + i.cost, 0)),
     customer: {
+      id: input.customer?.id || null, // شناسه مشتری ثبت‌شده (اگر از فهرست انتخاب شده باشد)
       name: String(input.customer?.name || '').trim(),
       phone: String(input.customer?.phone || '').trim(),
     },
@@ -148,7 +167,7 @@ export async function createSale(input) {
       value: {
         id: uid('cash'), date, time: sale.time, ts: Date.now(),
         type: 'in', amount: pay.card, category: 'فروش کارت‌خوان',
-        description: `کارت‌خوان — فروش ${sale.items.reduce((s, i) => s + i.qty, 0)} قلم`,
+        description: `کارت‌خوان${termName ? ` ${termName}` : ''} — فروش ${sale.items.reduce((s, i) => s + i.qty, 0)} قلم`,
         refType: 'saleCard', refId: sale.id, excludeFromCashbox: true,
       },
     });
@@ -209,6 +228,10 @@ export async function outstandingCredits() {
  * فهرست مشتریان (استخراج از اسناد فروش — بدون جدول جداگانه)
  * کلید: شماره تلفن (در صورت وجود) وگرنه نام؛ مرتب‌شده بر اساس طلب باقی‌مانده.
  */
+/**
+ * مشتریان استخراج‌شده از اسناد فروش (نام/تلفن) با آمار خرید، طلب و
+ * فهرست اقلام خریداری‌شده (items: [{name, qty, total, orders}]).
+ */
 export async function listCustomers() {
   const sales = await db.getAll('sales');
   const map = new Map();
@@ -220,19 +243,39 @@ export async function listCustomers() {
     const key = phone || normalize(name);
     let c = map.get(key);
     if (!c) {
-      c = { key, name: '', phone: '', salesCount: 0, total: 0, credit: 0, lastDate: '', sales: [] };
+      c = {
+        key, name: '', phone: '', customerId: null, salesCount: 0, total: 0, credit: 0,
+        lastDate: '', sales: [], itemMap: new Map(),
+      };
       map.set(key, c);
     }
     if (!c.name && name) c.name = name;
     if (!c.phone && phoneRaw) c.phone = phoneRaw;
+    if (!c.customerId && s.customer?.id) c.customerId = s.customer.id;
     c.salesCount += 1;
     c.total = roundToman(c.total + num(s.total, 0));
     c.credit = roundToman(c.credit + num(s.creditRemaining, 0));
     c.sales.push(s);
     if (s.date > c.lastDate) c.lastDate = s.date;
+    // آمار اقلام خریداری‌شده (چه غذایی، چند عدد، چه مبلغی)
+    for (const it of s.items || []) {
+      const nm = String(it.foodName || '').trim();
+      if (!nm) continue;
+      const row = c.itemMap.get(nm) || { name: nm, qty: 0, total: 0, orders: 0 };
+      row.qty += num(it.qty, 0);
+      row.total = roundToman(row.total + num(it.total, 0));
+      row.orders += 1;
+      c.itemMap.set(nm, row);
+    }
   }
   return [...map.values()]
-    .map((c) => ({ ...c, sales: c.sales.sort((a, b) => a.date.localeCompare(b.date) || a.ts - b.ts) }))
+    .map((c) => ({
+      ...c,
+      sales: c.sales.sort((a, b) => a.date.localeCompare(b.date) || a.ts - b.ts),
+      items: [...c.itemMap.values()].sort((a, b) => b.qty - a.qty || b.total - a.total),
+      itemCount: [...c.itemMap.values()].reduce((sum, r) => sum + r.qty, 0),
+      itemMap: undefined,
+    }))
     .sort((a, b) => b.credit - a.credit || b.total - a.total);
 }
 
