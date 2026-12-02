@@ -5,7 +5,7 @@
 import { profitLoss, compareWithPrevious } from '../services/reportService.js';
 import { getSettings } from '../core/settings.js';
 import { icon, toast, datePickerHTML, setDateValue, emptyState, buildTable } from '../ui/components.js';
-import { fmtMoney, fmtPercent, fmtDate, toFa, escapeHtml, todayJalali, currentJalaliMonth, downloadBlob, toEn, addDaysJalali, daysInMonth } from '../core/utils.js';
+import { fmtMoney, fmtPercent, fmtDate, fmtDateLong, toFa, escapeHtml, todayJalali, currentJalaliMonth, downloadBlob, toEn, addDaysJalali, daysInMonth } from '../core/utils.js';
 
 export const path = 'profitloss';
 export const title = 'گزارش سود و زیان';
@@ -29,6 +29,7 @@ export async function render(root) {
           <button class="btn btn-primary btn-sm" id="r-apply" type="button">نمایش</button>
           <button class="btn btn-outline btn-sm" id="r-month" type="button">ماه جاری</button>
           <button class="btn btn-outline btn-sm" id="r-excel" type="button">${icon('excel')} اکسل</button>
+          <button class="btn btn-outline btn-sm" id="r-print" type="button">${icon('pdf')} چاپ</button>
           <button class="btn btn-outline btn-sm" id="r-pdf" type="button">${icon('pdf')} PDF</button>
         </div>
       </div>
@@ -83,6 +84,15 @@ export async function render(root) {
   }));
   root.querySelector('#r-excel').addEventListener('click', exportExcel);
   root.querySelector('#r-pdf').addEventListener('click', exportPdf);
+  root.querySelector('#r-print').addEventListener('click', async () => {
+    const sheet = document.getElementById('pnl-sheet');
+    if (!sheet) return;
+    try {
+      const { printSheet } = await import('../core/exporters.js');
+      await printSheet(sheet, { width: 794 });
+      toast('پنجره چاپ باز شد');
+    } catch (e) { toast(e.message || 'خطا در چاپ', 'error'); }
+  });
 
   await load();
 }
@@ -327,7 +337,7 @@ async function exportPdf() {
           ['مجموع هزینه‌ها', `−${money(d.expensesTotal)}`],
         ],
         totals: ['سود خالص', money(d.profit.net)] },
-      ...(cmp ? [{ type: 'table', title: `مقایسه با بازه قبلی (${toFa(cmp.days)} روز: ${cmp.prevFrom} تا ${cmp.prevTo})`,
+      ...(cmp ? [{ type: 'table', title: `مقایسه با بازه قبلی (${toFa(cmp.days)} روز: ${fmtDateLong(cmp.prevFrom)} تا ${fmtDateLong(cmp.prevTo)})`,
         columns: [{ label: 'شاخص' }, { label: 'بازه فعلی', align: 'num' }, { label: 'بازه قبلی', align: 'num' }, { label: 'تغییر', align: 'num' }],
         rows: [
           ['درآمد فروش', money(cmp.curr.revenue), money(cmp.prev.revenue), deltaCell(cmp.curr.revenue, cmp.prev.revenue)],
@@ -355,13 +365,13 @@ async function exportPdf() {
           ['خروجی صندوق', `−${money(d.cashflow.out)}`],
         ],
         totals: ['خالص گردش', money(d.cashflow.net)] },
-      { type: 'note', text: `تعداد اسناد فروش: ${toFa(d.salesCount)} | بازه گزارش: ${d.from} تا ${d.to}` },
+      { type: 'note', text: `تعداد اسناد فروش: ${toFa(d.salesCount)} | بازه گزارش: ${fmtDateLong(d.from)} تا ${fmtDateLong(d.to)}` },
     ];
 
     await exportReportPdf({
       title: 'گزارش سود و زیان',
       subtitle: 'گزارش رسمی مالی',
-      range: `${d.from} تا ${d.to}`,
+      range: `از ${fmtDateLong(d.from)} تا ${fmtDateLong(d.to)}`,
       brand: s.restaurantName || 'صبحانه‌سرای آفتاب',
       logo: s.restaurantLogo || './icons/logo.png',
       blocks,

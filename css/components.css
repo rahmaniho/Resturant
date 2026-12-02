@@ -807,6 +807,26 @@ table.data .row-actions { display: inline-flex; gap: 5px; }
 @media print {
   html, body { background: #fff !important; }
   body > *:not(#print-root) { display: none !important; }
+  /* برگه گزارش: بدون بریدگی وسط جدول‌ها و کارت‌ها */
+  #print-root .export-sheet,
+  #print-root .report-doc {
+    box-shadow: none !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    background: #fff !important;
+  }
+  #print-root .card,
+  #print-root .kpi-grid,
+  #print-root table,
+  #print-root .report-doc .rdoc-table,
+  #print-root .report-doc .rdoc-sec {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    box-shadow: none !important;
+  }
+  #print-root .tbl-scroll { overflow: visible !important; }
+  #print-root table.data { min-width: 0 !important; }
   #print-root {
     position: static !important;
     right: auto !important;
@@ -818,7 +838,7 @@ table.data .row-actions { display: inline-flex; gap: 5px; }
     background: #fff !important;
     box-shadow: none !important;
   }
-  @page { margin: 12mm; }
+  @page { size: A4; margin: 8mm; }
 }
 
 /* ---------- انتخابگر تاریخ سه‌ستونی (روز | ماه | سال) ---------- */

@@ -5,7 +5,7 @@
 import { dailyReport } from '../services/reportService.js';
 import { getSettings } from '../core/settings.js';
 import { icon, toast, emptyState, datePickerHTML, setDateValue } from '../ui/components.js';
-import { fmtMoney, fmtDateLong, toFa, escapeHtml, todayJalali, weekdayOf, fmtQty, toEn } from '../core/utils.js';
+import { fmtMoney, fmtDateLong, toFa, escapeHtml, todayJalali, weekdayOf, fmtQty, toEn, num } from '../core/utils.js';
 
 export const path = 'daily';
 export const title = 'گزارش روزانه';
@@ -23,6 +23,7 @@ export async function render(root) {
         <button class="btn btn-primary btn-sm" id="d-apply" type="button">نمایش</button>
         <button class="btn btn-outline btn-sm" id="d-today" type="button">امروز</button>
         <button class="btn btn-outline btn-sm" id="d-excel" type="button">${icon('excel')} اکسل</button>
+        <button class="btn btn-outline btn-sm" id="d-print" type="button">${icon('pdf')} چاپ</button>
         <button class="btn btn-outline btn-sm" id="d-pdf" type="button">${icon('pdf')} PDF</button>
       </div>
       <div id="daily-area"><div class="empty-state"><p>در حال محاسبه…</p></div></div>
@@ -41,6 +42,15 @@ export async function render(root) {
   });
   root.querySelector('#d-excel').addEventListener('click', exportExcel);
   root.querySelector('#d-pdf').addEventListener('click', exportPdf);
+  root.querySelector('#d-print').addEventListener('click', async () => {
+    const sheet = document.getElementById('daily-sheet');
+    if (!sheet) return;
+    try {
+      const { printSheet } = await import('../core/exporters.js');
+      await printSheet(sheet, { width: 794 });
+      toast('پنجره چاپ باز شد');
+    } catch (e) { toast(e.message || 'خطا در چاپ', 'error'); }
+  });
 
   await load();
 }
@@ -120,6 +130,27 @@ async function load() {
           </table></div>` : '<div class="text-muted text-sm">فروشی در این روز ثبت نشده</div>'}
       </div>
 
+      <div class="card mt-16" id="daily-expenses">
+        <div class="card-title">ریز هزینه‌های روز</div>
+        ${d.expenses.length ? `
+          <div class="tbl-scroll"><table class="data" style="min-width:460px">
+            <thead><tr><th>دسته</th><th>شرح</th><th>منبع پرداخت</th><th class="num">مبلغ (تومان)</th></tr></thead>
+            <tbody>
+              ${d.expenses.map((x) => `
+                <tr>
+                  <td>${escapeHtml(x.category || '—')}</td>
+                  <td>${escapeHtml(x.description || `هزینه ${x.category || ''}`.trim())}</td>
+                  <td>${x.source === 'card' ? 'کارت / بانک' : 'نقد (صندوق)'}</td>
+                  <td class="num">${fmtMoney(x.amount)}</td>
+                </tr>`).join('')}
+              <tr style="background:var(--surface-2,#f7f4ec);font-weight:800">
+                <td colspan="3">جمع هزینه‌های روز — ${toFa(d.expenses.length)} مورد</td>
+                <td class="num">${fmtMoney(d.expensesTotal)}</td>
+              </tr>
+            </tbody>
+          </table></div>` : '<div class="text-muted text-sm">هزینه‌ای در این روز ثبت نشده</div>'}
+      </div>
+
       ${d.purchases.length ? `
       <div class="card mt-16">
         <div class="card-title">خریدهای روز</div>
@@ -157,6 +188,7 @@ function exportExcel() {
       { item: 'ورودی صندوق', value: d.cashflow.in },
       { item: 'خروجی صندوق', value: d.cashflow.out },
       ...d.topFoods.map((f) => ({ item: `فروش ${f.name} ×${f.qty}`, value: f.revenue })),
+      ...d.expenses.map((x) => ({ item: `هزینه — ${x.category || ''} ${x.description || ''}`.trim(), value: -num(x.amount, 0) })),
     ]);
     toast('فایل اکسل ساخته شد');
   });
@@ -197,6 +229,13 @@ async function exportPdf() {
         rows: d.topFoods.length
           ? d.topFoods.map((f) => [f.name, toFa(f.qty), money(f.revenue), money(f.cost), money(f.revenue - f.cost)])
           : [['فروشی در این روز ثبت نشده', '—', '—', '—', '—']] },
+      { type: 'table', title: 'ریز هزینه‌های روز', columns: [
+        { label: 'دسته' }, { label: 'شرح' }, { label: 'منبع پرداخت' }, { label: 'مبلغ (تومان)', align: 'num' },
+      ],
+        rows: d.expenses.length
+          ? d.expenses.map((x) => [x.category || '—', x.description || `هزینه ${x.category || ''}`.trim(), x.source === 'card' ? 'کارت / بانک' : 'نقد (صندوق)', money(x.amount)])
+          : [['—', 'هزینه‌ای در این روز ثبت نشده', '—', '—']],
+        totals: [`جمع هزینه‌های روز (${toFa(d.expenses.length)} مورد)`, '', '', money(d.expensesTotal)] },
       ...(d.purchases.length ? [{ type: 'table', title: 'خریدهای روز', columns: [
         { label: 'تأمین‌کننده' }, { label: 'مبلغ', align: 'num' }, { label: 'پرداخت', align: 'num' }, { label: 'بدهی', align: 'num' },
       ],
@@ -213,7 +252,7 @@ async function exportPdf() {
     await exportReportPdf({
       title: 'گزارش روزانه',
       subtitle: 'گزارش رسمی یک روز',
-      range: fmtDateLong(d.date),
+      range: `${fmtDateLong(d.date)} — ${weekdayOf(d.date)}`,
       brand: s.restaurantName || 'صبحانه‌سرای آفتاب',
       logo: s.restaurantLogo || './icons/logo.png',
       blocks,
