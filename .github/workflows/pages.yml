@@ -1,6 +1,9 @@
 # انتشار استاتیک روی GitHub Pages — بدون هیچ سرور یا بک‌اند
 # فایل‌ها مستقیم از همین مخزن (HTML/CSS/JS) منتشر می‌شوند.
 #
+# تریگر: هر push روی `main` (و شاخه کاری) به‌صورت خودکار منتشر می‌شود؛
+# علاوه بر آن اجرای دستی (workflow_dispatch) هم ممکن است.
+#
 # نکات:
 # - `actions: read` لازم است تا deploy-pages بتواند artifact همین run را ببیند.
 # - تاخیر کوتاه پیش از Deploy، به ایندکس‌شدن artifact پس از آپلود فرصت می‌دهد
@@ -12,7 +15,7 @@ name: Deploy to GitHub Pages
 
 on:
   push:
-    branches: [arena/0c347b5d-resturant]
+    branches: [main, arena/0c347b5d-resturant]
   workflow_dispatch:
 
 permissions:
