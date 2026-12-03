@@ -23,6 +23,7 @@ import * as cashbox from './pages/cashbox.js';
 import * as expenses from './pages/expenses.js';
 import * as profitloss from './pages/profitloss.js';
 import * as daily from './pages/daily.js';
+import * as partners from './pages/partners.js';
 import * as personnel from './pages/personnel.js';
 import * as backupPage from './pages/backupPage.js';
 import * as settingsPage from './pages/settings.js';
@@ -31,7 +32,7 @@ import * as settingsPage from './pages/settings.js';
 export const ROUTES = [
   { group: 'عمومی', modules: [dashboard, sales, invoices, customers] },
   { group: 'منو و انبار', modules: [menu, ingredients, warehouse, recipes, purchases] },
-  { group: 'مالی', modules: [cashbox, expenses, profitloss, daily] },
+  { group: 'مالی', modules: [cashbox, expenses, profitloss, daily, partners] },
   { group: 'سیستم', modules: [personnel, backupPage, settingsPage] },
 ];
 

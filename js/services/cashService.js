@@ -101,7 +101,7 @@ export async function addCashEntry({ type, amount, category = 'دستی', descri
 export async function deleteCashEntry(id) {
   const before = await db.get('cashEntries', id);
   if (!before) throw new Error('سند یافت نشد');
-  if (['sale', 'saleCard', 'creditPayment', 'purchase', 'expense', 'supplierPayment', 'staffPayment', 'initial'].includes(before.refType)) {
+  if (['sale', 'saleCard', 'creditPayment', 'purchase', 'expense', 'supplierPayment', 'staffPayment', 'partner', 'initial'].includes(before.refType)) {
     throw new Error('این سند به یک عملیات اصلی متصل است؛ از همان بخش قابل حذف/انصراف است');
   }
   await db.del('cashEntries', id);

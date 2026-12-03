@@ -742,12 +742,12 @@ const app = await import('../js/app.js');
 await test('initApp بدون خطا اجرا می‌شود و سایدبار را می‌سازد', async () => {
   await app.initApp();
   const items = document.querySelectorAll('.nav-item');
-  assert.equal(items.length, 16, `nav items = ${items.length}`);
+  assert.equal(items.length, 17, `nav items = ${items.length}`);
   assert.equal(document.getElementById('page-title').textContent, 'داشبورد');
   assert.ok(document.getElementById('page').innerHTML.length > 200);
 });
 
-await test('ناوبری به هر ۱۴ صفحه بدون خطا', async () => {
+await test('ناوبری به همه صفحات بدون خطا', async () => {
   for (const route of app.ROUTES.flatMap((g) => g.modules)) {
     await app.navigate(route.path);
     const page = document.getElementById('page');
@@ -1456,6 +1456,152 @@ await test('سند لیست خرید: قالب یکسان گزارش با اقل
   assert.ok(text.includes(U.fmtMoney(1600000)), 'جمع مبلغ در سند نیست');
 });
 
+section('شرکا و تقسیم سود');
+
+const prt = await import('../js/services/partnerService.js');
+const cashSvc = await import('../js/services/cashService.js');
+
+await test('شرکا: اعتبارسنجی نام و درصد سهم', async () => {
+  const a = await prt.addPartner({ name: 'شریک الف', sharePercent: 60, role: 'شریک فعال' });
+  assert.equal(a.sharePercent, 60);
+  assert.equal(a.active, true);
+  await assert.rejects(() => prt.addPartner({ name: '   ' }), /نام شریک الزامی/);
+  await assert.rejects(() => prt.addPartner({ name: 'شریک الف', sharePercent: 10 }), /وجود دارد/);
+  await assert.rejects(() => prt.addPartner({ name: 'شریک ج', sharePercent: 50 }), /بیشتر می‌شود/);
+  const b = await prt.addPartner({ name: 'شریک ب', sharePercent: 30 });
+  assert.equal(await prt.shareTotal(), 90);
+  await prt.updatePartner(b.id, { sharePercent: 40 });
+  assert.equal(await prt.shareTotal(), 100);
+  await assert.rejects(() => prt.updatePartner(b.id, { sharePercent: 45 }), /بیشتر می‌شود/);
+});
+
+await test('حساب شریک: آورده، برداشت، وام و اثر هرکدام روی صندوق', async () => {
+  const a = (await prt.listPartners()).find((p) => p.name === 'شریک الف');
+  const bal0 = await cashSvc.cashBalance();
+  const d = U.todayJalali();
+
+  await prt.addPartnerEntry({ partnerId: a.id, type: 'capital', amount: 5000000, date: d });
+  assert.equal((await cashSvc.cashBalance()) - bal0, 5000000, 'آورده باید به صندوق اضافه شود');
+
+  await prt.addPartnerEntry({ partnerId: a.id, type: 'withdraw', amount: 1200000, date: d });
+  assert.equal((await cashSvc.cashBalance()) - bal0, 3800000, 'برداشت باید از صندوق کسر شود');
+
+  await prt.addPartnerEntry({ partnerId: a.id, type: 'loan', amount: 800000, date: d });
+  assert.equal((await cashSvc.cashBalance()) - bal0, 4600000, 'وام شریک باید به صندوق اضافه شود');
+
+  let s = await prt.partnerSummary(a.id);
+  assert.equal(s.capital, 5000000);
+  assert.equal(s.withdraw, 1200000);
+  assert.equal(s.loanBalance, 800000, 'وام نباید در سرمایه بیاید');
+  assert.equal(s.equity, 3800000, `equity=${s.equity}`);
+
+  await prt.addPartnerEntry({ partnerId: a.id, type: 'loanRepay', amount: 300000, date: d });
+  await prt.addPartnerEntry({ partnerId: a.id, type: 'profit', amount: 1000000, date: d });
+  s = await prt.partnerSummary(a.id);
+  assert.equal(s.loanBalance, 500000);
+  assert.equal(s.equity, 4800000, `equity بعد از سود=${s.equity}`);
+  assert.equal((await cashSvc.cashBalance()) - bal0, 4300000, 'سهم سود نباید تا زمان پرداخت از صندوق کم شود');
+
+  await prt.addPartnerEntry({ partnerId: a.id, type: 'adjust', amount: -500000, date: d });
+  s = await prt.partnerSummary(a.id);
+  assert.equal(s.equity, 4300000, 'اصلاح منفی باید مانده را کم کند');
+});
+
+await test('وضعیت کلی شرکا: جمع‌ها و درصد تخصیص‌یافته', async () => {
+  const ov = await prt.partnersOverview();
+  assert.equal(ov.rows.length, 2);
+  assert.equal(ov.activeCount, 2);
+  assert.equal(ov.shareTotal, 100);
+  const a = ov.rows.find((r) => r.name === 'شریک الف');
+  assert.equal(ov.totals.capital, a.capital, 'جمع آورده با تنها شریک دارای آورده برابر نیست');
+  assert.equal(ov.totals.equity, ov.rows.reduce((s, r) => s + r.equity, 0));
+});
+
+await test('تقسیم سود: پیش‌نمایش درصدی، مالیات/اندوخته و ثبت بدون تکرار', async () => {
+  const range = { from: '1404-02-01', to: '1404-02-29' };
+  await sales.createSale({
+    items: [{ custom: true, customName: 'فروش تست شرکا', qty: 1, unitPrice: 3000000 }],
+    payments: { cash: 3000000 },
+    date: range.from,
+  });
+
+  const pv = await prt.previewDistribution({ ...range, basis: 'percent' });
+  assert.equal(pv.net, 3000000, `net=${pv.net}`);
+  assert.equal(pv.pool, 3000000);
+  const sum = pv.rows.reduce((s, r) => s + r.amount, 0);
+  assert.equal(sum, pv.allocatedPool, 'جمع سهم‌ها با سود تخصیص‌یافته برابر نیست');
+  assert.equal(pv.unallocated, 0);
+  const aShare = pv.rows.find((r) => r.name === 'شریک الف');
+  assert.equal(aShare.amount, 1800000, `سهم ۶۰٪ = ${aShare.amount}`);
+
+  const withTax = await prt.previewDistribution({ ...range, basis: 'percent', taxPercent: 10, reservePercent: 5 });
+  assert.equal(withTax.tax, 300000);
+  assert.equal(withTax.reserve, 150000);
+  assert.equal(withTax.pool, 2550000);
+  assert.equal(withTax.rows.reduce((s, r) => s + r.amount, 0), 2550000);
+
+  const res = await prt.commitDistribution({ ...range, basis: 'percent', date: range.to });
+  assert.equal(res.created.length, 2, `created=${res.created.length}`);
+  const again = await prt.commitDistribution({ ...range, basis: 'percent', date: range.to });
+  assert.equal(again.created.length, 0, 'تقسیم سود تکراری ثبت شد');
+  assert.equal(again.skipped.length, 2);
+
+  const hist = await prt.distributionHistory();
+  assert.ok(hist.some((h) => h.from === range.from && h.to === range.to), 'تاریخچه تقسیم سود ثبت نشد');
+  const a = (await prt.listPartners()).find((p) => p.name === 'شریک الف');
+  const s = await prt.partnerSummary(a.id);
+  assert.equal(s.profit, 2800000, `جمع سهم سود=${s.profit}`);
+});
+
+await test('تقسیم سود بر مبنای سرمایه (آورده)', async () => {
+  const b = (await prt.listPartners()).find((p) => p.name === 'شریک ب');
+  await prt.addPartnerEntry({ partnerId: b.id, type: 'capital', amount: 3000000, date: U.todayJalali() });
+  const range = { from: '1404-03-01', to: '1404-03-31' };
+  await sales.createSale({
+    items: [{ custom: true, customName: 'فروش تست سرمایه', qty: 1, unitPrice: 800000 }],
+    payments: { cash: 800000 },
+    date: range.from,
+  });
+  const pv = await prt.previewDistribution({ ...range, basis: 'capital' });
+  assert.equal(pv.net, 800000);
+  const a = pv.rows.find((r) => r.name === 'شریک الف');
+  const bb = pv.rows.find((r) => r.name === 'شریک ب');
+  // آورده الف ۵٬۰۰۰٬۰۰۰ و ب ۳٬۰۰۰٬۰۰۰ → ۵/۸ و ۳/۸
+  assert.equal(a.weight, 5000000);
+  assert.equal(bb.weight, 3000000);
+  assert.equal(a.amount, 500000, `سهم الف=${a.amount}`);
+  assert.equal(bb.amount, 300000, `سهم ب=${bb.amount}`);
+  assert.equal(pv.allocatedPool, 800000, 'در مبنای سرمایه همه سود تقسیم می‌شود');
+});
+
+await test('UI شرکا: جدول، KPI و دکمه‌های عملیات', async () => {
+  await app.navigate('partners');
+  await new Promise((r) => setTimeout(r, 300));
+  const page = document.getElementById('page');
+  assert.equal(document.getElementById('page-title').textContent, 'شرکا');
+  const table = page.querySelector('#partners-table');
+  assert.ok(table, 'جدول شرکا رندر نشد');
+  assert.ok(table.textContent.includes('شریک الف'), 'نام شریک در جدول نیست');
+  assert.ok(page.querySelector('#btn-new'), 'دکمه شریک جدید نیست');
+  assert.ok(page.querySelector('#btn-dist'), 'دکمه تقسیم سود نیست');
+  assert.ok(page.querySelector('#btn-pdf'), 'دکمه PDF نیست');
+  assert.ok(page.querySelector('[data-move]'), 'دکمه ثبت حرکت نیست');
+  assert.ok(page.querySelector('#dist-card').textContent.length > 10, 'کارت تقسیم سودهای ثبت‌شده خالی است');
+});
+
+await test('سند صورت وضعیت شرکا: نام‌ها و جمع‌ها', async () => {
+  const pg = await import('../js/pages/partners.js');
+  const { buildReportDocument } = await import('../js/core/exporters.js');
+  const ov = await prt.partnersOverview();
+  const doc = buildReportDocument(pg.partnersDocCfg(ov));
+  const text = doc.textContent;
+  assert.ok(doc.classList.contains('report-doc'), 'قالب گزارش اعمال نشد');
+  assert.ok(text.includes('صورت وضعیت شرکا'), 'عنوان سند نیست');
+  assert.ok(text.includes('شریک الف') && text.includes('شریک ب'), 'نام شرکا در سند نیست');
+  assert.ok(text.includes(U.fmtMoney(ov.totals.capital)), 'جمع آورده در سند نیست');
+  assert.ok(text.includes(U.fmtMoney(ov.totals.equity)), 'مانده کل در سند نیست');
+});
+
 await test('DOM: تنظیمات — کارت کارتخوان‌ها و افزودن/حذف', async () => {
   await app.navigate('settings');
   const page = document.getElementById('page');
@@ -1635,9 +1781,11 @@ const dbMod = await import('../js/core/db.js');
 const custSvc = await import('../js/services/customerService.js');
 const settingsMod = await import('../js/core/settings.js');
 
-await test('پایگاه داده: فروشگاه customers و نسخه ۳', () => {
-  assert.equal(dbMod.DB_VERSION, 3, 'نسخه دیتابیس باید ۳ باشد');
+await test('پایگاه داده: استورهای پایه و نسخه ۴', () => {
+  assert.equal(dbMod.DB_VERSION, 4, 'نسخه دیتابیس باید ۴ باشد');
   assert.ok(dbMod.STORE_NAMES.includes('customers'), 'استور customers در SCHEMA نیست');
+  assert.ok(dbMod.STORE_NAMES.includes('partners'), 'استور partners در SCHEMA نیست');
+  assert.ok(dbMod.STORE_NAMES.includes('partnerEntries'), 'استور partnerEntries در SCHEMA نیست');
 });
 
 await test('افزودن مشتری دستی + جلوگیری از تلفن تکراری', async () => {
