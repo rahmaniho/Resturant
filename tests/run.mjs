@@ -1647,10 +1647,45 @@ await test('خرید شریکی (بدهی): سرمایه ثابت، بدهی ب�
   await assert.rejects(
     () => pur.createPurchase({
       items: [{ ingredientId: ing.id, qty: 1, unitPrice: 1000 }],
-      paymentSource: 'partner-capital',
+      paymentSource: 'personal-capital',
     }),
-    /شریکی که خرید/,
+    /سرمایه‌گذاری که مبلغ/,
   );
+});
+
+await test('خرید با خریدار مشخص و پرداخت از حساب شخصی → افزایش سرمایه سرمایه‌گذار', async () => {
+  const pur = await import('../js/services/purchaseService.js');
+  const stf = await import('../js/services/personnelService.js');
+  const ing = await inv.addIngredient({ name: 'نان تست خریدار', baseUnit: 'عدد' });
+  let staffList = await stf.listStaff();
+  if (!staffList.length) staffList = [await stf.addStaff({ name: 'کارپرداز تست', role: 'خریدار' })];
+  const staff = staffList[0];
+  const investor = (await prt.listPartners()).find((p) => p.name === 'شریک ب');
+  const eq0 = (await prt.partnerSummary(investor.id)).equity;
+  const cash0 = await cashSvc.cashBalance();
+
+  const p = await pur.createPurchase({
+    items: [{ ingredientId: ing.id, qty: 100, unit: 'عدد', unitPrice: 5000 }],
+    paymentSource: 'personal-capital',
+    partnerId: investor.id,
+    buyer: { type: 'staff', id: staff.id, name: staff.name },
+  });
+  assert.equal(p.total, 500000);
+  assert.equal(p.buyer.name, staff.name, 'خریدار ذخیره نشد');
+  assert.equal(p.buyer.type, 'staff');
+  assert.equal(p.paymentSource, 'personal-capital');
+  const eq1 = (await prt.partnerSummary(investor.id)).equity;
+  assert.equal(eq1 - eq0, 500000, 'مبلغ باید به سرمایه سرمایه‌گذار اضافه شود');
+  assert.equal(await cashSvc.cashBalance(), cash0, 'پرداخت شخصی نباید از صندوق کم کند');
+
+  // سازگاری با مقادیر قدیمی منبع پرداخت
+  const p2 = await pur.createPurchase({
+    items: [{ ingredientId: ing.id, qty: 10, unitPrice: 1000 }],
+    paymentSource: 'partner-loan',
+    partnerId: investor.id,
+  });
+  assert.equal(p2.paymentSource, 'personal-loan', 'مقدار قدیمی باید به personal-loan نگاشت شود');
+  assert.equal(p2.buyer, null, 'خریدار پیش‌فرض نباید ساخته شود');
 });
 
 await test('UI خرید: انتخاب «منبع پرداخت: شریک» و نمایش ستون منبع', async () => {
@@ -1662,11 +1697,17 @@ await test('UI خرید: انتخاب «منبع پرداخت: شریک» و ن�
   await new Promise((r) => setTimeout(r, 250));
   const src = document.querySelector('#pu-src');
   assert.ok(src, 'فیلد منبع پرداخت در مودال خرید نیست');
-  assert.ok([...src.options].some((o) => o.value === 'partner-capital'), 'گزینه خرید شریکی نیست');
+  assert.ok([...src.options].some((o) => o.value === 'personal-capital'), 'گزینه پرداخت از حساب شخصی نیست');
+  const buyer = document.querySelector('#pu-buyer');
+  assert.ok(buyer, 'فیلد خریدار در مودال خرید نیست');
+  assert.ok([...buyer.options].some((o) => o.value === 'other'), 'گزینه «سایر» برای خریدار نیست');
+  const buyerName = document.querySelector('#pu-buyer-name');
+  assert.ok(buyerName, 'فیلد نام خریدار نیست');
+  assert.equal(buyerName.closest('.field').style.display, '', 'فیلد نام خریدار باید در حالت سایر نمایش داده شود');
   const partnerField = document.querySelector('#pu-partner');
   assert.ok(partnerField && partnerField.options.length > 1, 'لیست شرکا در مودال نیست');
   assert.equal(partnerField.closest('.field').style.display, 'none', 'فیلد شریک باید ابتدا پنهان باشد');
-  src.value = 'partner-capital';
+  src.value = 'personal-capital';
   src.dispatchEvent(new window.Event('change', { bubbles: true }));
   await new Promise((r) => setTimeout(r, 80));
   assert.notEqual(partnerField.closest('.field').style.display, 'none', 'فیلد شریک نمایش داده نشد');

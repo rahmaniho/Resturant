@@ -61,30 +61,39 @@ export async function deleteSupplier(id) {
 /* ---------- اسناد خرید ---------- */
 
 /**
- * ثبت خرید: ورود کالا به انبار با میانگین موزون + منبع پرداخت.
+ * ثبت خرید: ورود کالا به انبار با میانگین موزون + خریدار + منبع تأمین مبلغ.
  * paymentSource:
- *  - 'cash'            → پرداخت نقدی از صندوق و بقیه بدهی به تأمین‌کننده
- *  - 'partner-capital' → شریک هزینه را داده و مبلغ به حساب شریک به‌عنوان «آورده» اضافه می‌شود
- *  - 'partner-loan'    → شریک هزینه را داده و مبلغ «بدهی کسب‌وکار به شریک» می‌شود
- * در دو حالت شریک، پولی از صندوق خارج نمی‌شود و بدهی تأمین‌کننده صفر است.
- * @param {{supplierId:string, date:string, items:Array, paid:number, note?:string, paymentSource?:string, partnerId?:string}} input
+ *  - 'cash'             → پرداخت از صندوق کسب‌وکار (بقیه بدهی به تأمین‌کننده)
+ *  - 'personal-capital' → حساب شخصی؛ مبلغ به «سرمایه (آورده)» شریک/سرمایه‌گذار اضافه می‌شود
+ *  - 'personal-loan'    → حساب شخصی؛ مبلغ «بدهی کسب‌وکار به شریک» می‌شود
+ * در دو حالت شخصی، پولی از صندوق خارج نمی‌شود و بدهی تأمین‌کننده صفر است.
+ * buyer = چه کسی خرید را انجام داده است: {type:'partner'|'staff'|'other', id, name}
+ * @param {{supplierId:string, date:string, items:Array, paid:number, note?:string,
+ *          paymentSource?:string, partnerId?:string, buyer?:object}} input
  */
 export async function createPurchase({
   supplierId, date = todayJalali(), items = [], paid = 0, note = '',
-  paymentSource = 'cash', partnerId = null,
+  paymentSource = 'cash', partnerId = null, buyer = null,
 }) {
   if (!items.length) throw new Error('حداقل یک قلم کالا ثبت کنید');
   const supplier = supplierId ? await db.get('suppliers', supplierId) : null;
   if (supplierId && !supplier) throw new Error('تأمین‌کننده یافت نشد');
 
-  const source = ['cash', 'partner-capital', 'partner-loan'].includes(paymentSource) ? paymentSource : 'cash';
+  // سازگاری با مقادیر قدیمی
+  const legacy = { 'partner-capital': 'personal-capital', 'partner-loan': 'personal-loan' };
+  const rawSource = legacy[paymentSource] || paymentSource;
+  const source = ['cash', 'personal-capital', 'personal-loan'].includes(rawSource) ? rawSource : 'cash';
   const byPartner = source !== 'cash';
   let partner = null;
   if (byPartner) {
-    if (!partnerId) throw new Error('شریکی که خرید را انجام داده انتخاب کنید');
+    if (!partnerId) throw new Error('شریک/سرمایه‌گذاری که مبلغ به حساب او اضافه می‌شود را انتخاب کنید');
     partner = await db.get('partners', partnerId);
     if (!partner) throw new Error('شریک یافت نشد');
   }
+
+  const buyerInfo = buyer && (buyer.name || buyer.id)
+    ? { type: ['partner', 'staff', 'other'].includes(buyer.type) ? buyer.type : 'other', id: buyer.id || null, name: String(buyer.name || '').trim() }
+    : null;
 
   const lines = [];
   for (const it of items) {
@@ -121,6 +130,7 @@ export async function createPurchase({
     paymentSource: source,
     partnerId: partner?.id || null,
     partnerName: partner?.name || null,
+    buyer: buyerInfo,
     note: String(note || '').trim(),
     createdAt: Date.now(),
   };
@@ -159,8 +169,8 @@ export async function createPurchase({
     });
   }
   if (byPartner) {
-    // آورده غیرنقدی شریک (خرید کالا از طرف او) — بدون خروج پول از صندوق
-    const type = source === 'partner-loan' ? 'loan' : 'capital';
+    // تأمین از حساب شخصی (خرید کالا از طرف شریک) — بدون خروج پول از صندوق
+    const type = source === 'personal-loan' ? 'loan' : 'capital';
     ops.push({
       store: 'partnerEntries',
       value: {
@@ -173,7 +183,7 @@ export async function createPurchase({
         date,
         time: purchase.time,
         ts: Date.now(),
-        note: `خرید انبار${supplier ? ` از ${supplier.name}` : ''} — ${purchase.id}`,
+        note: `خرید انبار${supplier ? ` از ${supplier.name}` : ''}${buyerInfo?.name ? ` (خریدار: ${buyerInfo.name})` : ''} — ${purchase.id}`,
         refType: 'purchase',
         refId: purchase.id,
         uniqueKey: `purchase:${purchase.id}`,
