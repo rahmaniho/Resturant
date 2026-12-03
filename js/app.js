@@ -369,7 +369,21 @@ async function registerSW() {
   if (!('serviceWorker' in navigator)) return;
   if (!/^https?:$/.test(location.protocol)) return;
   try {
+    // اگر نسخه‌ای از قبل فعال بوده، با تعویض کنترل‌کننده یک‌بار صفحه نو می‌شود
+    const hadController = !!navigator.serviceWorker.controller;
+    let reloading = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || reloading) return;
+      reloading = true;
+      window.location.reload();
+    });
+
     const reg = await navigator.serviceWorker.register('./sw.js', { scope: './' });
+    // بررسی فوری نسخه جدید (به‌جای انتظار تا ۲۴ ساعت مرورگر)
+    reg.update().catch(() => {});
+    // اگر نسخه جدیدی از قبل نصب و منتظر است، همان اول کار فعال شود
+    if (reg.waiting && hadController) reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+
     reg.addEventListener('updatefound', () => {
       const sw = reg.installing;
       sw?.addEventListener('statechange', () => {
