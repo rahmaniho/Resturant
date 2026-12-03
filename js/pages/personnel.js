@@ -4,12 +4,13 @@
 
 import {
   listStaff, addStaff, updateStaff, deleteStaff, paySalary, staffPayments, deleteSalaryPayment,
+  computeSalary,
 } from '../services/personnelService.js';
 import {
   icon, toast, confirmDialog, buildTable, emptyState, openModal,
-  fieldText, fieldNum, fieldTextarea, fieldDate,
+  fieldText, fieldNum, fieldTextarea, fieldDate, fieldSelect,
 } from '../ui/components.js';
-import { fmtMoney, toFa, toEn, escapeHtml, num, todayJalali, monthKey } from '../core/utils.js';
+import { fmtMoney, toFa, toEn, escapeHtml, num, todayJalali, monthKey, lastMonths } from '../core/utils.js';
 
 export const path = 'personnel';
 export const title = 'مدیریت پرسنل';
@@ -79,17 +80,31 @@ function renderList() {
     const st = ctx.staff.find((s) => s.id === b.dataset.hist);
     const pays = await staffPayments(st.id);
     const content = document.createElement('div');
+    const cell = (v) => (num(v, 0) ? fmtMoney(v) : '<span class="text-muted">—</span>');
     content.innerHTML = pays.length ? `
       <div class="table-wrap">
       <table class="data" style="min-width:0">
-        <thead><tr><th>تاریخ</th><th>ماه</th><th class="num">مبلغ</th><th></th></tr></thead>
-        <tbody>${pays.map((p) => `
+        <thead><tr>
+          <th>تاریخ</th><th>ماه</th>
+          <th class="num">حقوق پایه</th><th class="num">پاداش</th><th class="num">کارانه</th><th class="num">عیدی</th>
+          <th class="num">کسورات</th><th class="num">خالص پرداختی</th><th></th>
+        </tr></thead>
+        <tbody>${pays.map((p) => {
+          const sp = p.salaryParts || {};
+          const ded = num(p.deductions, 0) || (num(sp.insurance, 0) + num(sp.advance, 0) + num(sp.otherDeduction, 0));
+          return `
           <tr>
             <td>${escapeHtml(p.date)}</td>
             <td>${escapeHtml(p.month || '—')}</td>
-            <td class="num">${fmtMoney(p.amount)}</td>
+            <td class="num">${cell(sp.base != null ? sp.base : p.amount)}</td>
+            <td class="num">${cell(sp.bonus)}</td>
+            <td class="num">${cell(sp.commission)}</td>
+            <td class="num">${cell(sp.eidi)}</td>
+            <td class="num text-danger">${ded ? `−${fmtMoney(ded)}` : '<span class="text-muted">—</span>'}</td>
+            <td class="num"><b>${fmtMoney(p.amount)}</b></td>
             <td class="actions"><button class="btn btn-ghost btn-sm text-danger" data-del-pay="${p.id}" type="button">${icon('trash')}</button></td>
-          </tr>`).join('')}</tbody>
+          </tr>`;
+        }).join('')}</tbody>
       </table></div>` : '<div class="text-muted">پرداختی ثبت نشده</div>';
     const modal = openModal({ title: `پرداخت‌های ${st.name}`, content, size: 'wide' });
     content.querySelectorAll('[data-del-pay]').forEach((btn) => btn.addEventListener('click', async () => {
@@ -149,28 +164,83 @@ function modal(st = null) {
 
 function payModal(st) {
   const mk = monthKey(todayJalali());
+  const monthOptions = lastMonths(6).reverse().map((m) => ({ value: m.key, label: `${m.label} ${toFa(m.key.slice(0, 4))}` }));
   const content = document.createElement('div');
   content.innerHTML = `
-    <div class="alert info mb-16">${icon('info')}<div>پرداخت حقوق <b>${escapeHtml(st.name)}</b> برای ماه <b>${toFa(mk)}</b> — با کلید یکتا؛ در ماه تکراری پرداخت نمی‌شود.</div></div>
+    <div class="alert info mb-16">${icon('info')}<div>
+      فیش حقوق <b>${escapeHtml(st.name)}</b> — مبلغ نهایی به‌صورت خودکار محاسبه می‌شود:
+      <b>حقوق پایه + پاداش + کارانه + عیدی − کسورات (بیمه، مساعده، سایر)</b>.
+      همین مبلغ خالص از صندوق کسر و در هزینه‌ها ثبت می‌شود. هر ماه فقط یک‌بار قابل پرداخت است.
+    </div></div>
     <div class="form-grid">
-      ${fieldNum({ id: 'sp-amount', label: 'مبلغ (تومان)', value: String(st.salary) })}
+      ${fieldSelect({ id: 'sp-month', label: 'ماه حقوق', options: monthOptions, value: mk, placeholder: null })}
       ${fieldDate({ id: 'sp-date', label: 'تاریخ پرداخت', value: todayJalali() })}
+      ${fieldNum({ id: 'sp-base', label: 'حقوق پایه (تومان)', value: String(st.salary || 0) })}
+      ${fieldNum({ id: 'sp-bonus', label: 'پاداش (تومان)', placeholder: '0' })}
+      ${fieldNum({ id: 'sp-commission', label: 'کارانه (تومان)', placeholder: '0' })}
+      ${fieldNum({ id: 'sp-eidi', label: 'عیدی (تومان)', placeholder: '0' })}
+      ${fieldNum({ id: 'sp-insurance', label: 'بیمه — کسورات (تومان)', placeholder: '0' })}
+      ${fieldNum({ id: 'sp-advance', label: 'مساعده — کسورات (تومان)', placeholder: '0' })}
+      ${fieldNum({ id: 'sp-other', label: 'سایر کسورات (تومان)', placeholder: '0' })}
+    </div>
+    <div class="mt-8">${fieldText({ id: 'sp-note', label: 'یادداشت', placeholder: 'اختیاری — مثلاً شماره فیش یا توضیح پاداش' })}</div>
+    <div class="card mt-16" id="sp-summary" style="padding:12px 14px">
+      <div class="summary-rows" style="margin:0">
+        <div class="s-row"><span class="label">جمع حقوق و مزایا</span><span class="mono-num" id="sp-gross">—</span></div>
+        <div class="s-row"><span class="label">جمع کسورات</span><span class="mono-num text-danger" id="sp-ded">—</span></div>
+        <div class="s-row total"><span class="label">مبلغ خالص قابل پرداخت</span><span class="mono-num" id="sp-net">—</span></div>
+      </div>
     </div>`;
+
+  const val = (id) => content.querySelector(`#${id}`).value;
+  const readParts = () => ({
+    base: num(val('sp-base'), 0),
+    bonus: num(val('sp-bonus'), 0),
+    commission: num(val('sp-commission'), 0),
+    eidi: num(val('sp-eidi'), 0),
+    insurance: num(val('sp-insurance'), 0),
+    advance: num(val('sp-advance'), 0),
+    otherDeduction: num(val('sp-other'), 0),
+  });
+
+  let current = computeSalary(readParts());
+  const paint = () => {
+    try { current = computeSalary(readParts()); } catch { current = { gross: 0, deductions: 0, net: 0 }; }
+    content.querySelector('#sp-gross').textContent = `${fmtMoney(current.gross)} تومان`;
+    content.querySelector('#sp-ded').textContent = current.deductions ? `−${fmtMoney(current.deductions)} تومان` : '۰ تومان';
+    const netEl = content.querySelector('#sp-net');
+    netEl.textContent = `${fmtMoney(current.net)} تومان`;
+    netEl.style.color = current.net > 0 ? 'var(--success, #16a34a)' : 'var(--danger)';
+  };
+  ['sp-base', 'sp-bonus', 'sp-commission', 'sp-eidi', 'sp-insurance', 'sp-advance', 'sp-other']
+    .forEach((id) => content.querySelector(`#${id}`).addEventListener('input', paint));
+  paint();
+
   const modalApi = openModal({
-    title: 'پرداخت حقوق',
-    content,
-    footer: `<button class="btn btn-gold" data-save type="button">ثبت پرداخت</button><button class="btn btn-ghost" data-cancel type="button">انصراف</button>`,
+    title: 'ثبت پرداخت حقوق',
+    content, size: 'wide',
+    footer: `<button class="btn btn-gold" data-save type="button">ثبت پرداخت خالص</button><button class="btn btn-ghost" data-cancel type="button">انصراف</button>`,
   });
   modalApi.foot.querySelector('[data-cancel]').addEventListener('click', modalApi.close);
   modalApi.foot.querySelector('[data-save]').addEventListener('click', async () => {
     try {
+      const p = readParts();
+      if (current.net <= 0) { toast('مبلغ خالص پرداختی باید بزرگ‌تر از صفر باشد', 'warn'); return; }
       await paySalary({
         staffId: st.id,
-        amount: content.querySelector('#sp-amount').value,
-        date: toEn(content.querySelector('#sp-date').value).trim() || todayJalali(),
+        month: val('sp-month') || mk,
+        date: toEn(val('sp-date')).trim() || todayJalali(),
+        base: p.base,
+        bonus: p.bonus,
+        commission: p.commission,
+        eidi: p.eidi,
+        insurance: p.insurance,
+        advance: p.advance,
+        otherDeduction: p.otherDeduction,
+        note: val('sp-note'),
       });
       modalApi.close();
-      toast('حقوق پرداخت شد و از صندوق کسر گردید');
+      toast(`حقوق پرداخت شد — خالص ${fmtMoney(current.net)} تومان از صندوق کسر گردید`);
       await render(document.getElementById('page'));
     } catch (e) { toast(e.message, 'error'); }
   });

@@ -78,6 +78,10 @@ export async function addExpense({ date = todayJalali(), category, amount, descr
 export async function updateExpense(id, patch) {
   const before = await db.get('expenses', id);
   if (!before) throw new Error('سند هزینه یافت نشد');
+  // اسناد حقوق اجزای فیش (مزایا/کسورات) و ماه یکتا دارند؛ ویرایش دستی آن‌ها را ناهم‌گام می‌کند
+  if (before.staffId) {
+    throw new Error('سند حقوق از صفحه «پرسنل» مدیریت می‌شود؛ برای اصلاح، پرداخت را حذف و دوباره ثبت کنید');
+  }
   const after = {
     ...before,
     date: patch.date ?? before.date,

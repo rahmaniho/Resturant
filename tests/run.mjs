@@ -2458,6 +2458,137 @@ await test('UI: انتخاب روش دریافت در تسویه مشتری، د
 });
 
 /* ============================================================ */
+section('فیش حقوق پرسنل: پاداش، کارانه، عیدی و کسورات');
+
+await test('computeSalary: مبلغ نهایی = حقوق + مزایا − کسورات', async () => {
+  const stf = await import('../js/services/personnelService.js');
+  const p = stf.computeSalary({
+    base: 10000000, bonus: 500000, commission: 200000, eidi: 1000000,
+    insurance: 700000, advance: 300000,
+  });
+  assert.equal(p.gross, 11700000, `gross=${p.gross}`);
+  assert.equal(p.deductions, 1000000, `deductions=${p.deductions}`);
+  assert.equal(p.net, 10700000, `net=${p.net}`);
+  assert.equal(stf.computeSalary({ base: 5000000 }).net, 5000000);
+  assert.throws(() => stf.computeSalary({ base: -1 }), /منفی/);
+  assert.throws(() => stf.computeSalary({ base: 1000000, insurance: -5 }), /منفی/);
+});
+
+await test('paySalary: مبلغ خالص محاسبه و از صندوق کسر می‌شود', async () => {
+  const stf = await import('../js/services/personnelService.js');
+  const { cashBalance } = await import('../js/services/cashService.js');
+  const worker = await stf.addStaff({ name: 'حسن فیش‌بررسی', role: 'آشپز', salary: 12000000 });
+  const bal0 = await cashBalance();
+
+  const rec = await stf.paySalary({
+    staffId: worker.id, month: '1405-07', date: '1405-07-05',
+    base: 12000000, bonus: 800000, commission: 300000, eidi: 1500000,
+    insurance: 900000, advance: 400000, note: 'فیش مهر',
+  });
+  assert.equal(rec.gross, 14600000, `gross=${rec.gross}`);
+  assert.equal(rec.deductions, 1300000, `deductions=${rec.deductions}`);
+  assert.equal(rec.amount, 13300000, `net=${rec.amount}`);
+  assert.equal(rec.month, '1405-07');
+  assert.equal(rec.salaryParts.bonus, 800000);
+  assert.equal(rec.salaryParts.insurance, 900000);
+  assert.ok(rec.description.includes('پاداش'), rec.description);
+  assert.ok(rec.description.includes('بیمه'), rec.description);
+  assert.equal(await cashBalance(), bal0 - 13300000, 'مبلغ خالص از صندوق کسر نشد');
+
+  const entries = (await db.getAll('cashEntries')).filter((c) => c.expenseId === rec.id);
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].amount, 13300000);
+
+  // همان ماه دوباره پرداخت نمی‌شود، ماه دیگر مجاز است
+  await assert.rejects(() => stf.paySalary({ staffId: worker.id, month: '1405-07', date: '1405-07-20' }), /قبلاً پرداخت/);
+  await stf.paySalary({ staffId: worker.id, month: '1405-06', date: '1405-06-10', amount: 5000000 });
+});
+
+await test('سند حقوق از صفحه هزینه‌ها ویرایش نمی‌شود (نگه‌داشتن ماه یکتا و اجزای فیش)', async () => {
+  const expMod = await import('../js/services/expenseService.js');
+  const stf = await import('../js/services/personnelService.js');
+  const staff = await stf.listStaff();
+  const worker = staff.find((x) => x.name === 'حسن فیش‌بررسی');
+  const pay = (await stf.staffPayments(worker.id))[0];
+  const all = await expMod.listExpenses({});
+  assert.ok(all.some((x) => x.id === pay.id), 'سند حقوق در هزینه‌ها نیست');
+  await assert.rejects(() => expMod.updateExpense(pay.id, { amount: 1 }), /صفحه «پرسنل»/);
+  const again = (await expMod.listExpenses({})).find((x) => x.id === pay.id);
+  assert.equal(again.amount, pay.amount, 'مبلغ سند حقوق تغییر کرد');
+  assert.equal(again.uniqueKey, pay.uniqueKey, 'کلید یکتای ماه حقوق از بین رفت');
+});
+
+await test('paySalary: کسورات بیشتر از جمع حقوق رد می‌شود', async () => {
+  const stf = await import('../js/services/personnelService.js');
+  const worker = await stf.addStaff({ name: 'کارمند کسورات زیاد', salary: 3000000 });
+  await assert.rejects(() => stf.paySalary({
+    staffId: worker.id, month: '1405-05', base: 3000000, insurance: 2500000, advance: 1000000,
+  }), /بزرگ‌تر از صفر/);
+});
+
+await test('UI: مودال پرداخت حقوق فیلدهای مزایا/کسورات و محاسبه زنده دارد', async () => {
+  const stf = await import('../js/services/personnelService.js');
+  const { cashBalance } = await import('../js/services/cashService.js');
+  const worker = await stf.addStaff({ name: 'کارمند مودال حقوق تست', role: 'صندوق‌دار', salary: 10000000 });
+
+  await app.navigate('personnel');
+  await new Promise((r) => setTimeout(r, 300));
+  const page = document.getElementById('page');
+  const row = [...page.querySelectorAll('tbody tr')].find((tr) => tr.textContent.includes('کارمند مودال حقوق تست'));
+  assert.ok(row, 'ردیف پرسنل در جدول نیست');
+  row.querySelector('[data-pay]').click();
+  await new Promise((r) => setTimeout(r, 200));
+
+  for (const id of ['sp-base', 'sp-bonus', 'sp-commission', 'sp-eidi', 'sp-insurance', 'sp-advance', 'sp-other', 'sp-month', 'sp-date']) {
+    assert.ok(document.querySelector(`#${id}`), `فیلد ${id} در مودال نیست`);
+  }
+  assert.ok(document.querySelector('#sp-net'), 'خلاصه مبلغ نهایی نمایش داده نشد');
+  const monthOpts = [...document.querySelector('#sp-month').options].map((o) => o.value);
+  assert.ok(monthOpts.includes(U.monthKey(U.todayJalali())), `گزینه ماه جاری نیست: ${monthOpts.join(',')}`);
+
+  const setVal = (id, v) => {
+    const el = document.querySelector(`#${id}`);
+    el.value = v;
+    el.dispatchEvent(new window.Event('input', { bubbles: true }));
+  };
+  setVal('sp-bonus', '500000');
+  setVal('sp-commission', '250000');
+  setVal('sp-eidi', '1000000');
+  setVal('sp-insurance', '750000');
+  setVal('sp-advance', '500000');
+  await new Promise((r) => setTimeout(r, 60));
+
+  const netText = document.querySelector('#sp-net').textContent.replace(/\s+/g, ' ').trim();
+  assert.ok(netText.includes(U.fmtMoney(10500000)), `مبلغ نهایی زنده اشتباه است: ${netText}`);
+  assert.ok(document.querySelector('#sp-gross').textContent.includes(U.fmtMoney(11750000)), 'جمع مزایا اشتباه است');
+  assert.ok(document.querySelector('#sp-ded').textContent.includes(U.fmtMoney(1250000)), 'جمع کسورات اشتباه است');
+
+  const bal0 = await cashBalance();
+  document.querySelector('.modal [data-save]').click();
+  await new Promise((r) => setTimeout(r, 500));
+  assert.ok(!document.querySelector('.modal-backdrop'), 'مودال پس از ثبت بسته نشد');
+  assert.equal(await cashBalance(), bal0 - 10500000, 'خالص از صندوق کسر نشد');
+
+  const pays = await stf.staffPayments(worker.id);
+  assert.equal(pays.length, 1);
+  assert.equal(pays[0].amount, 10500000);
+  assert.equal(pays[0].salaryParts.eidi, 1000000);
+  assert.equal(pays[0].month, U.monthKey(U.todayJalali()));
+
+  // تاریخچه پرداخت‌ها: ستون‌های تفکیکی
+  row.querySelector('[data-hist]')?.click();
+  await new Promise((r) => setTimeout(r, 250));
+  const hist = document.querySelector('.modal');
+  if (hist) {
+    for (const label of ['پاداش', 'کارانه', 'عیدی', 'کسورات', 'خالص پرداختی']) {
+      assert.ok(hist.textContent.includes(label), `ستون «${label}» در تاریخچه نیست`);
+    }
+    hist.querySelector('[data-close]')?.click();
+    await new Promise((r) => setTimeout(r, 120));
+  }
+});
+
+/* ============================================================ */
 section('ضایعات غذای پخته‌شده (غیرقابل فروش)');
 
 await test('recordFoodWaste: ارزش از بهای رسپی و ثبت در گردش انبار', async () => {

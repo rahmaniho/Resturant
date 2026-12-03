@@ -166,7 +166,9 @@ function renderList(el) {
     excel: { filename: `expenses-${ctx.month}`, sheetName: 'هزینه‌ها' },
     rowActions: (r) => `
       <div class="row-actions">
-        <button class="btn btn-ghost btn-sm" data-edit="${r.id}" type="button">${icon('edit')}</button>
+        ${r.staffId
+          ? '<span class="text-muted text-sm" title="فیش حقوق از صفحه پرسنل مدیریت می‌شود">حقوق</span>'
+          : `<button class="btn btn-ghost btn-sm" data-edit="${r.id}" type="button">${icon('edit')}</button>`}
         <button class="btn btn-ghost btn-sm text-danger" data-del="${r.id}" type="button">${icon('trash')}</button>
       </div>`,
   });
