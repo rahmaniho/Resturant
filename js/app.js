@@ -173,7 +173,7 @@ export async function initApp() {
     return;
   }
 
-  // موجودی انبار هرگز منفی نمی‌ماند (منفی‌های قدیمی به «کسری» منتقل می‌شوند)
+  // موجودی انبار هرگز منفی نمی‌ماند (منفی‌های قدیمی روی صفر متوقف می‌شوند)
   try {
     const { ensureNoNegativeStock } = await import('./services/inventoryService.js');
     await ensureNoNegativeStock();

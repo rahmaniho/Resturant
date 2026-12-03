@@ -5,7 +5,7 @@
 import * as db from '../core/db.js';
 import { toBaseQty } from './inventoryService.js';
 import { reversePurchaseLine } from './inventoryService.js';
-import { planInflow } from '../core/money.js';
+import { wacIn } from '../core/money.js';
 import { uid, num, todayJalali, nowTime, roundToman } from '../core/utils.js';
 
 /* ---------- تأمین‌کنندگان ---------- */
@@ -139,19 +139,11 @@ export async function createPurchase({
   const ops = [{ store: 'purchases', value: purchase }];
   for (const line of lines) {
     const ing = await db.get('ingredients', line.ingredientId);
-    // اگر انبار کسری داشته باشد، ابتدا از همین ورودی کسر می‌شود (موجودی منفی نمی‌شود)
-    const plan = planInflow(
-      { stock: Math.max(0, num(ing.stock, 0)), wac: num(ing.wac, 0), deficit: Math.max(0, num(ing.deficit, 0)) },
-      line.qtyBase, line.total,
-    );
-    ing.stock = plan.stock;
-    ing.wac = plan.wac;
-    ing.deficit = plan.deficit;
+    const state = wacIn({ stock: Math.max(0, num(ing.stock, 0)), wac: num(ing.wac, 0) }, line.qtyBase, line.total);
+    ing.stock = state.stock;
+    ing.wac = state.wac;
+    delete ing.deficit;
     ing.updatedAt = Date.now();
-    line.qtyAdded = plan.added;
-    line.deficitSettled = plan.settled;
-    line.deficitOffsetValue = plan.writtenOff;
-    line.addedValue = plan.addedValue;
     ops.push({ store: 'ingredients', value: ing });
     ops.push({
       store: 'movements',
@@ -159,10 +151,9 @@ export async function createPurchase({
         id: uid('mv'), ingredientId: ing.id, type: 'in',
         qty: line.qtyBase, date, time: purchase.time, ts: Date.now(),
         refType: 'purchase', refId: purchase.id,
-        note: `خرید ${purchase.supplierName}${plan.settled > 0 ? ` — ${plan.settled} پوشش کسری قبلی` : ''}`,
-        value: plan.addedValue, stockAfter: ing.stock,
+        note: `خرید ${purchase.supplierName}`,
+        value: line.total, stockAfter: ing.stock,
         wacAfter: Number(ing.wac.toFixed(4)),
-        deficitAfter: plan.deficit, deficitSettled: plan.settled,
       },
     });
   }
@@ -219,23 +210,18 @@ export async function deletePurchase(id) {
   if (!before) throw new Error('سند خرید یافت نشد');
   const ops = [];
   for (const line of before.lines) {
-    // فقط همان مقدار که واقعاً وارد انبار شده بود برگشت می‌خورد (کسری پوشش‌داده‌شده وارد نشده است)
-    const backQty = line.qtyAdded != null ? line.qtyAdded : line.qtyBase;
-    const backValue = line.addedValue != null ? line.addedValue : line.total;
-    if (backQty <= 0) continue;
-    const ing = await reversePurchaseLine(line.ingredientId, backQty, backValue);
+    const ing = await reversePurchaseLine(line.ingredientId, line.qtyBase, line.total);
     if (ing) {
       ops.push({ store: 'ingredients', value: ing });
       ops.push({
         store: 'movements',
         value: {
           id: uid('mv'), ingredientId: line.ingredientId, type: 'out',
-          qty: -backQty, date: before.date, time: nowTime(), ts: Date.now(),
+          qty: -line.qtyBase, date: before.date, time: nowTime(), ts: Date.now(),
           refType: 'purchaseReversal', refId: before.id,
           note: `انصراف خرید ${before.supplierName}`,
-          value: -backValue, stockAfter: ing.stock,
+          value: -line.total, stockAfter: ing.stock,
           wacAfter: Number(ing.wac.toFixed(4)),
-          deficitAfter: num(ing.deficit, 0),
         },
       });
     }

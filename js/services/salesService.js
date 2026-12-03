@@ -5,7 +5,7 @@
 import * as db from '../core/db.js';
 import { getRecipe } from './recipeService.js';
 import { toBaseQty } from './inventoryService.js';
-import { validatePayments, planOutflow } from '../core/money.js';
+import { validatePayments } from '../core/money.js';
 import { uid, num, todayJalali, nowTime, roundToman, normalize } from '../core/utils.js';
 
 /**
@@ -131,15 +131,13 @@ export async function createSale(input) {
     seen.set(op.ing.id, cur);
   }
   for (const { ing, qty } of seen.values()) {
-    // موجودی هرگز منفی نمی‌شود؛ کمبود به «کسری انبار» می‌رود و از ورود بعدی کسر می‌شود
-    const plan = planOutflow(
-      { stock: Math.max(0, num(ing.stock, 0)), wac: num(ing.wac, 0), deficit: Math.max(0, num(ing.deficit, 0)) },
-      qty,
-    );
-    const newStock = plan.stock;
+    // موجودی هرگز منفی نمی‌شود؛ اگر تمام شود صفر می‌ماند
+    const stockBefore = Math.max(0, num(ing.stock, 0));
+    const newStock = Math.max(0, Number((stockBefore - qty).toFixed(4)));
     const newWac = num(ing.wac, 0); // خروج، میانگین را تغییر نمی‌دهد
     const value = Math.round(qty * newWac);
-    const updated = { ...ing, stock: newStock, wac: newWac, deficit: plan.deficit, updatedAt: Date.now() };
+    const updated = { ...ing, stock: newStock, wac: newWac, updatedAt: Date.now() };
+    delete updated.deficit;
     ops.push({ store: 'ingredients', value: updated });
     ops.push({
       store: 'movements',
@@ -149,11 +147,11 @@ export async function createSale(input) {
         refType: 'sale', refId: sale.id,
         note: `فروش ${sale.items.map((i) => i.foodName).join('، ').slice(0, 60)}`,
         value, stockAfter: newStock, wacAfter: Number(newWac.toFixed(4)),
-        deficitAfter: plan.deficit, deficitAdded: plan.extra,
+        clampedQty: Math.max(0, Number((qty - stockBefore).toFixed(4))),
       },
     });
-    if (plan.extra > 0) {
-      warnings.push(`موجودی «${ing.name}» کافی نبود؛ ${plan.extra} ${ing.baseUnit} به کسری انبار اضافه شد و از ورود بعدی کسر می‌شود`);
+    if (qty > stockBefore + 1e-9) {
+      warnings.push(`موجودی «${ing.name}» کافی نبود؛ موجودی روی صفر ماند`);
     }
   }
 
@@ -401,12 +399,9 @@ export async function deleteSale(id) {
   for (const [ingId, qtyBack] of byIng) {
     const ing = await db.get('ingredients', ingId);
     if (!ing) continue;
-    // اول کسری انبار (اگر همان فروش ایجاد کرده بود) صفر می‌شود و باقی به موجودی برمی‌گردد
-    const prevDeficit = Math.max(0, num(ing.deficit, 0));
-    const settled = Math.min(prevDeficit, qtyBack);
-    const added = Number((qtyBack - settled).toFixed(4));
-    const newStock = Number((Math.max(0, num(ing.stock, 0)) + added).toFixed(4));
-    const updated = { ...ing, stock: newStock, deficit: Number((prevDeficit - settled).toFixed(4)), updatedAt: Date.now() };
+    const newStock = Number((Math.max(0, num(ing.stock, 0)) + qtyBack).toFixed(4));
+    const updated = { ...ing, stock: newStock, updatedAt: Date.now() };
+    delete updated.deficit;
     ops.push({ store: 'ingredients', value: updated });
     ops.push({
       store: 'movements',
@@ -415,9 +410,8 @@ export async function deleteSale(id) {
         qty: qtyBack, date: sale.date, time: nowTime(), ts: Date.now(),
         refType: 'saleReversal', refId: sale.id,
         note: `انصراف فروش ${sale.items.map((i) => i.foodName).join('، ').slice(0, 50)}`,
-        value: Math.round(added * num(ing.wac, 0)),
+        value: Math.round(qtyBack * num(ing.wac, 0)),
         stockAfter: newStock, wacAfter: Number(num(ing.wac, 0).toFixed(4)),
-        deficitAfter: updated.deficit, deficitSettled: settled,
       },
     });
   }

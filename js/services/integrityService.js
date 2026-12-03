@@ -31,24 +31,25 @@ export async function runIntegrityCheck() {
   };
 
   /* ---------- ۱) موجودی مواد اولیه در برابر گردش انبار ---------- */
+  // موجودی هرگز منفی نمی‌شود؛ پس گردش را به ترتیب زمانی بازپخش می‌کنیم و در صفر می‌بریم
+  const ordered = [...movs].sort((a, b) => num(a.ts, 0) - num(b.ts, 0));
   const ledger = new Map();
-  for (const m of movs) {
-    ledger.set(m.ingredientId, (ledger.get(m.ingredientId) || 0) + num(m.qty, 0));
+  for (const m of ordered) {
+    const cur = Math.max(0, ledger.get(m.ingredientId) || 0);
+    const next = Math.max(0, Number((cur + num(m.qty, 0)).toFixed(4)));
+    ledger.set(m.ingredientId, next);
   }
   for (const ing of ings) {
-    const sum = Number((ledger.get(ing.id) || 0).toFixed(3));
+    const expected = Number((ledger.get(ing.id) || 0).toFixed(3));
     const stored = Number(num(ing.stock, 0).toFixed(3));
-    const deficitNow = Number(Math.max(0, num(ing.deficit, 0)).toFixed(3));
-    // قاعده: موجودی هرگز منفی نیست و «موجودی − کسری» باید با جمع گردش برابر باشد
-    const effective = Number((stored - deficitNow).toFixed(3));
     if (stored < 0) {
       add('error', 'stock',
-        `موجودی «${ing.name}» منفی است (${stored} ${ing.baseUnit}) — باید صفر و به کسری منتقل شود`,
-        { type: 'stockNonNegative', ingredientId: ing.id }, true);
-    } else if (Math.abs(sum - effective) > 1e-6) {
+        `موجودی «${ing.name}» منفی است (${stored} ${ing.baseUnit}) — باید صفر شود`,
+        { type: 'stock', ingredientId: ing.id, value: 0 }, true);
+    } else if (Math.abs(expected - stored) > 1e-6) {
       add('error', 'stock',
-        `موجودی «${ing.name}» ناهماهنگ است: ثبت‌شده ${stored} (کسری ${deficitNow}) ← گردش ${sum} ${ing.baseUnit}`,
-        { type: 'stock', ingredientId: ing.id, value: sum }, true);
+        `موجودی «${ing.name}» ناهماهنگ است: ثبت‌شده ${stored} ← گردش ${expected} ${ing.baseUnit}`,
+        { type: 'stock', ingredientId: ing.id, value: expected }, true);
     }
     if (num(ing.minStock, 0) < 0) add('warn', 'stock', `حداقل موجودی «${ing.name}» منفی است`);
   }
@@ -179,16 +180,9 @@ export async function fixIssues(issues) {
     if (f.type === 'stock') {
       const ing = await db.get('ingredients', f.ingredientId);
       if (!ing) continue;
-      const deficit = Math.max(0, num(ing.deficit, 0));
-      const stock = Math.max(0, Number((num(f.value, 0) + deficit).toFixed(4)));
-      ops.push({ store: 'ingredients', value: { ...ing, stock, updatedAt: Date.now() } });
-      fixed += 1;
-    } else if (f.type === 'stockNonNegative') {
-      const ing = await db.get('ingredients', f.ingredientId);
-      if (!ing) continue;
-      const stock = Math.max(0, num(ing.stock, 0));
-      const deficit = Math.max(0, num(ing.deficit, 0)) + Math.abs(Math.min(0, num(ing.stock, 0)));
-      ops.push({ store: 'ingredients', value: { ...ing, stock, deficit: Number(deficit.toFixed(4)), updatedAt: Date.now() } });
+      const next = { ...ing, stock: Math.max(0, num(f.value, 0)), updatedAt: Date.now() };
+      delete next.deficit;
+      ops.push({ store: 'ingredients', value: next });
       fixed += 1;
     } else if (f.type === 'creditRemaining') {
       const sale = await db.get('sales', f.saleId);

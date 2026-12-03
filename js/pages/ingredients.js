@@ -84,14 +84,13 @@ function renderList() {
     ],
     rows: ctx.items.map((i) => {
       const stock = num(i.stock, 0);
-      const deficit = Math.max(0, num(i.deficit, 0));
-      const low = (i.minStock > 0 && stock <= num(i.minStock, 0)) || deficit > 0;
+      const low = i.minStock > 0 && stock <= num(i.minStock, 0);
       const today = new Date();
       const exp = i.expiryDate;
       return {
         ...i,
         unitsText: unitsFor(i).filter((u) => u.factor !== 1).map((u) => `${u.name}(${fmtQty(u.factor)})`).join('، ') || '—',
-        stockText: `${fmtQty(stock)} ${i.baseUnit}${deficit > 0 ? ` <span class="badge red">کسری ${fmtQty(deficit)}</span>` : ''}`,
+        stockText: `${fmtQty(stock)} ${i.baseUnit}`,
         wacText: fmtMoney(i.wac),
         valueText: fmtMoney(stock * num(i.wac, 0)),
         low, expired: exp && exp < todayJ(), soon: exp && !low && exp <= addDays(todayJ(), 7),

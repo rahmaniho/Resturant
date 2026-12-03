@@ -1396,17 +1396,21 @@ await test('shortageList: کسور، مقدار پیشنهادی و مبلغ ت�
   assert.equal(all.deficit, 0);
 });
 
-await test('shortageList: مصرف بیش از موجودی به «کسری» می‌رود و موجودی منفی نمی‌شود', async () => {
+await test('shortageList: مصرف بیش از موجودی، موجودی را روی صفر نگه می‌دارد', async () => {
   const ing = await inv.addIngredient({ name: 'خامه تست منفی', baseUnit: 'عدد', minStock: 0 });
   const r = await inv.manualOut({ ingredientId: ing.id, qty: 4, unit: 'عدد', date: U.todayJalali(), note: 'مصرف آزمایشی' });
   assert.equal(r.ingredient.stock, 0, 'موجودی نباید منفی شود');
-  assert.equal(r.ingredient.deficit, 4, 'کسری انبار ثبت نشد');
-  assert.ok(r.warn && r.warn.includes('کسری'), `هشدار کسری نیامد: ${r.warn}`);
+  assert.ok(!('deficit' in r.ingredient), 'کسری انبار نباید ثبت شود');
+  assert.ok(r.warn && r.warn.includes('صفر'), `هشدار نگه‌داشتن روی صفر نیامد: ${r.warn}`);
+  assert.ok(!(await inv.shortageList()).some((x) => x.id === ing.id), 'بدون حد بحرانی نباید در کسورات باشد');
+
+  // با حد بحرانی، کمبود فقط همان فاصله تا حد بحرانی است
+  await db.put('ingredients', { ...(await db.get('ingredients', ing.id)), minStock: 4 });
   const row = (await inv.shortageList()).find((x) => x.id === ing.id);
-  assert.ok(row, 'کسری انبار در کسورات نیست');
+  assert.ok(row, 'کمبود نسبت به حد بحرانی در کسورات نیست');
   assert.equal(row.stock, 0);
-  assert.equal(row.stockDeficit, 4);
-  assert.equal(row.suggested, 4, 'مقدار پیشنهادی باید کسری انبار را پوشش دهد');
+  assert.equal(row.deficit, 4);
+  assert.equal(row.suggested, 4);
 });
 
 await test('UI انبار: تب «کسورات و لیست خرید» با جدول، انتخاب و جمع مبلغ', async () => {
@@ -2593,49 +2597,44 @@ await test('UI: مودال پرداخت حقوق فیلدهای مزایا/کس�
 });
 
 /* ============================================================ */
-section('انبار: موجودی منفی ممنوع + پوشش کسری از ورودی بعدی');
+section('انبار: موجودی هرگز منفی نمی‌شود (روی صفر می‌ماند)');
 
 const moneyMod = await import('../js/core/money.js');
+const integMod = await import('../js/services/integrityService.js');
 
-await test('money: طرح ورود و خروج با پوشش کسری قبلی', () => {
-  const o = moneyMod.planOutflow({ stock: 0, wac: 1000, deficit: 0 }, 5);
-  assert.equal(o.stock, 0, 'موجودی نباید منفی شود');
-  assert.equal(o.deficit, 5);
-  assert.equal(o.extra, 5);
-  assert.equal(o.value, 5000);
+await test('money: خروج بیش از موجودی میانگین را تغییر نمی‌دهد و ورود کامل اضافه می‌شود', () => {
+  const o = moneyMod.wacOut({ stock: 2, wac: 1000 }, 5);
+  assert.equal(o.stock, -3, 'خروج خام منفی است و لایه سرویس آن را صفر می‌کند');
+  assert.equal(o.wac, 1000, 'میانگین نباید تغییر کند');
+  assert.equal(o.value, 5000, 'ارزش مصرف بر مبنای مقدار درخواستی محاسبه می‌شود');
 
-  const i1 = moneyMod.planInflow({ stock: 0, wac: 1000, deficit: 5 }, 8, 8000);
-  assert.equal(i1.stock, 3, `stock=${i1.stock}`);
-  assert.equal(i1.settled, 5);
-  assert.equal(i1.deficit, 0);
-  assert.equal(i1.wac, 1000, 'میانگین باید بهای همان ۳ واحد واقعی باشد');
-  assert.equal(i1.writtenOff, 5000);
-  // قاعده ثابت: موجودی − کسری = جمع گردش
-  assert.equal(i1.stock - i1.deficit, -5 + 8);
+  const i1 = moneyMod.wacIn({ stock: 0, wac: 1000 }, 8, 8000);
+  assert.equal(i1.stock, 8, 'ورود پس از صفر شدن کامل اضافه می‌شود');
+  assert.equal(i1.wac, 1000, `wac=${i1.wac}`);
 });
 
-await test('فروش بیشتر از موجودی: موجودی صفر می‌شود و کسری ثبت می‌گردد', async () => {
-  const ing = await inv.addIngredient({ name: 'کره تست کسری', baseUnit: 'عدد', minStock: 0 });
+await test('فروش بیشتر از موجودی: موجودی صفر می‌ماند و هیچ کسری ثبت نمی‌شود', async () => {
+  const ing = await inv.addIngredient({ name: 'کره تست صفر', baseUnit: 'عدد', minStock: 0 });
   await inv.manualIn({ ingredientId: ing.id, qty: 2, unit: 'عدد', unitCost: 20000 });
   const cats = await menu.listCategories();
-  const food = await menu.addFood({ categoryId: cats[0].id, name: 'غذای تست کسری', price: 100000 });
+  const food = await menu.addFood({ categoryId: cats[0].id, name: 'غذای تست صفر', price: 100000 });
   await rec.saveRecipe(food.id, [{ ingredientId: ing.id, qty: 5, unit: 'عدد' }]);
 
   const { warnings } = await sales.createSale({ items: [{ foodId: food.id, qty: 1 }], payments: { cash: 100000 } });
-  const after = (await inv.listIngredients()).find((i) => i.id === ing.id);
-  assert.equal(after.stock, 0, `stock=${after.stock}`);
-  assert.equal(after.deficit, 3, `deficit=${after.deficit}`);
-  assert.ok(warnings.some((w) => w.includes('کسری')), `warnings=${warnings.join(' | ')}`);
+  const stored = await db.get('ingredients', ing.id);
+  assert.equal(stored.stock, 0, `stock=${stored.stock}`);
+  assert.ok(!('deficit' in stored), 'فیلد کسری انبار نباید ساخته شود');
+  assert.ok(warnings.some((w) => w.includes('صفر')), `warnings=${warnings.join(' | ')}`);
 
   const mv = (await inv.listMovements({ ingredientId: ing.id })).find((m) => m.refType === 'sale');
   assert.equal(mv.stockAfter, 0);
-  assert.equal(mv.deficitAdded, 3);
+  assert.equal(mv.clampedQty, 3, `clampedQty=${mv.clampedQty}`);
+  assert.ok(!('deficitAfter' in mv) && !('deficitAdded' in mv), 'حرکت انبار نباید فیلد کسری داشته باشد');
 });
 
-await test('خرید بعدی: کسری قبلی از همان ورودی کسر می‌شود', async () => {
+await test('خرید بعدی: کل مقدار وارد انبار می‌شود (بدون کسر قبلی)', async () => {
   const { cashBalance } = await import('../js/services/cashService.js');
-  const stock = await inv.listIngredients();
-  const ing = stock.find((i) => i.name === 'کره تست کسری');
+  const ing = (await inv.listIngredients()).find((i) => i.name === 'کره تست صفر');
   const bal0 = await cashBalance();
 
   const purchase = await pur.createPurchase({
@@ -2643,73 +2642,84 @@ await test('خرید بعدی: کسری قبلی از همان ورودی کسر
     paid: 120000,
   });
   const after = (await inv.listIngredients()).find((i) => i.id === ing.id);
-  assert.equal(after.stock, 7, `stock=${after.stock}`);
-  assert.equal(after.deficit, 0);
+  assert.equal(after.stock, 10, `stock=${after.stock}`);
   assert.equal(after.wac, 12000, `wac=${after.wac}`);
-  assert.equal(purchase.lines[0].deficitSettled, 3);
-  assert.equal(purchase.lines[0].qtyAdded, 7);
+  assert.ok(!('deficitSettled' in purchase.lines[0]), 'قلم خرید نباید پوشش کسری داشته باشد');
+  assert.ok(!('qtyAdded' in purchase.lines[0]), 'کل مقدار خرید باید وارد شود');
   assert.equal(await cashBalance(), bal0 - 120000, 'کل مبلغ خرید از صندوق کسر می‌شود');
 
   const mv = (await inv.listMovements({ ingredientId: ing.id })).find((m) => m.refType === 'purchase');
-  assert.equal(mv.deficitSettled, 3);
-  assert.equal(mv.stockAfter, 7);
-  assert.ok(mv.note.includes('پوشش کسری'), mv.note);
+  assert.equal(mv.qty, 10);
+  assert.equal(mv.stockAfter, 10);
+  assert.ok(!mv.note.includes('کسری'), mv.note);
 
-  // افزودن ۳ واحد بعدی (بدون کسری) کامل اضافه می‌شود
   await pur.createPurchase({ items: [{ ingredientId: ing.id, qty: 3, unit: 'عدد', unitPrice: 12000 }], paid: 36000 });
   const last = (await inv.listIngredients()).find((i) => i.id === ing.id);
-  assert.equal(last.stock, 10);
+  assert.equal(last.stock, 13, `stock=${last.stock}`);
 });
 
-await test('ورود کمتر از کسری: فقط بخشی پوشش داده می‌شود', async () => {
-  const ing = await inv.addIngredient({ name: 'شکر تست کسری', baseUnit: 'عدد', minStock: 0 });
-  await inv.manualOut({ ingredientId: ing.id, qty: 6, unit: 'عدد' });
-  let row = (await inv.listIngredients()).find((i) => i.id === ing.id);
-  assert.equal(row.stock, 0);
-  assert.equal(row.deficit, 6);
+await test('ورود دستی پس از صفر شدن: کل مقدار اضافه می‌شود', async () => {
+  const ing = await inv.addIngredient({ name: 'شکر تست صفر', baseUnit: 'عدد', minStock: 0 });
+  const out = await inv.manualOut({ ingredientId: ing.id, qty: 6, unit: 'عدد' });
+  let stored = await db.get('ingredients', ing.id);
+  assert.equal(stored.stock, 0, `stock=${stored.stock}`);
+  assert.ok(out.warn && out.warn.includes('صفر'), `warn=${out.warn}`);
 
   const r = await inv.manualIn({ ingredientId: ing.id, qty: 4, unit: 'عدد', unitCost: 5000 });
-  row = (await inv.listIngredients()).find((i) => i.id === ing.id);
-  assert.equal(row.stock, 0, `stock=${row.stock}`);
-  assert.equal(row.deficit, 2, `deficit=${row.deficit}`);
-  assert.ok(r.warn && r.warn.includes('کسری'), `warn=${r.warn}`);
+  stored = await db.get('ingredients', ing.id);
+  assert.equal(stored.stock, 4, `stock=${stored.stock}`);
+  assert.ok(!r.warn, `بی‌دلیل هشدار داد: ${r.warn}`);
+  const outMv = (await inv.listMovements({ ingredientId: ing.id, type: 'out' }))[0];
+  assert.equal(outMv.clampedQty, 6, `clampedQty=${outMv.clampedQty}`);
 });
 
-await test('ضایعات بیش از موجودی، موجودی را منفی نمی‌کند', async () => {
-  const ing = await inv.addIngredient({ name: 'نان تست ضایعات کسری', baseUnit: 'عدد', minStock: 0 });
+await test('ضایعات بیش از موجودی: موجودی صفر می‌ماند و ارزش کامل ضایعات ثبت می‌شود', async () => {
+  const ing = await inv.addIngredient({ name: 'نان تست ضایعات صفر', baseUnit: 'عدد', minStock: 0 });
   await inv.manualIn({ ingredientId: ing.id, qty: 1, unit: 'عدد', unitCost: 3000 });
   const r = await inv.recordWaste({ ingredientId: ing.id, qty: 4, unit: 'عدد', reason: 'سوختن' });
-  const row = (await inv.listIngredients()).find((i) => i.id === ing.id);
-  assert.equal(row.stock, 0);
-  assert.equal(row.deficit, 3, `deficit=${row.deficit}`);
-  assert.ok(r.warn && r.warn.includes('کسری'));
+  const stored = await db.get('ingredients', ing.id);
+  assert.equal(stored.stock, 0, `stock=${stored.stock}`);
+  assert.ok(!('deficit' in stored), 'فیلد کسری نباید ساخته شود');
+  assert.ok(r.warn && r.warn.includes('صفر'), `warn=${r.warn}`);
   assert.equal(r.movement.value, 12000); // ارزش ضایعات ۴ × ۳۰۰۰
+  assert.equal(r.movement.clampedQty, 3);
 });
 
-await test('شمارش واقعی، کسری انبار را پاک می‌کند', async () => {
-  const ing = (await inv.listIngredients()).find((i) => i.name === 'شکر تست کسری');
-  assert.equal(ing.deficit, 2);
-  await inv.applyCount({ items: [{ ingredientId: ing.id, countQty: 5 }] });
+await test('شمارش واقعی از موجودی صفر: فقط اختلاف ثبت می‌شود', async () => {
+  const ing = await inv.addIngredient({ name: 'برنج تست شمارش صفر', baseUnit: 'عدد', minStock: 0 });
+  await inv.manualOut({ ingredientId: ing.id, qty: 2, unit: 'عدد' });
+  const res = await inv.applyCount({ items: [{ ingredientId: ing.id, countQty: 5 }] });
   const row = (await inv.listIngredients()).find((i) => i.id === ing.id);
   assert.equal(row.stock, 5, `stock=${row.stock}`);
-  assert.equal(row.deficit, 0, 'کسری پس از شمارش باید صفر شود');
+  assert.equal(res.results[0].movement.qty, 5, `qty=${res.results[0].movement.qty}`);
+  assert.equal(res.count.diffs[0].sys, 0, `sys=${res.count.diffs[0].sys}`);
 });
 
-await test('ensureNoNegativeStock: منفی‌های قدیمی به کسری منتقل می‌شوند', async () => {
+await test('حذف خرید پس از فروش کامل: موجودی منفی نمی‌شود و گردش هماهنگ می‌ماند', async () => {
+  const ing = await inv.addIngredient({ name: 'ماده انصراف خرید', baseUnit: 'عدد', minStock: 0 });
+  const p = await pur.createPurchase({ items: [{ ingredientId: ing.id, qty: 5, unit: 'عدد', unitPrice: 10000 }], paid: 50000 });
+  await inv.manualOut({ ingredientId: ing.id, qty: 5, unit: 'عدد' });
+  await pur.deletePurchase(p.id);
+  const stored = await db.get('ingredients', ing.id);
+  assert.equal(stored.stock, 0, `stock=${stored.stock}`);
+  const res = await integMod.runIntegrityCheck();
+  const issue = res.issues.filter((i) => i.category === 'stock' && i.label.includes('ماده انصراف خرید'));
+  assert.deepEqual(issue, [], 'گردش و موجودی باید هماهنگ باشند');
+});
+
+await test('ensureNoNegativeStock: منفی‌های قدیمی روی صفر متوقف می‌شوند', async () => {
   const ing = await inv.addIngredient({ name: 'ماده منفی قدیمی', baseUnit: 'عدد', minStock: 0 });
-  await inv.manualOut({ ingredientId: ing.id, qty: 7, unit: 'عدد' }); // کسری ۷، موجودی ۰
-  // شبیه‌سازی داده قدیمی: موجودی منفی و بدون کسری
+  await inv.manualOut({ ingredientId: ing.id, qty: 7, unit: 'عدد' });
+  // شبیه‌سازی داده قدیمی: موجودی منفی + فیلد کسری بازمانده از نسخه قبل
   await db.put('ingredients', { ...(await db.get('ingredients', ing.id)), stock: -7, deficit: 0 });
 
   const fixed = await inv.ensureNoNegativeStock();
   assert.ok(fixed >= 1, `fixed=${fixed}`);
   const row = await db.get('ingredients', ing.id);
   assert.equal(row.stock, 0, `stock=${row.stock}`);
-  assert.equal(row.deficit, 7, `deficit=${row.deficit}`);
+  assert.ok(!('deficit' in row), 'فیلد کسری باید حذف شود');
 
-  // سلامت داده: موجودی − کسری = جمع گردش
-  const integ = await import('../js/services/integrityService.js');
-  const res = await integ.runIntegrityCheck();
+  const res = await integMod.runIntegrityCheck();
   const stockIssue = res.issues.filter((i) => i.category === 'stock' && i.label.includes('ماده منفی قدیمی'));
   assert.deepEqual(stockIssue, [], 'بررسی سلامت نباید برای این ماده ایراد بگیرد');
 
@@ -2717,28 +2727,30 @@ await test('ensureNoNegativeStock: منفی‌های قدیمی به کسری م
   assert.ok(all.every((i) => U.num(i.stock, 0) >= 0), 'هیچ موجودی منفی نباید بماند');
 });
 
-await test('UI: کسری انبار در «مواد اولیه» و تب کسورات دیده می‌شود', async () => {
-  const ing = await inv.addIngredient({ name: 'UI کسری انبار', baseUnit: 'عدد', minStock: 0 });
+await test('UI: موجودی صفر بدون برچسب کسری و کمبود فقط نسبت به حد بحرانی', async () => {
+  const ing = await inv.addIngredient({ name: 'UI موجودی صفر', baseUnit: 'عدد', minStock: 3 });
   await inv.manualOut({ ingredientId: ing.id, qty: 2, unit: 'عدد' });
 
   await app.navigate('ingredients');
   await new Promise((r) => setTimeout(r, 300));
   let page = document.getElementById('page');
-  let row = [...page.querySelectorAll('tbody tr')].find((tr) => tr.textContent.includes('UI کسری انبار'));
+  let row = [...page.querySelectorAll('tbody tr')].find((tr) => tr.textContent.includes('UI موجودی صفر'));
   assert.ok(row, 'ردیف ماده در صفحه مواد اولیه نیست');
-  assert.ok(row.textContent.includes('کسری'), `برچسب کسری در موجودی نیست: ${row.textContent}`);
-  assert.ok(!row.textContent.includes('-۲'), 'موجودی نباید منفی نمایش داده شود');
+  assert.ok(!row.textContent.includes('کسری'), `برچسب کسری نباید باشد: ${row.textContent}`);
+  assert.ok(!row.textContent.includes('-'), 'موجودی نباید منفی نمایش داده شود');
+  assert.ok(row.textContent.includes('۰'), `موجودی صفر نمایش داده نشد: ${row.textContent}`);
 
   await app.navigate('warehouse');
   await new Promise((r) => setTimeout(r, 300));
   page = document.getElementById('page');
   page.querySelector('[data-tab="shortage"]').click();
   await new Promise((r) => setTimeout(r, 350));
-  const srow = [...document.querySelectorAll('#sh-table tbody tr')].find((tr) => tr.textContent.includes('UI کسری انبار'));
-  assert.ok(srow, 'ردیف کسری در تب کسورات نیست');
-  assert.ok(srow.textContent.includes('کسری'), `برچسب کسری در جدول کسورات نیست: ${srow.textContent}`);
+  const srow = [...document.querySelectorAll('#sh-table tbody tr')].find((tr) => tr.textContent.includes('UI موجودی صفر'));
+  assert.ok(srow, 'ردیف ماده زیر حد بحرانی در تب کسورات نیست');
   const qtyInput = srow.querySelector('.qty');
-  assert.equal(Number(qtyInput.value), 2, `مقدار پیشنهادی خرید=${qtyInput.value}`);
+  assert.equal(Number(qtyInput.value), 3, `مقدار پیشنهادی خرید=${qtyInput.value}`);
+  const shText = document.getElementById('sh-table').textContent;
+  assert.ok(!shText.includes('-'), 'مقدار منفی نباید در جدول کسورات دیده شود');
 });
 
 /* ============================================================ */
