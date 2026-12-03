@@ -146,7 +146,7 @@ function renderPurchases(el) {
       </div>
       <div class="table-wrap">
       <table class="data" style="min-width:0">
-        <thead><tr><th>ماده</th><th class="num">مقدار</th><th class="num">واحد پایه</th><th class="num">قیمت واحد</th><th class="num">جمع</th></tr></thead>
+        <thead><tr><th>ماده</th><th class="num">مقدار</th><th class="num">واحد پایه</th><th class="num">قیمت واحد</th><th class="num">جمع</th><th class="num">پوشش کسری قبلی</th></tr></thead>
         <tbody>${p.lines.map((l) => `
           <tr>
             <td>${escapeHtml(l.ingredientName)}</td>
@@ -154,6 +154,9 @@ function renderPurchases(el) {
             <td class="num">${fmtQty(l.qtyBase)}</td>
             <td class="num">${fmtMoney(l.unitPrice)}</td>
             <td class="num">${fmtMoney(l.total)}</td>
+            <td class="num">${num(l.deficitSettled, 0) > 0
+              ? `<span class="badge red">${fmtQty(l.deficitSettled)} ${escapeHtml(l.unit)}</span>`
+              : '<span class="text-muted">—</span>'}</td>
           </tr>`).join('')}</tbody>
       </table>
       </div>
@@ -431,7 +434,7 @@ function purchaseModal() {
           ? (ctx.partners.find((p) => p.id === bId)?.name || '')
           : (ctx.staff.find((st) => st.id === bId)?.name || ''));
       if (!buyerName) throw new Error('نام خریدار را وارد کنید');
-      await createPurchase({
+      const created = await createPurchase({
         supplierId: content.querySelector('#pu-sup').value || null,
         date: toEn(content.querySelector('#pu-date').value).trim() || todayJalali(),
         items,
@@ -443,6 +446,11 @@ function purchaseModal() {
       });
       modal.close();
       toast(source === 'cash' ? 'خرید ثبت و کالاها وارد انبار شد' : 'خرید ثبت و مبلغ به حساب شریک اضافه شد');
+      const settled = (created?.lines || []).filter((l) => num(l.deficitSettled, 0) > 0);
+      if (settled.length) {
+        toast(`${settled.length} قلم کسری انبار قبلی از همین خرید پوشش داده شد: ${settled
+          .map((l) => `${l.ingredientName} ${fmtQty(l.deficitSettled)} ${l.unit}`).join('، ')}`, 'warn', 6000);
+      }
       await render(document.getElementById('page'));
     } catch (e) { toast(e.message, 'error'); }
   });

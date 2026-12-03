@@ -111,11 +111,18 @@ function renderMovements(el) {
     },
     rows: ctx.movs.map((m) => ({
       ...m,
+      note: [
+        m.note || '',
+        num(m.deficitSettled, 0) > 0 ? `(${fmtQty(m.deficitSettled)} پوشش کسری قبلی)` : '',
+        num(m.deficitAdded, 0) > 0 ? `(${fmtQty(m.deficitAdded)} کسری انبار)` : '',
+      ].filter(Boolean).join(' '),
       qtyText: m.kind === 'food'
         ? `${m.qty > 0 ? '+' : '-'}${fmtQty(Math.abs(num(m.qty, 0)))} پرس`
         : `${m.qty > 0 ? '+' : ''}${fmtQty(m.qty)}`,
       valueText: fmtMoney(Math.abs(num(m.value, 0))),
-      stockAfterText: m.stockAfter == null ? '—' : fmtQty(m.stockAfter),
+      stockAfterText: m.stockAfter == null
+        ? '—'
+        : `${fmtQty(m.stockAfter)}${num(m.deficitAfter, 0) > 0 ? ` <span class="badge red" title="کسری انبار — از ورود بعدی کسر می‌شود">کسری ${fmtQty(m.deficitAfter)}</span>` : ''}`,
     })),
     searchKeys: ['ingredientName', 'note'],
     excel: { filename: `movements-${todayJalali()}`, sheetName: 'گردش انبار' },
@@ -253,7 +260,7 @@ function ioModal(kind) {
     const ing = ctx.ings.find((i) => i.id === ingSel.value);
     if (!ing) return;
     unitSel.innerHTML = unitsFor(ing).map((u) => `<option value="${escapeHtml(u.name)}">${escapeHtml(u.name)}</option>`).join('');
-    content.querySelector('#io-hint').innerHTML = `موجودی فعلی: <b>${fmtQty(ing.stock)} ${escapeHtml(ing.baseUnit)}</b> — بهای میانگین: <b>${fmtMoney(ing.wac)}</b> تومان`;
+    content.querySelector('#io-hint').innerHTML = `موجودی فعلی: <b>${fmtQty(ing.stock)} ${escapeHtml(ing.baseUnit)}</b> — بهای میانگین: <b>${fmtMoney(ing.wac)}</b> تومان${num(ing.deficit, 0) > 0 ? ` — <span class="text-danger">کسری انبار: ${fmtQty(ing.deficit)} ${escapeHtml(ing.baseUnit)} (از ورود بعدی کسر می‌شود)</span>` : ''}`;
   };
   ingSel.addEventListener('change', syncUnits);
   setTimeout(syncUnits, 30);
@@ -514,7 +521,7 @@ async function renderShortage(el) {
                 <span class="text-muted text-sm">${escapeHtml(r.baseUnit)}</span>
                 ${r.below ? '' : '<span class="badge">بالای حد</span>'}
               </td>
-              <td class="num ${r.stock < 0 ? 'text-danger' : ''}">${fmtQty(r.stock)}</td>
+              <td class="num ${r.stockDeficit > 0 ? 'text-danger' : ''}">${fmtQty(r.stock)}${r.stockDeficit > 0 ? ` <span class="badge red" title="مصرف بیش از موجودی — از ورود بعدی کسر می‌شود">کسری ${fmtQty(r.stockDeficit)}</span>` : ''}</td>
               <td class="num">${r.minStock > 0 ? fmtQty(r.minStock) : '—'}</td>
               <td class="num ${r.deficit > 0 ? 'text-danger' : ''}">${r.deficit > 0 ? fmtQty(r.deficit) : '—'}</td>
               <td class="num">${fmtMoney(r.wac)}</td>

@@ -3,7 +3,7 @@
    ============================================================ */
 
 import * as db from '../core/db.js';
-import { wacIn, wacOut, wacReverse } from '../core/money.js';
+import { wacIn, wacOut, wacReverse, planInflow, planOutflow } from '../core/money.js';
 import { uid, num, normalize, todayJalali, nowTime, addDaysJalali, isValidJalali, roundToman } from '../core/utils.js';
 
 export const BASE_UNITS = ['گرم', 'میلی‌لیتر', 'عدد', 'کیلوگرم', 'لیتر'];
@@ -60,7 +60,33 @@ async function joinIngredientName(items) {
 
 export async function listIngredients() {
   const all = await db.getAll('ingredients');
-  return all.sort((a, b) => a.name.localeCompare(b.name, 'fa'));
+  return all
+    .map((i) => ({ ...i, stock: Math.max(0, num(i.stock, 0)), deficit: Math.max(0, num(i.deficit, 0)) }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'fa'));
+}
+
+/**
+ * پاک‌سازی یک‌باره: هیچ ماده‌ای موجودی منفی ندارد؛ منفی‌ها به «کسری» منتقل می‌شوند
+ * تا در اولین ورود بعدی از همان ورودی کسر شوند.
+ */
+export async function ensureNoNegativeStock() {
+  const all = await db.getAll('ingredients');
+  const ops = [];
+  let fixed = 0;
+  for (const i of all) {
+    const stock = num(i.stock, 0);
+    const deficit = Math.max(0, num(i.deficit, 0));
+    if (stock < 0) {
+      const moved = deficit + Math.abs(stock);
+      ops.push({ store: 'ingredients', value: { ...i, stock: 0, deficit: Number(moved.toFixed(4)), updatedAt: Date.now() } });
+      fixed += 1;
+    } else if (i.deficit == null && deficit === 0) {
+      // فقط برای یکدست‌شدن ساختار داده (بدون تغییر مقدار)
+      ops.push({ store: 'ingredients', value: { ...i, deficit: 0 } });
+    }
+  }
+  if (ops.length) await db.writeBatch(ops);
+  return fixed;
 }
 
 export async function addIngredient({ name, baseUnit, units = [], minStock = 0, expiryDate = null, notes = '' }) {
@@ -215,22 +241,38 @@ async function applyMovement({ ingredientId, type, signedQty, date, time, refTyp
   const ing = await db.get('ingredients', ingredientId);
   if (!ing) throw new Error('ماده اولیه یافت نشد');
   const qty = num(signedQty, 0);
-  let state = { stock: num(ing.stock, 0), wac: num(ing.wac, 0) };
+  const base = { stock: Math.max(0, num(ing.stock, 0)), wac: num(ing.wac, 0), deficit: Math.max(0, num(ing.deficit, 0)) };
   let val = value;
+  let settled = 0;
+  let deficitAdded = 0;
 
-  if (qty > 0) {
-    // ورود: unitCost (تومان هر واحد پایه) یا value کل
+  if (type === 'adjust') {
+    // شمارش: واقعیت فیزیکی است؛ کسری قبلی پوشش داده نمی‌شود و در applyCount صفر می‌شود
+    ing.stock = Math.max(0, Number((base.stock + qty).toFixed(4)));
+    ing.wac = base.wac;
+    ing.deficit = base.deficit;
+    val = Number((qty * base.wac).toFixed(0));
+  } else if (qty > 0) {
+    // ورود: unitCost (تومان هر واحد پایه) یا value کل — ابتدا کسری قبلی پوشش داده می‌شود
     const inValue = val != null ? num(val, 0) : num(unitCost, 0) * qty;
-    state = wacIn(state, qty, inValue);
-    val = inValue;
+    const plan = planInflow(base, qty, inValue);
+    ing.stock = plan.stock;
+    ing.wac = plan.wac;
+    ing.deficit = plan.deficit;
+    val = plan.addedValue;
+    settled = plan.settled;
   } else if (qty < 0) {
-    const out = wacOut(state, qty);
-    state = { stock: out.stock, wac: out.wac };
-    val = out.value;
+    const plan = planOutflow(base, qty);
+    ing.stock = plan.stock;
+    ing.wac = plan.wac;
+    ing.deficit = plan.deficit;
+    val = plan.value;
+    deficitAdded = plan.extra;
+  } else {
+    ing.stock = base.stock;
+    ing.wac = base.wac;
+    ing.deficit = base.deficit;
   }
-
-  ing.stock = state.stock;
-  ing.wac = state.wac;
   ing.updatedAt = Date.now();
 
   const mv = {
@@ -241,6 +283,9 @@ async function applyMovement({ ingredientId, type, signedQty, date, time, refTyp
     value: Math.round(num(val, 0)),
     stockAfter: ing.stock,
     wacAfter: Number(ing.wac.toFixed(4)),
+    deficitAfter: ing.deficit,
+    deficitSettled: settled,
+    deficitAdded,
   };
   await db.writeBatch([
     { store: 'ingredients', value: ing },
@@ -262,6 +307,12 @@ export async function manualIn({ ingredientId, qty, unit = null, unitCost = null
     unitCost: unitCost != null && unitCost !== '' ? num(unitCost, 0) / baseQty : null,
   });
   await db.logHistory({ entity: 'movements', entityId: r.movement.id, action: 'create', after: r.movement, note: 'ورود دستی' });
+  if (r.movement.deficitSettled > 0) {
+    return {
+      ...r,
+      warn: `${fmtQtyLocal(r.movement.deficitSettled)} ${ing.baseUnit} از این ورود برای پوشش کسری قبلی «${ing.name}» کسر شد؛ موجودی فعلی ${fmtQtyLocal(r.ingredient.stock)} ${ing.baseUnit}`,
+    };
+  }
   return r;
 }
 
@@ -277,8 +328,11 @@ export async function manualOut({ ingredientId, qty, unit = null, date = todayJa
     note: note || `خروج دستی ${fmtQtyLocal(q)} ${unit || ing.baseUnit}`,
   });
   await db.logHistory({ entity: 'movements', entityId: r.movement.id, action: 'create', after: r.movement, note: 'خروج دستی' });
-  if (r.ingredient.stock < 0) {
-    return { ...r, warn: `موجودی «${ing.name}» منفی شد (${fmtQtyLocal(r.ingredient.stock)} ${ing.baseUnit})` };
+  if (r.movement.deficitAdded > 0) {
+    return {
+      ...r,
+      warn: `موجودی «${ing.name}» کافی نبود؛ ${fmtQtyLocal(r.movement.deficitAdded)} ${ing.baseUnit} به کسری انبار اضافه شد و از ورود بعدی کسر می‌شود`,
+    };
   }
   return r;
 }
@@ -295,6 +349,12 @@ export async function recordWaste({ ingredientId, qty, unit = null, reason = '',
     note: reason || 'ضایعات',
   });
   await db.logHistory({ entity: 'movements', entityId: r.movement.id, action: 'create', after: r.movement, note: 'ضایعات' });
+  if (r.movement.deficitAdded > 0) {
+    return {
+      ...r,
+      warn: `موجودی «${ing.name}» کافی نبود؛ ${fmtQtyLocal(r.movement.deficitAdded)} ${ing.baseUnit} به کسری انبار اضافه شد و از ورود بعدی کسر می‌شود`,
+    };
+  }
   return r;
 }
 
@@ -398,16 +458,29 @@ export async function applyCount({ date = todayJalali(), items = [], note = '' }
   for (const it of items) {
     const ing = await db.get('ingredients', it.ingredientId);
     if (!ing) continue;
-    const countQty = num(it.countQty, 0);
-    const sys = num(ing.stock, 0);
+    const countQty = Math.max(0, num(it.countQty, 0));
+    const sys = Math.max(0, num(ing.stock, 0));
+    const prevDeficit = Math.max(0, num(ing.deficit, 0));
     const diff = Number((countQty - sys).toFixed(3));
-    if (Math.abs(diff) < 1e-9) continue;
+    if (Math.abs(diff) < 1e-9 && prevDeficit === 0) continue;
+    if (Math.abs(diff) < 1e-9 && prevDeficit > 0) {
+      // فقط پاک‌سازی کسری قبلی، بدون حرکت انبار
+      await db.put('ingredients', { ...ing, deficit: 0, updatedAt: Date.now() });
+      ops.push({ ingredientId: ing.id, sys, countQty, diff, after: sys, prevDeficit });
+      continue;
+    }
     const r = await applyMovement({
       ingredientId: ing.id, type: 'adjust', signedQty: diff, date, refType: 'count',
-      note: note || `شمارش: سیستمی ${fmtQtyLocal(sys)} ← واقعی ${fmtQtyLocal(countQty)}`,
+      note: note || `شمارش: سیستمی ${fmtQtyLocal(sys)} ← واقعی ${fmtQtyLocal(countQty)}${prevDeficit ? ` — کسری قبلی ${fmtQtyLocal(prevDeficit)} صفر شد` : ''}`,
     });
+    // شمارش، واقعیت فیزیکی است: کسری قبلی پاک می‌شود
+    if (prevDeficit > 0) {
+      await db.put('ingredients', { ...(await db.get('ingredients', ing.id)), deficit: 0, updatedAt: Date.now() });
+      r.ingredient = { ...r.ingredient, deficit: 0 };
+      r.movement = { ...r.movement, deficitAfter: 0 };
+    }
     results.push(r);
-    ops.push({ ingredientId: ing.id, sys, countQty, diff, after: r.ingredient.stock });
+    ops.push({ ingredientId: ing.id, sys, countQty, diff, after: r.ingredient.stock, prevDeficit });
   }
   const countRec = {
     id: uid('cnt'), date, ts: Date.now(), note: String(note || '').trim(),
@@ -423,8 +496,19 @@ export async function applyCount({ date = todayJalali(), items = [], note = '' }
 export async function reversePurchaseLine(ingredientId, qtyBase, lineTotal) {
   const ing = await db.get('ingredients', ingredientId);
   if (!ing) return null;
-  const state = wacReverse({ stock: num(ing.stock, 0), wac: num(ing.wac, 0) }, qtyBase, lineTotal);
-  ing.stock = state.stock;
+  const qty = Math.abs(num(qtyBase, 0));
+  const stock = Math.max(0, num(ing.stock, 0));
+  if (qty > stock + 1e-9) {
+    // بخشی از این خرید قبلاً مصرف شده؛ برگشت فقط تا موجودی فعلی و مابقی به کسری می‌رود
+    const plan = planOutflow({ stock, wac: num(ing.wac, 0), deficit: Math.max(0, num(ing.deficit, 0)) }, qty);
+    ing.stock = plan.stock;
+    ing.deficit = plan.deficit;
+    ing.updatedAt = Date.now();
+    await db.put('ingredients', ing);
+    return ing;
+  }
+  const state = wacReverse({ stock, wac: num(ing.wac, 0) }, qty, lineTotal);
+  ing.stock = Math.max(0, state.stock);
   ing.wac = state.wac;
   ing.updatedAt = Date.now();
   await db.put('ingredients', ing);
@@ -446,18 +530,21 @@ export async function lowStockList() {
 export async function shortageList({ includeAll = false } = {}) {
   const all = await listIngredients();
   const rows = all.map((i) => {
-    const stock = num(i.stock, 0);
+    const stock = Math.max(0, num(i.stock, 0));
     const minStock = num(i.minStock, 0);
     const wac = num(i.wac, 0);
-    const deficit = Math.max(0, Number((minStock - stock).toFixed(3)));
-    const below = (minStock > 0 && stock <= minStock) || stock < 0;
-    const suggested = deficit > 0 ? deficit : stock < 0 ? Number((-stock).toFixed(3)) : 0;
+    const stockDeficit = Math.max(0, num(i.deficit, 0));  // کسری انبار (مصرف بیش از موجودی)
+    const needToMin = Math.max(0, Number((minStock - stock).toFixed(3)));
+    const below = (minStock > 0 && stock <= minStock) || stockDeficit > 0;
+    const suggested = Math.max(needToMin, stockDeficit);
     return {
       ...i,
       stock, minStock, wac,
-      deficit,
+      deficit: needToMin,          // کسری نسبت به حد بحرانی (سازگار با نسخه‌های قبل)
+      stockDeficit,                // کسری واقعی انبار که با ورود بعدی پوشش داده می‌شود
+      needToMin,
       below,
-      suggested,
+      suggested: Number(suggested.toFixed(3)),
       estimated: roundToman(suggested * wac),
     };
   }).filter((r) => includeAll || r.below);

@@ -38,9 +38,16 @@ export async function runIntegrityCheck() {
   for (const ing of ings) {
     const sum = Number((ledger.get(ing.id) || 0).toFixed(3));
     const stored = Number(num(ing.stock, 0).toFixed(3));
-    if (Math.abs(sum - stored) > 1e-6) {
+    const deficitNow = Number(Math.max(0, num(ing.deficit, 0)).toFixed(3));
+    // قاعده: موجودی هرگز منفی نیست و «موجودی − کسری» باید با جمع گردش برابر باشد
+    const effective = Number((stored - deficitNow).toFixed(3));
+    if (stored < 0) {
       add('error', 'stock',
-        `موجودی «${ing.name}» ناهماهنگ است: ثبت‌شده ${stored} ← گردش ${sum} ${ing.baseUnit}`,
+        `موجودی «${ing.name}» منفی است (${stored} ${ing.baseUnit}) — باید صفر و به کسری منتقل شود`,
+        { type: 'stockNonNegative', ingredientId: ing.id }, true);
+    } else if (Math.abs(sum - effective) > 1e-6) {
+      add('error', 'stock',
+        `موجودی «${ing.name}» ناهماهنگ است: ثبت‌شده ${stored} (کسری ${deficitNow}) ← گردش ${sum} ${ing.baseUnit}`,
         { type: 'stock', ingredientId: ing.id, value: sum }, true);
     }
     if (num(ing.minStock, 0) < 0) add('warn', 'stock', `حداقل موجودی «${ing.name}» منفی است`);
@@ -172,7 +179,16 @@ export async function fixIssues(issues) {
     if (f.type === 'stock') {
       const ing = await db.get('ingredients', f.ingredientId);
       if (!ing) continue;
-      ops.push({ store: 'ingredients', value: { ...ing, stock: f.value, updatedAt: Date.now() } });
+      const deficit = Math.max(0, num(ing.deficit, 0));
+      const stock = Math.max(0, Number((num(f.value, 0) + deficit).toFixed(4)));
+      ops.push({ store: 'ingredients', value: { ...ing, stock, updatedAt: Date.now() } });
+      fixed += 1;
+    } else if (f.type === 'stockNonNegative') {
+      const ing = await db.get('ingredients', f.ingredientId);
+      if (!ing) continue;
+      const stock = Math.max(0, num(ing.stock, 0));
+      const deficit = Math.max(0, num(ing.deficit, 0)) + Math.abs(Math.min(0, num(ing.stock, 0)));
+      ops.push({ store: 'ingredients', value: { ...ing, stock, deficit: Number(deficit.toFixed(4)), updatedAt: Date.now() } });
       fixed += 1;
     } else if (f.type === 'creditRemaining') {
       const sale = await db.get('sales', f.saleId);
