@@ -2,11 +2,11 @@
    صفحه مشتریان — پروفایل از روی فروش‌ها، طلب نسیه و تسویه حساب
    ============================================================ */
 
-import { settleCustomer } from '../services/salesService.js';
+import { settleCustomer, CREDIT_RECEIPT_METHODS } from '../services/salesService.js';
 import {
   listMergedCustomers, addCustomer, setSubscription, clearSubscription, countActiveSubs,
 } from '../services/customerService.js';
-import { icon, toast, buildTable, emptyState, openModal, fieldNum, fieldText } from '../ui/components.js';
+import { icon, toast, buildTable, emptyState, openModal, fieldNum, fieldText, fieldSelect } from '../ui/components.js';
 import { fmtMoney, fmtDate, toFa, num, escapeHtml, todayJalali, addDaysJalali } from '../core/utils.js';
 
 export const path = 'customers';
@@ -216,7 +216,9 @@ function settleModal(c) {
       <div class="s-row neg"><span class="label"><b>طلب باقی‌مانده</b></span><span class="mono-num"><b>${fmtMoney(c.credit)} تومان</b></span></div>
     </div>
     ${fieldNum({ id: 'settle-amount', label: 'مبلغ دریافتی (تومان)', value: String(c.credit), placeholder: '0', hint: 'مبلغ کامل = صفر کردن حساب؛ کمتر از کل نیز مجاز است' })}
-    <div class="mt-8">${fieldText({ id: 'settle-note', label: 'یادداشت', placeholder: 'اختیاری — مثلاً نقدی یا کارت' })}</div>`;
+    ${fieldSelect({ id: 'settle-method', label: 'روش دریافت', options: CREDIT_RECEIPT_METHODS, placeholder: null, hint: 'پول در هر سه حالت وارد صندوق می‌شود؛ فقط شکل ورود ثبت می‌شود' })}
+    <div class="mt-8">${fieldText({ id: 'settle-note', label: 'یادداشت', placeholder: 'اختیاری — مثلاً شماره پیگیری واریز' })}</div>
+    <div class="alert info mt-8">${icon('info')}<div>روش دریافت روی سند صندوق ثبت می‌شود و در «دخل و صندوق»، گزارش روزانه و کارت مشتری قابل مشاهده است.</div></div>`;
 
   const modal = openModal({
     title: 'تسویه حساب مشتری',
@@ -232,11 +234,12 @@ function settleModal(c) {
       const r = await settleCustomer({
         key: c.key,
         amount,
+        method: content.querySelector('#settle-method').value,
         note: content.querySelector('#settle-note').value.trim(),
       });
       modal.close();
-      toast(r.cleared ? `حساب ${c.name || 'مشتری'} صفر شد — ${fmtMoney(r.paid)} تومان دریافت شد`
-        : `${fmtMoney(r.paid)} تومان دریافت شد؛ باقی‌مانده: ${fmtMoney(r.remainingCredit)}`, 'success');
+      toast(r.cleared ? `حساب ${c.name || 'مشتری'} صفر شد — ${fmtMoney(r.paid)} تومان (${r.methodLabel}) دریافت شد`
+        : `${fmtMoney(r.paid)} تومان (${r.methodLabel}) دریافت شد؛ باقی‌مانده: ${fmtMoney(r.remainingCredit)}`, 'success');
       await render(document.getElementById('page'));
     } catch (e) { toast(e.message, 'error'); }
   };

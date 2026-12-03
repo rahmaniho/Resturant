@@ -86,6 +86,9 @@ async function load() {
             <div class="s-row"><span class="label">نقدی</span><span class="mono-num">${fmtMoney(d.payments.cash)}</span></div>
             <div class="s-row"><span class="label">کارت‌خوان</span><span class="mono-num">${fmtMoney(d.payments.card)}</span></div>
             <div class="s-row"><span class="label">نسیه</span><span class="mono-num">${fmtMoney(d.payments.credit)}</span></div>
+            <div class="s-row"><span class="label">دریافت نسیه امروز — نقدی</span><span class="mono-num text-success">+${fmtMoney(d.creditReceived.cash)}</span></div>
+            <div class="s-row"><span class="label">دریافت نسیه امروز — کارتخوان</span><span class="mono-num text-success">+${fmtMoney(d.creditReceived.card)}</span></div>
+            <div class="s-row"><span class="label">دریافت نسیه امروز — انتقال به حساب</span><span class="mono-num text-success">+${fmtMoney(d.creditReceived.transfer)}</span></div>
             <div class="s-row sub"><span class="label">درآمد</span><span class="mono-num">${fmtMoney(d.revenue)}</span></div>
             <div class="s-row"><span class="label">بهای تمام‌شده</span><span class="mono-num text-danger">−${fmtMoney(d.cogs)}</span></div>
             <div class="s-row"><span class="label">ضایعات</span><span class="mono-num text-danger">−${fmtMoney(d.wasteValue)}</span></div>
@@ -217,6 +220,10 @@ async function exportPdf() {
           ['نقدی دریافتی', money(d.payments.cash)],
           ['کارت‌خوان', money(d.payments.card)],
           ['نسیه', money(d.payments.credit)],
+          ['دریافت نسیه — نقدی', d.creditReceived.cash ? `+${money(d.creditReceived.cash)}` : '۰'],
+          ['دریافت نسیه — کارتخوان', d.creditReceived.card ? `+${money(d.creditReceived.card)}` : '۰'],
+          ['دریافت نسیه — انتقال به حساب', d.creditReceived.transfer ? `+${money(d.creditReceived.transfer)}` : '۰'],
+          ['مجموع دریافت نسیه', money(d.creditReceived.total)],
           ['درآمد', money(d.revenue)],
           ['بهای تمام‌شده', `−${money(d.cogs)}`],
           ['ضایعات', `−${money(d.wasteValue)}`],

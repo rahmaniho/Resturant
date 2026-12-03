@@ -3,9 +3,9 @@
    ============================================================ */
 
 import { listCategories, listFoods } from '../services/menuService.js';
-import { createSale, listSales, deleteSale, receiveCredit, outstandingCredits } from '../services/salesService.js';
+import { createSale, listSales, deleteSale, receiveCredit, outstandingCredits, CREDIT_RECEIPT_METHODS } from '../services/salesService.js';
 import { listMergedCustomers, addCustomer, normalizePhone } from '../services/customerService.js';
-import { ICONS, icon, toast, confirmDialog, buildTable, emptyState, openModal, datePickerHTML, fieldText, fieldNum } from '../ui/components.js';
+import { ICONS, icon, toast, confirmDialog, buildTable, emptyState, openModal, datePickerHTML, fieldText, fieldNum, fieldSelect } from '../ui/components.js';
 import { getSettings } from '../core/settings.js';
 import { exportReceipt, printReceipt } from '../core/receipt.js';
 import { fmtMoney, fmtDate, fmtDateLong, toFa, toEn, num, normalize, todayJalali, escapeHtml, roundToman, formatNumInput } from '../core/utils.js';
@@ -233,8 +233,10 @@ function receiveModal(sale) {
         <label for="rc-date-day">تاریخ دریافت</label>
         ${datePickerHTML('rc-date', todayJalali())}
       </div>
+      ${fieldSelect({ id: 'rc-method', label: 'روش دریافت', options: CREDIT_RECEIPT_METHODS, placeholder: null })}
     </div>
-    <div class="mt-8"><input class="input" id="rc-note" placeholder="یادداشت (اختیاری)" /></div>`;
+    <div class="mt-8"><input class="input" id="rc-note" placeholder="یادداشت (اختیاری) — مثلاً شماره پیگیری واریز" /></div>
+    <div class="alert info mt-8">${icon('info')}<div>روش دریافت (نقدی، کارتخوان یا انتقال به حساب) روی سند صندوق ثبت می‌شود.</div></div>`;
 
   const modal = openModal({
     title: 'دریافت طلب نسیه',
@@ -244,16 +246,18 @@ function receiveModal(sale) {
   modal.foot.querySelector('[data-cancel]').addEventListener('click', modal.close);
   modal.foot.querySelector('[data-save]').addEventListener('click', async () => {
     try {
-      const { sale: updated } = await receiveCredit({
+      const method = content.querySelector('#rc-method').value;
+      const { sale: updated, receipt } = await receiveCredit({
         saleId: sale.id,
         amount: content.querySelector('#rc-amount').value,
         date: toEn(content.querySelector('#rc-date').value).trim() || todayJalali(),
         note: content.querySelector('#rc-note').value,
+        method,
       });
       modal.close();
       toast(updated.creditRemaining > 0
-        ? `دریافت ثبت شد؛ باقی‌مانده: ${fmtMoney(updated.creditRemaining)} تومان`
-        : 'طلب کاملاً تسویه شد', 'success');
+        ? `${fmtMoney(receipt.amount)} تومان (${receipt.methodLabel}) دریافت شد؛ باقی‌مانده: ${fmtMoney(updated.creditRemaining)} تومان`
+        : `طلب کاملاً تسویه شد — ${fmtMoney(receipt.amount)} تومان (${receipt.methodLabel})`, 'success');
       await refreshAfterChange();
     } catch (e) { toast(e.message, 'error'); }
   });
@@ -797,6 +801,8 @@ export function showSaleDetail(s) {
       <div class="s-row total"><span class="label">سود ناخالص</span><span class="mono-num">${fmtMoney(s.total - s.cogs)}</span></div>
       ${num(s.creditRemaining, 0) > 0 ? `
         <div class="s-row neg"><span class="label">طلب باقی‌مانده از مشتری</span><span class="mono-num"><b>${fmtMoney(s.creditRemaining)}</b></span></div>` : ''}
+      ${(s.creditReceipts || []).map((r) => `
+        <div class="s-row"><span class="label">دریافت ${fmtDate(r.date)} — ${escapeHtml(r.methodLabel || 'نقدی')}${r.note ? ` (${escapeHtml(r.note)})` : ''}</span><span class="mono-num text-success">+${fmtMoney(r.amount)}</span></div>`).join('')}
     </div>
     <div class="flex mt-16 flex-wrap">
       ${num(s.creditRemaining, 0) > 0 ? `<button class="btn btn-gold" id="detail-receive" type="button">${icon('wallet')} دریافت طلب نسیه</button>` : ''}

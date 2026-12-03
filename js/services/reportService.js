@@ -200,11 +200,20 @@ export async function compareWithPrevious(from, to) {
 
 export async function dailyReport(date = todayJalali()) {
   const core = await rangeCore(date, date);
-  const [movs, counts, purchases] = await Promise.all([
-    db.getAll('movements'), db.getAll('counts'), db.getAll('purchases'),
+  const [movs, counts, purchases, cashEntries] = await Promise.all([
+    db.getAll('movements'), db.getAll('counts'), db.getAll('purchases'), db.getAll('cashEntries'),
   ]);
   const dayMovs = movs.filter((m) => m.date === date);
   const wasteMovs = dayMovs.filter((m) => m.type === 'waste');
+
+  // دریافت نسیه روز به تفکیک روش دریافت (نقدی / کارتخوان / انتقال به حساب)
+  const creditRows = cashEntries.filter((e) => e.category === 'دریافت نسیه' && e.date === date);
+  const creditReceived = { cash: 0, card: 0, transfer: 0, total: 0, count: creditRows.length };
+  for (const e of creditRows) {
+    const m = ['cash', 'card', 'transfer'].includes(e.method) ? e.method : 'cash';
+    creditReceived[m] = roundToman(creditReceived[m] + num(e.amount, 0));
+    creditReceived.total = roundToman(creditReceived.total + num(e.amount, 0));
+  }
 
   // پرفروش‌ترین غذاهای روز
   const foodMap = new Map();
@@ -228,6 +237,7 @@ export async function dailyReport(date = todayJalali()) {
     ...core,
     wasteMovs,
     wasteValue: core.waste,
+    creditReceived,
     topFoods,
     purchases: dayPurchases,
     purchaseTotal: roundToman(dayPurchases.reduce((a, p) => a + num(p.total, 0), 0)),

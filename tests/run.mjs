@@ -2339,6 +2339,125 @@ await test('صفحه مشتریان: جدول اقلام در سوابق مشت�
 });
 
 /* ============================================================ */
+section('دریافت نسیه: روش دریافت پول (نقدی / کارتخوان / انتقال به حساب)');
+
+await test('receiveCredit: روش دریافت روی سند صندوق، فروش و گزارش روزانه ثبت می‌شود', async () => {
+  const cash = await import('../js/services/cashService.js');
+  const { sale } = await sales.createSale({
+    items: [{ foodId: foodOmelette.id, qty: 1 }],
+    payments: { credit: 120000 },
+    customer: { name: 'مشتری روش دریافت', phone: '09121112233' },
+  });
+  const bal0 = await cash.cashBalance();
+
+  // کارتخوان
+  const r1 = await sales.receiveCredit({ saleId: sale.id, amount: 40000, method: 'card', note: 'کارت کشیده شد' });
+  assert.equal(r1.entry.method, 'card');
+  assert.equal(r1.entry.methodLabel, 'کارتخوان');
+  assert.equal(r1.receipt.method, 'card');
+  assert.equal(r1.sale.creditReceipts.length, 1);
+  assert.equal(r1.sale.creditReceipts[0].amount, 40000);
+  assert.equal(await cash.cashBalance(), bal0 + 40000, 'کارتخوان باید وارد صندوق شود');
+
+  // بدون روش (سازگاری با اسناد قدیمی) → نقدی
+  const r2 = await sales.receiveCredit({ saleId: sale.id, amount: 50000 });
+  assert.equal(r2.entry.method, 'cash');
+  assert.equal(r2.entry.methodLabel, 'نقدی');
+  assert.equal(r2.sale.creditReceipts.length, 2);
+
+  // روش نامعتبر → نقدی (بدون خطا)
+  const r3 = await sales.receiveCredit({ saleId: sale.id, amount: 1, method: 'bitcoin' });
+  assert.equal(r3.entry.method, 'cash');
+
+  const b = await sales.creditReceiptsBreakdown(U.todayJalali(), U.todayJalali());
+  assert.ok(b.card >= 40000, `card=${b.card}`);
+  assert.ok(b.cash >= 50001, `cash=${b.cash}`);
+  assert.equal(b.total, b.cash + b.card + b.transfer);
+
+  const daily = await rep.dailyReport(U.todayJalali());
+  assert.ok(daily.creditReceived.card >= 40000, `daily.card=${daily.creditReceived.card}`);
+  assert.equal(daily.creditReceived.total, daily.creditReceived.cash + daily.creditReceived.card + daily.creditReceived.transfer);
+});
+
+await test('settleCustomer: روش «انتقال به حساب» برای همه اسناد تسویه ثبت می‌شود', async () => {
+  const cash = await import('../js/services/cashService.js');
+  await sales.createSale({
+    items: [{ foodId: foodOmelette.id, qty: 1 }],
+    payments: { credit: 120000 },
+    customer: { name: 'مشتری روش دریافت', phone: '09121112233' },
+  });
+  const c = (await sales.listCustomers()).find((x) => x.phone === '09121112233');
+  assert.ok(c && c.credit > 0, 'مشتری بدهکار یافت نشد');
+  const bal0 = await cash.cashBalance();
+
+  const r = await sales.settleCustomer({
+    key: c.key, amount: c.credit, method: 'transfer', note: 'واریز به حساب فروشگاه',
+  });
+  assert.equal(r.cleared, true);
+  assert.equal(r.methodLabel, 'انتقال به حساب');
+  assert.ok(r.receipts.length >= 1, 'رسید تسویه ساخته نشد');
+  assert.ok(r.receipts.every((x) => x.method === 'transfer'), 'روش همه رسیدها باید انتقال باشد');
+  assert.equal(await cash.cashBalance(), bal0 + r.paid, 'انتقال هم باید وارد صندوق شود');
+
+  const entries = (await db.getAll('cashEntries')).filter((e) => e.refType === 'creditPayment' && r.receipts.some((x) => x.cashEntryId === e.id));
+  assert.equal(entries.length, r.receipts.length, 'سند صندوق هر دریافت ثبت نشد');
+  assert.ok(entries.every((e) => e.methodLabel === 'انتقال به حساب'));
+
+  const after = (await sales.listCustomers()).find((x) => x.key === c.key);
+  assert.equal(after.credit, 0, 'حساب صفر نشد');
+});
+
+await test('UI: انتخاب روش دریافت در تسویه مشتری، دریافت طلب فروش و صندوق', async () => {
+  // مودال تسویه (صفحه مشتریان)
+  await app.navigate('customers');
+  await new Promise((r) => setTimeout(r, 250));
+  let page = document.getElementById('page');
+  const settleBtn = page.querySelector('[data-settle]');
+  assert.ok(settleBtn, 'مشتری بدهکار برای مودال تسویه نیست');
+  settleBtn.click();
+  await new Promise((r) => setTimeout(r, 150));
+  const sel = document.querySelector('#settle-method');
+  assert.ok(sel, 'انتخاب روش دریافت در مودال تسویه نیست');
+  const opts = [...sel.options].map((o) => o.textContent.trim());
+  assert.deepEqual(opts, ['نقدی', 'کارتخوان', 'انتقال به حساب'], `options=${opts.join('|')}`);
+  document.querySelector('.modal [data-cancel]').click();
+
+  // مودال دریافت طلب (صفحه ثبت فروش) — از طریق نوار طلبات
+  await sales.createSale({
+    items: [{ foodId: foodOmelette.id, qty: 1 }],
+    payments: { credit: 120000 },
+    customer: { name: 'مشتری روش دریافت UI', phone: '09121112244' },
+  });
+  await app.navigate('sales');
+  await new Promise((r) => setTimeout(r, 350));
+  page = document.getElementById('page');
+  page.querySelector('#btn-show-credit')?.click();
+  await new Promise((r) => setTimeout(r, 300));
+  const recv = document.querySelector('[data-receive]');
+  assert.ok(recv, 'دکمه دریافت طلب در طلبات نسیه نیست');
+  recv.click();
+  await new Promise((r) => setTimeout(r, 250));
+  const rcSel = document.querySelector('#rc-method');
+  assert.ok(rcSel, 'انتخاب روش دریافت در مودال دریافت طلب نیست');
+  assert.deepEqual([...rcSel.options].map((o) => o.textContent.trim()), ['نقدی', 'کارتخوان', 'انتقال به حساب']);
+  // بستن همه مودال‌های باز (فهرست طلبات + دریافت طلب)
+  for (const bd of [...document.querySelectorAll('.modal-backdrop')]) {
+    (bd.querySelector('[data-cancel]') || bd.querySelector('[data-close]'))?.click();
+    await new Promise((r) => setTimeout(r, 120));
+  }
+  assert.ok(!document.querySelector('.modal-backdrop'), 'مودال‌های صفحه فروش بسته نشدند');
+
+  // صندوق: ستون روش دریافت + کارت تفکیک
+  await app.navigate('cashbox');
+  await new Promise((r) => setTimeout(r, 350));
+  page = document.getElementById('page');
+  assert.ok(page.querySelector('#credit-in-card'), 'کارت تفکیک دریافت نسیه در صندوق نیست');
+  assert.ok(page.textContent.includes('انتقال به حساب'), 'روش انتقال در صندوق دیده نمی‌شود');
+  assert.ok(page.textContent.includes('روش دریافت'), 'ستون روش دریافت در جدول صندوق نیست');
+  assert.ok(page.querySelector('#list table').textContent.includes('کارتخوان'), 'برچسب روش در جدول صندوق نیست');
+});
+
+/* ============================================================ */
 section('ضایعات غذای پخته‌شده (غیرقابل فروش)');
 
 await test('recordFoodWaste: ارزش از بهای رسپی و ثبت در گردش انبار', async () => {

@@ -6,6 +6,7 @@ import {
   cashBalance, listCashEntries, addCashEntry, deleteCashEntry, cashFlow, cardSalesFlow, ensureInitialCash,
 } from '../services/cashService.js';
 import { getSettings } from '../core/settings.js';
+import { creditReceiptsBreakdown } from '../services/salesService.js';
 import {
   icon, toast, confirmDialog, buildTable, emptyState, openModal,
   fieldText, fieldNum, fieldDate, fieldSelect,
@@ -27,6 +28,7 @@ export async function render(root) {
     entries: await listCashEntries(),
     monthFlow: await cashFlow(month.from, month.to),
     monthCard: await cardSalesFlow(month.from, month.to),
+    monthCredit: await creditReceiptsBreakdown(month.from, month.to),
   };
 
   root.innerHTML = `
@@ -50,6 +52,16 @@ export async function render(root) {
         <b>هر فروش به صندوق اضافه و هر هزینه از صندوق کسر می‌شود:</b> فروش نقدی و <b>فروش کارت‌خوان</b> بلافاصله وارد صندوق می‌شوند و هر هزینه‌ای که ثبت شود — چه از صندوق و چه از حساب بانکی — مستقیماً از مانده صندوق کم می‌شود. تنها استثنا <b>فروش نسیه</b> است که هنگام دریافت طلب از مشتری وارد صندوق می‌شود (دسته «دریافت نسیه»).
         ${getSettings().initialCash > 0 ? '' : 'موجودی ابتدای صندوق را از بخش تنظیمات تعیین کنید.'}
       </div></div>
+
+      <div class="card mb-16" id="credit-in-card">
+        <div class="card-title">${icon('wallet')} دریافت نسیه ماه جاری — به تفکیک روش دریافت</div>
+        <div class="kpi-grid">
+          <div class="kpi"><div class="kpi-label">نقدی</div><div class="kpi-value">${fmtMoney(ctx.monthCredit.cash)}<span class="unit">تومان</span></div></div>
+          <div class="kpi"><div class="kpi-label">کارتخوان</div><div class="kpi-value">${fmtMoney(ctx.monthCredit.card)}<span class="unit">تومان</span></div></div>
+          <div class="kpi"><div class="kpi-label">انتقال به حساب</div><div class="kpi-value">${fmtMoney(ctx.monthCredit.transfer)}<span class="unit">تومان</span></div></div>
+          <div class="kpi gold"><div class="kpi-label">جمع دریافت نسیه</div><div class="kpi-value">${fmtMoney(ctx.monthCredit.total)}<span class="unit">تومان</span></div><div class="kpi-sub">${toFa(ctx.monthCredit.count)} دریافت</div></div>
+        </div>
+      </div>
 
       <div class="card">
         <div class="table-toolbar">
@@ -76,8 +88,13 @@ export async function render(root) {
     exportTableExcel(`cashbox-${todayJalali()}`, 'صندوق', [
       { key: 'date', label: 'تاریخ' }, { key: 'time', label: 'ساعت' },
       { key: 'typeLabel', label: 'نوع' }, { key: 'category', label: 'دسته' },
+      { key: 'methodLabel', label: 'روش دریافت' },
       { key: 'amount', label: 'مبلغ' }, { key: 'description', label: 'شرح' },
-    ], rows.map((r) => ({ ...r, typeLabel: r.type === 'in' ? 'ورود' : 'خروج' })));
+    ], rows.map((r) => ({
+      ...r,
+      typeLabel: r.type === 'in' ? 'ورود' : 'خروج',
+      methodLabel: r.category === 'دریافت نسیه' ? (r.methodLabel || 'نقدی') : '—',
+    })));
     toast('فایل اکسل ساخته شد');
   });
   root.querySelector('#f-apply').addEventListener('click', async () => {
@@ -109,11 +126,14 @@ async function renderList() {
       { key: 'time', label: 'ساعت', cls: 'num', width: '70px' },
       { key: 'typeLabel', label: 'نوع', render: (r) => (r.type === 'in' ? '<span class="badge green">ورود</span>' : '<span class="badge red">خروج</span>') },
       { key: 'category', label: 'دسته' },
+      { key: 'methodLabel', label: 'روش دریافت', render: (r) => (r.category === 'دریافت نسیه'
+        ? `<span class="badge gold">${escapeHtml(r.methodLabel || 'نقدی')}</span>`
+        : '<span class="text-muted">—</span>') },
       { key: 'description', label: 'شرح' },
       { key: 'amountText', label: 'مبلغ', cls: 'num', render: (r) => `<b class="${r.type === 'in' ? 'text-success' : 'text-danger'}">${r.type === 'in' ? '+' : '−'}${fmtMoney(r.amount)}</b>` },
     ],
-    rows: rows.map((r) => ({ ...r, amountText: fmtMoney(r.amount) })),
-    searchKeys: ['description', 'category'],
+    rows: rows.map((r) => ({ ...r, amountText: fmtMoney(r.amount), methodLabel: r.methodLabel || '' })),
+    searchKeys: ['description', 'category', 'methodLabel'],
     excel: { filename: `cash-${todayJalali()}`, sheetName: 'صندوق' },
     rowActions: (r) => (r.refType === 'manual'
       ? `<button class="btn btn-ghost btn-sm text-danger" data-del="${r.id}" type="button">${icon('trash')}</button>` : ''),

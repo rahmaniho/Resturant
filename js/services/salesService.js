@@ -183,7 +183,18 @@ export async function createSale(input) {
  * دریافت طلب نسیه از مشتری
  * مبلغ دریافتی وارد صندوق می‌شود و طلب باقی‌مانده فروش کاهش می‌یابد
  */
-export async function receiveCredit({ saleId, amount, date = todayJalali(), note = '' }) {
+/** روش‌های دریافت طلب نسیه — همه در صندوق ثبت می‌شوند، تفاوت فقط در شکل ورود پول است */
+export const CREDIT_RECEIPT_METHODS = [
+  { value: 'cash', label: 'نقدی' },
+  { value: 'card', label: 'کارتخوان' },
+  { value: 'transfer', label: 'انتقال به حساب' },
+];
+
+export function receiptMethodLabel(method) {
+  return CREDIT_RECEIPT_METHODS.find((m) => m.value === method)?.label || 'نقدی';
+}
+
+export async function receiveCredit({ saleId, amount, date = todayJalali(), note = '', method = 'cash' }) {
   const sale = await db.get('sales', saleId);
   if (!sale) throw new Error('سند فروش یافت نشد');
   const remaining = roundToman(num(sale.creditRemaining, 0));
@@ -192,17 +203,25 @@ export async function receiveCredit({ saleId, amount, date = todayJalali(), note
   if (amt <= 0) throw new Error('مبلغ دریافتی باید بزرگ‌تر از صفر باشد');
   if (amt > remaining) throw new Error(`مبلغ دریافتی از طلب باقی‌مانده (${fmtMoneyLocal(remaining)}) بیشتر است`);
 
+  const m = CREDIT_RECEIPT_METHODS.some((x) => x.value === method) ? method : 'cash';
   const entry = {
     id: uid('cash'), date, time: nowTime(), ts: Date.now(),
     type: 'in', amount: amt,
     category: 'دریافت نسیه',
     description: `دریافت از ${sale.customer?.name?.trim() || 'مشتری'}${note ? ` — ${note}` : ''}`,
+    method: m,
+    methodLabel: receiptMethodLabel(m),
     refType: 'creditPayment', refId: sale.id,
+  };
+  const receipt = {
+    id: uid('cr'), cashEntryId: entry.id, date, time: entry.time, ts: entry.ts,
+    amount: amt, method: m, methodLabel: receiptMethodLabel(m), note: String(note || ''),
   };
   const after = {
     ...sale,
     creditRemaining: remaining - amt,
     received: roundToman(num(sale.received, 0)) + amt,
+    creditReceipts: [...(sale.creditReceipts || []), receipt],
     updatedAt: Date.now(),
   };
   await db.writeBatch([
@@ -211,9 +230,22 @@ export async function receiveCredit({ saleId, amount, date = todayJalali(), note
   ]);
   await db.logHistory({
     entity: 'sales', entityId: saleId, action: 'update',
-    before: sale, after, note: `دریافت طلب ${amt} تومان`,
+    before: sale, after, note: `دریافت طلب ${amt} تومان (${receipt.methodLabel})`,
   });
-  return { sale: after, entry };
+  return { sale: after, entry, receipt };
+}
+
+/** جمع دریافت‌های نسیه در یک بازه، به تفکیک روش دریافت */
+export async function creditReceiptsBreakdown(from, to) {
+  const entries = await db.getAll('cashEntries');
+  const rows = entries.filter((e) => e.category === 'دریافت نسیه' && e.date >= from && e.date <= to);
+  const out = { cash: 0, card: 0, transfer: 0, total: 0, count: rows.length };
+  for (const r of rows) {
+    const m = CREDIT_RECEIPT_METHODS.some((x) => x.value === r.method) ? r.method : 'cash';
+    out[m] = roundToman(out[m] + num(r.amount, 0));
+    out.total = roundToman(out.total + num(r.amount, 0));
+  }
+  return out;
 }
 
 /** فروش‌های دارای طلب باقی‌مانده */
@@ -284,7 +316,7 @@ export async function listCustomers() {
  * تسویه حساب مشتری: تقسیم مبلغ پرداختی روی طلب‌های قدیمی‌تر ( FIFO )
  * تا سقف طلب باقی‌مانده — با پرداخت کامل، حساب مشتری صفر می‌شود.
  */
-export async function settleCustomer({ key, amount, date = todayJalali(), note = '' }) {
+export async function settleCustomer({ key, amount, date = todayJalali(), note = '', method = 'cash' }) {
   const customers = await listCustomers();
   const customer = customers.find((c) => c.key === key);
   if (!customer) throw new Error('مشتری یافت نشد');
@@ -301,7 +333,7 @@ export async function settleCustomer({ key, amount, date = todayJalali(), note =
     const take = Math.min(left, num(s.creditRemaining, 0));
     if (take <= 0) continue;
     const r = await receiveCredit({
-      saleId: s.id, amount: take, date,
+      saleId: s.id, amount: take, date, method,
       note: note || `تسویه حساب${customer.name ? ` ${customer.name}` : ''}`,
     });
     results.push(r);
@@ -312,6 +344,9 @@ export async function settleCustomer({ key, amount, date = todayJalali(), note =
   return {
     customer,
     paid,
+    method: CREDIT_RECEIPT_METHODS.some((x) => x.value === method) ? method : 'cash',
+    methodLabel: receiptMethodLabel(method),
+    receipts: results.map((r) => r.receipt),
     settledSales: results.length,
     cleared: roundToman(totalCredit - paid) === 0,
     remainingCredit: roundToman(totalCredit - paid),
