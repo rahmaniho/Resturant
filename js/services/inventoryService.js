@@ -46,7 +46,14 @@ export function unitsFor(ingredient) {
 async function joinIngredientName(items) {
   const ings = await db.getAll('ingredients');
   const map = new Map(ings.map((i) => [i.id, i]));
-  return items.map((m) => ({ ...m, ingredientName: map.get(m.ingredientId)?.name || '—', baseUnit: map.get(m.ingredientId)?.baseUnit || '' }));
+  return items.map((m) => {
+    const ing = map.get(m.ingredientId);
+    return {
+      ...m,
+      ingredientName: ing?.name || m.foodName || '—',
+      baseUnit: ing?.baseUnit || (m.kind === 'food' ? 'پرس' : ''),
+    };
+  });
 }
 
 /* ---------- مواد اولیه ---------- */
@@ -289,6 +296,99 @@ export async function recordWaste({ ingredientId, qty, unit = null, reason = '',
   });
   await db.logHistory({ entity: 'movements', entityId: r.movement.id, action: 'create', after: r.movement, note: 'ضایعات' });
   return r;
+}
+
+/**
+ * ثبت ضایعات «غذای پخته‌شده» (غیرقابل فروش).
+ * ارزش ضایعات از بهای رسپی همان غذا × تعداد پرس محاسبه می‌شود و در سود و زیان لحاظ می‌گردد.
+ * @param {object} cfg {foodId, qty, unitCost?, reason?, date?, deductIngredients?}
+ *   unitCost: بهای هر پرس (اختیاری؛ پیش‌فرض از رسپی)
+ *   deductIngredients: اگر روشن باشد، مواد اولیه همان تعداد پرس از انبار کسر می‌شود
+ */
+export async function recordFoodWaste({
+  foodId, qty = 1, unitCost = null, reason = '', date = todayJalali(), deductIngredients = false,
+}) {
+  const food = await db.get('foods', foodId);
+  if (!food) throw new Error('غذا یافت نشد');
+  const q = num(qty, 0);
+  if (q <= 0) throw new Error('تعداد پرس باید بزرگ‌تر از صفر باشد');
+
+  const { foodCost } = await import('./recipeService.js');
+  const info = await foodCost(foodId);
+  const perPortion = unitCost != null && unitCost !== ''
+    ? roundToman(num(unitCost, 0))
+    : roundToman(info.cost);
+  if (perPortion < 0) throw new Error('بهای هر پرس نمی‌تواند منفی باشد');
+  const totalValue = roundToman(perPortion * q);
+
+  const mv = {
+    id: uid('mv'),
+    ingredientId: null,
+    kind: 'food',
+    foodId,
+    foodName: food.name,
+    type: 'waste',
+    qty: -q,
+    portions: q,
+    date,
+    time: nowTime(),
+    ts: Date.now(),
+    refType: 'foodWaste',
+    refId: '',
+    note: String(reason || '').trim() || `ضایعات ${food.name}`,
+    value: -totalValue,
+    perPortion,
+    stockAfter: null,
+    wacAfter: null,
+  };
+
+  const ops = [{ store: 'movements', value: mv }];
+
+  // اختیاری: کسر مواد اولیه رسپی از انبار (وقتی هنوز کسر نشده است)
+  if (deductIngredients && info.hasRecipe && info.lines.length) {
+    for (const line of info.lines) {
+      const ing = await db.get('ingredients', line.ingredientId);
+      if (!ing) continue;
+      const baseQty = Number((line.baseQty * q).toFixed(4));
+      if (baseQty <= 0) continue;
+      const out = wacOut({ stock: num(ing.stock, 0), wac: num(ing.wac, 0) }, -baseQty);
+      ops.push({ store: 'ingredients', value: { ...ing, stock: out.stock, wac: out.wac, updatedAt: Date.now() } });
+      ops.push({
+        store: 'movements',
+        value: {
+          id: uid('mv'), ingredientId: ing.id, type: 'out',
+          qty: -baseQty, date, time: mv.time, ts: Date.now(),
+          refType: 'foodWaste', refId: mv.id,
+          note: `مواد مصرفی ضایعات ${food.name}`,
+          value: out.value, stockAfter: out.stock,
+          wacAfter: Number(out.wac.toFixed(4)),
+        },
+      });
+    }
+  }
+
+  await db.writeBatch(ops);
+  await db.logHistory({ entity: 'movements', entityId: mv.id, action: 'create', after: mv, note: 'ضایعات غذای پخته‌شده' });
+  return { movement: mv, perPortion, total: totalValue, hasRecipe: info.hasRecipe, warnings: info.warnings };
+}
+
+/** حذف سند ضایعات غذا (و برگرداندن مواد اولیهای که با آن کسر شده بود) */
+export async function deleteFoodWaste(id) {
+  const mv = await db.get('movements', id);
+  if (!mv || mv.type !== 'waste' || mv.kind !== 'food') throw new Error('سند ضایعات غذا یافت نشد');
+  const ops = [{ store: 'movements', delete: id }];
+  const children = (await db.getAll('movements')).filter((m) => m.refType === 'foodWaste' && m.refId === id);
+  for (const ch of children) {
+    const ing = await db.get('ingredients', ch.ingredientId);
+    if (ing) {
+      const back = wacIn({ stock: num(ing.stock, 0), wac: num(ing.wac, 0) }, Math.abs(num(ch.qty, 0)), Math.abs(num(ch.value, 0)));
+      ops.push({ store: 'ingredients', value: { ...ing, stock: back.stock, wac: back.wac, updatedAt: Date.now() } });
+    }
+    ops.push({ store: 'movements', delete: ch.id });
+  }
+  await db.writeBatch(ops);
+  await db.logHistory({ entity: 'movements', entityId: id, action: 'delete', before: mv, note: 'حذف ضایعات غذا' });
+  return true;
 }
 
 /** شمارش واقعی و اعمال اختلاف */

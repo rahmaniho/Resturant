@@ -2339,6 +2339,126 @@ await test('صفحه مشتریان: جدول اقلام در سوابق مشت�
 });
 
 /* ============================================================ */
+section('ضایعات غذای پخته‌شده (غیرقابل فروش)');
+
+await test('recordFoodWaste: ارزش از بهای رسپی و ثبت در گردش انبار', async () => {
+  const cost = await rec.foodCost(foodOmelette.id);
+  const before = await rep.wasteValueBetween(U.todayJalali(), U.todayJalali());
+  const eggBefore = (await inv.listIngredients()).find((i) => i.id === ingEgg.id).stock;
+
+  const r = await inv.recordFoodWaste({
+    foodId: foodOmelette.id, qty: 2, reason: 'برگشت مشتری', date: U.todayJalali(),
+  });
+  assert.equal(r.perPortion, cost.cost, `perPortion=${r.perPortion} cost=${cost.cost}`);
+  assert.equal(r.total, cost.cost * 2, `total=${r.total}`);
+  assert.equal(r.movement.type, 'waste');
+  assert.equal(r.movement.kind, 'food');
+  assert.equal(r.movement.foodId, foodOmelette.id);
+  assert.equal(r.movement.qty, -2);
+  assert.equal(r.movement.value, -(cost.cost * 2));
+
+  // مواد اولیه به‌صورت پیش‌فرض دست نمی‌خورند
+  const eggAfter = (await inv.listIngredients()).find((i) => i.id === ingEgg.id).stock;
+  assert.equal(eggBefore, eggAfter, 'موجودی مواد اولیه نباید تغییر کند');
+
+  const movs = await inv.listMovements();
+  const saved = movs.find((m) => m.id === r.movement.id);
+  assert.ok(saved, 'سند ضایعات غذا در گردش انبار ثبت نشد');
+  assert.equal(saved.ingredientName, foodOmelette.name, `ingredientName=${saved.ingredientName}`);
+  assert.equal(saved.baseUnit, 'پرس');
+
+  const after = await rep.wasteValueBetween(U.todayJalali(), U.todayJalali());
+  assert.equal(after - before, cost.cost * 2, `waste delta=${after - before}`);
+
+  const daily = await rep.dailyReport(U.todayJalali());
+  assert.ok(daily.wasteMovs.some((m) => m.id === r.movement.id), 'سند ضایعات غذا در گزارش روزانه نیست');
+  assert.equal(daily.wasteValue, after, `wasteValue=${daily.wasteValue}`);
+});
+
+await test('recordFoodWaste: کسر اختیاری مواد اولیه همان تعداد پرس', async () => {
+  const eggBefore = (await inv.listIngredients()).find((i) => i.id === ingEgg.id).stock;
+  const cheeseBefore = (await inv.listIngredients()).find((i) => i.id === ingCheese.id).stock;
+
+  const r = await inv.recordFoodWaste({
+    foodId: foodOmelette.id, qty: 1, reason: 'سوختن', date: U.todayJalali(), deductIngredients: true,
+  });
+
+  const eggAfter = (await inv.listIngredients()).find((i) => i.id === ingEgg.id).stock;
+  const cheeseAfter = (await inv.listIngredients()).find((i) => i.id === ingCheese.id).stock;
+  assert.equal(eggBefore - eggAfter, 3, `egg delta=${eggBefore - eggAfter}`);
+  assert.equal(cheeseBefore - cheeseAfter, 100, `cheese delta=${cheeseBefore - cheeseAfter}`);
+
+  const children = (await inv.listMovements()).filter((m) => m.refType === 'foodWaste' && m.refId === r.movement.id);
+  assert.equal(children.length, 2, `children=${children.length}`);
+  assert.ok(children.every((m) => m.type === 'out' && m.qty < 0), 'حرکت‌های کسر مواد باید خروجی باشند');
+
+  // حذف سند، مواد را برمی‌گرداند و ارزش را از ضایعات خارج می‌کند
+  const wasteBefore = await rep.wasteValueBetween(U.todayJalali(), U.todayJalali());
+  await inv.deleteFoodWaste(r.movement.id);
+  const eggBack = (await inv.listIngredients()).find((i) => i.id === ingEgg.id).stock;
+  assert.equal(eggBack, eggBefore, `egg back=${eggBack}`);
+  const wasteAfter = await rep.wasteValueBetween(U.todayJalali(), U.todayJalali());
+  assert.equal(wasteBefore - wasteAfter, r.total, `waste delta after delete=${wasteBefore - wasteAfter}`);
+  assert.ok(!(await inv.listMovements()).some((m) => m.refId === r.movement.id), 'حرکت‌های فرزند پاک نشدند');
+});
+
+await test('recordFoodWaste: اعتبارسنجی ورودی‌ها', async () => {
+  await assert.rejects(() => inv.recordFoodWaste({ foodId: 'nope', qty: 1 }), /غذا یافت نشد/);
+  await assert.rejects(() => inv.recordFoodWaste({ foodId: foodOmelette.id, qty: 0 }), /بزرگ‌تر از صفر/);
+});
+
+await test('صفحه انبار: مودال ضایعات تب «غذای پخته‌شده» دارد و ثبت می‌کند', async () => {
+  await app.navigate('warehouse');
+  await new Promise((r) => setTimeout(r, 300));
+  const page = document.getElementById('page');
+  page.querySelector('#btn-waste').click();
+  await new Promise((r) => setTimeout(r, 120));
+
+  const kind = document.querySelector('#w-kind');
+  assert.ok(kind, 'انتخاب نوع ضایعات در مودال نیست');
+  const labels = [...kind.options].map((o) => o.textContent);
+  assert.ok(labels.some((t) => t.includes('مواد اولیه')), `options=${labels.join('|')}`);
+  assert.ok(labels.some((t) => t.includes('غذای پخته')), `options=${labels.join('|')}`);
+
+  kind.value = 'food';
+  kind.dispatchEvent(new window.Event('change', { bubbles: true }));
+  await new Promise((r) => setTimeout(r, 300));
+
+  assert.ok(document.querySelector('#w-food'), 'انتخاب غذا نمایش داده نشد');
+  assert.ok(document.querySelector('#w-portions'), 'تعداد پرس نمایش داده نشد');
+  assert.ok(document.querySelector('#w-price'), 'بهای هر پرس نمایش داده نشد');
+  assert.ok(document.querySelector('#w-deduct'), 'گزینه کسر مواد اولیه نمایش داده نشد');
+  const hint = document.querySelector('#w-hint').textContent;
+  assert.ok(hint.includes('رسپی'), `راهنمای بهای رسپی نیست: ${hint}`);
+
+  const foodSel = document.querySelector('#w-food');
+  foodSel.value = foodOmelette.id;
+  foodSel.dispatchEvent(new window.Event('change', { bubbles: true }));
+  await new Promise((r) => setTimeout(r, 300));
+  const portions = document.querySelector('#w-portions');
+  portions.value = '3';
+  portions.dispatchEvent(new window.Event('input', { bubbles: true }));
+  document.querySelector('#w-reason').value = 'ماندن تا فردا';
+
+  document.querySelector('.modal [data-save]').click();
+  await new Promise((r) => setTimeout(r, 500));
+  assert.ok(!document.querySelector('.modal-backdrop'), 'مودال پس از ثبت بسته نشد');
+
+  const mv = (await inv.listMovements()).find((m) => m.kind === 'food' && m.qty === -3);
+  assert.ok(mv, 'سند ضایعات ۳ پرس ثبت نشد');
+  assert.equal(mv.note, 'ماندن تا فردا');
+
+  // تب گردش مواد ممکن است از تست‌های قبلی روی تب دیگری مانده باشد
+  page.querySelector('[data-tab="movements"]').click();
+  await new Promise((r) => setTimeout(r, 250));
+  assert.ok(page.textContent.includes('پرس'), 'واحد «پرس» در جدول گردش دیده نمی‌شود');
+  assert.ok(page.querySelector('[data-del-fw]'), 'دکمه حذف سند ضایعات غذا در جدول نیست');
+
+  // پاک‌سازی: حذف سند ساخته‌شده در تست UI
+  await inv.deleteFoodWaste(mv.id);
+});
+
+/* ============================================================ */
 console.log('\n════════════════════════════════');
 console.log(`نتیجه: ${passed} موفق | ${failed} ناموفق`);
 if (failed) {

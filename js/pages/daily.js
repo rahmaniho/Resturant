@@ -105,8 +105,9 @@ async function load() {
           ${d.wasteMovs.length ? `
             <div class="card-title mt-16" style="font-size:13.5px">جزئیات ضایعات</div>
             <div class="tbl-scroll"><table class="data" style="min-width:440px">
+              <thead><tr><th>شرح</th><th class="num">مقدار</th><th class="num">ارزش (تومان)</th></tr></thead>
               <tbody>${d.wasteMovs.map((w) => `
-                <tr><td>${escapeHtml(w.note)}</td><td class="num">${fmtQty(Math.abs(w.qty))}</td><td class="num">${fmtMoney(Math.abs(w.value))}</td></tr>`).join('')}
+                <tr><td>${escapeHtml(w.note)}${w.kind === 'food' ? ` <span class="badge gold">غذای پخته</span>` : ''}</td><td class="num">${w.kind === 'food' ? `${fmtQty(Math.abs(w.qty))} پرس` : fmtQty(Math.abs(w.qty))}</td><td class="num">${fmtMoney(Math.abs(w.value))}</td></tr>`).join('')}
               </tbody>
             </table></div>` : ''}
         </div>
