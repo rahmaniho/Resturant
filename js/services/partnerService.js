@@ -181,6 +181,52 @@ export async function addPartnerEntry({ partnerId, type, amount, date = todayJal
   return entry;
 }
 
+/**
+ * ثبت حرکت شریک متصل به یک سند دیگر (مثل خرید انبار) — بدون جابه‌جایی پول در صندوق.
+ * refType/refId برای پیدا کردن و برگشت دادن حرکت هنگام حذف سند مبدأ استفاده می‌شود.
+ */
+export async function addLinkedPartnerEntry({
+  partnerId, type, amount, date = todayJalali(), note = '',
+  refType = null, refId = null, uniqueKey = null,
+}) {
+  const def = ENTRY_TYPES[type];
+  if (!def) throw new Error('نوع حرکت نامعتبر است');
+  const partner = await db.get('partners', partnerId);
+  if (!partner) throw new Error('شریک یافت نشد');
+  const amt = roundToman(num(amount, 0));
+  if (amt <= 0) throw new Error('مبلغ باید بزرگ‌تر از صفر باشد');
+  if (uniqueKey) {
+    const dup = await db.getByIndex('partnerEntries', 'uniqueKey', uniqueKey);
+    if (dup.length) throw new Error('این حرکت قبلاً ثبت شده است');
+  }
+  const entry = {
+    id: uid('pe'),
+    partnerId,
+    partnerName: partner.name,
+    type,
+    label: def.label,
+    amount: amt,
+    date,
+    time: nowTime(),
+    ts: Date.now(),
+    note: String(note || '').trim(),
+    refType,
+    refId,
+    uniqueKey,
+    createdAt: Date.now(),
+  };
+  await db.put('partnerEntries', entry);
+  await db.logHistory({ entity: 'partnerEntries', entityId: entry.id, action: 'create', after: entry, note: `${partner.name} — ${def.label}` });
+  return entry;
+}
+
+/** حرکات متصل به یک سند (برای برگشت هنگام حذف سند) */
+export async function partnerEntriesByRef(refType, refId) {
+  if (!refType || !refId) return [];
+  const rows = await db.getAll('partnerEntries');
+  return rows.filter((e) => e.refType === refType && e.refId === refId);
+}
+
 export async function deletePartnerEntry(id) {
   const before = await db.get('partnerEntries', id);
   if (!before) throw new Error('حرکت یافت نشد');

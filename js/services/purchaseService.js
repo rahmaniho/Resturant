@@ -61,13 +61,30 @@ export async function deleteSupplier(id) {
 /* ---------- اسناد خرید ---------- */
 
 /**
- * ثبت خرید: ورود کالا به انبار با میانگین موزون + پرداخت نقدی + بدهی
- * @param {{supplierId:string, date:string, items:Array, paid:number, note?:string}} input
+ * ثبت خرید: ورود کالا به انبار با میانگین موزون + منبع پرداخت.
+ * paymentSource:
+ *  - 'cash'            → پرداخت نقدی از صندوق و بقیه بدهی به تأمین‌کننده
+ *  - 'partner-capital' → شریک هزینه را داده و مبلغ به حساب شریک به‌عنوان «آورده» اضافه می‌شود
+ *  - 'partner-loan'    → شریک هزینه را داده و مبلغ «بدهی کسب‌وکار به شریک» می‌شود
+ * در دو حالت شریک، پولی از صندوق خارج نمی‌شود و بدهی تأمین‌کننده صفر است.
+ * @param {{supplierId:string, date:string, items:Array, paid:number, note?:string, paymentSource?:string, partnerId?:string}} input
  */
-export async function createPurchase({ supplierId, date = todayJalali(), items = [], paid = 0, note = '' }) {
+export async function createPurchase({
+  supplierId, date = todayJalali(), items = [], paid = 0, note = '',
+  paymentSource = 'cash', partnerId = null,
+}) {
   if (!items.length) throw new Error('حداقل یک قلم کالا ثبت کنید');
   const supplier = supplierId ? await db.get('suppliers', supplierId) : null;
   if (supplierId && !supplier) throw new Error('تأمین‌کننده یافت نشد');
+
+  const source = ['cash', 'partner-capital', 'partner-loan'].includes(paymentSource) ? paymentSource : 'cash';
+  const byPartner = source !== 'cash';
+  let partner = null;
+  if (byPartner) {
+    if (!partnerId) throw new Error('شریکی که خرید را انجام داده انتخاب کنید');
+    partner = await db.get('partners', partnerId);
+    if (!partner) throw new Error('شریک یافت نشد');
+  }
 
   const lines = [];
   for (const it of items) {
@@ -89,9 +106,10 @@ export async function createPurchase({ supplierId, date = todayJalali(), items =
   }
 
   const total = roundToman(lines.reduce((s, l) => s + l.total, 0));
-  const paidN = roundToman(num(paid, 0));
-  if (paidN < 0) throw new Error('مبلغ پرداخت‌شده نمی‌تواند منفی باشد');
-  if (paidN > total) throw new Error('مبلغ پرداخت‌شده از کل خرید بیشتر است');
+  // در خرید شریکی، شریک کل مبلغ را پرداخت کرده است → بدون بدهی به تأمین‌کننده
+  const paidN = byPartner ? total : roundToman(num(paid, 0));
+  if (!byPartner && paidN < 0) throw new Error('مبلغ پرداخت‌شده نمی‌تواند منفی باشد');
+  if (!byPartner && paidN > total) throw new Error('مبلغ پرداخت‌شده از کل خرید بیشتر است');
   const remaining = total - paidN;
 
   const purchase = {
@@ -100,6 +118,9 @@ export async function createPurchase({ supplierId, date = todayJalali(), items =
     supplierName: supplier?.name || '—',
     date, time: nowTime(), ts: Date.now(),
     lines, total, paid: paidN, remaining,
+    paymentSource: source,
+    partnerId: partner?.id || null,
+    partnerName: partner?.name || null,
     note: String(note || '').trim(),
     createdAt: Date.now(),
   };
@@ -125,15 +146,38 @@ export async function createPurchase({ supplierId, date = todayJalali(), items =
       },
     });
   }
-  if (paidN > 0) {
+  if (!byPartner && paidN > 0) {
     ops.push({
       store: 'cashEntries',
       value: {
         id: uid('cash'), date, time: purchase.time, ts: Date.now(),
         type: 'out', amount: paidN,
         category: 'خرید کالا',
-        description: `پرخت به ${purchase.supplierName}`,
+        description: `پرداخت به ${purchase.supplierName}`,
         refType: 'purchase', refId: purchase.id,
+      },
+    });
+  }
+  if (byPartner) {
+    // آورده غیرنقدی شریک (خرید کالا از طرف او) — بدون خروج پول از صندوق
+    const type = source === 'partner-loan' ? 'loan' : 'capital';
+    ops.push({
+      store: 'partnerEntries',
+      value: {
+        id: uid('pe'),
+        partnerId: partner.id,
+        partnerName: partner.name,
+        type,
+        label: type === 'loan' ? 'وام شریک به کسب‌وکار' : 'آورده (سرمایه)',
+        amount: total,
+        date,
+        time: purchase.time,
+        ts: Date.now(),
+        note: `خرید انبار${supplier ? ` از ${supplier.name}` : ''} — ${purchase.id}`,
+        refType: 'purchase',
+        refId: purchase.id,
+        uniqueKey: `purchase:${purchase.id}`,
+        createdAt: Date.now(),
       },
     });
   }
@@ -176,6 +220,11 @@ export async function deletePurchase(id) {
   const cash = await db.getAll('cashEntries');
   for (const c of cash) {
     if (c.refType === 'purchase' && c.refId === id) ops.push({ store: 'cashEntries', delete: c.id });
+  }
+  // حذف حرکت حساب شریک مرتبط (اگر خرید از طرف شریک بوده است)
+  const partnerRows = await db.getAll('partnerEntries');
+  for (const e of partnerRows) {
+    if (e.refType === 'purchase' && e.refId === id) ops.push({ store: 'partnerEntries', delete: e.id });
   }
   await db.writeBatch(ops);
   await db.logHistory({ entity: 'purchases', entityId: id, action: 'delete', before });

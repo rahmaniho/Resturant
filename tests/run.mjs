@@ -1589,6 +1589,92 @@ await test('UI شرکا: جدول، KPI و دکمه‌های عملیات', asyn
   assert.ok(page.querySelector('#dist-card').textContent.length > 10, 'کارت تقسیم سودهای ثبت‌شده خالی است');
 });
 
+await test('خرید شریکی (آورده): ورود کالا بدون خروج پول از صندوق', async () => {
+  const pur = await import('../js/services/purchaseService.js');
+  const ing = await inv.addIngredient({ name: 'شکر تست خرید شریک', baseUnit: 'کیلوگرم' });
+  const partner = (await prt.listPartners()).find((p) => p.name === 'شریک ب');
+  const cash0 = await cashSvc.cashBalance();
+  const eq0 = (await prt.partnerSummary(partner.id)).equity;
+
+  const p = await pur.createPurchase({
+    date: U.todayJalali(),
+    items: [{ ingredientId: ing.id, qty: 10, unit: 'کیلوگرم', unitPrice: 60000 }],
+    paymentSource: 'partner-capital',
+    partnerId: partner.id,
+  });
+  assert.equal(p.total, 600000);
+  assert.equal(p.paid, 600000, 'خرید شریکی باید تسویه‌شده ثبت شود');
+  assert.equal(p.remaining, 0, 'بدهی به تأمین‌کننده نباید ثبت شود');
+  assert.equal(p.partnerName, partner.name);
+  assert.equal(await cashSvc.cashBalance(), cash0, 'پولی نباید از صندوق خارج شود');
+
+  const s1 = await prt.partnerSummary(partner.id);
+  assert.equal(s1.equity - eq0, 600000, 'آورده شریک باید به اندازه خرید افزایش یابد');
+
+  const ingAfter = (await inv.listIngredients()).find((i) => i.id === ing.id);
+  assert.equal(ingAfter.stock, 10, 'کالا باید وارد انبار شود');
+  assert.equal(ingAfter.wac, 60000, 'بهای میانگین از خرید شریکی حساب شود');
+  const mv = (await inv.listMovements()).find((m) => m.refType === 'purchase' && m.refId === p.id);
+  assert.ok(mv, 'حرکت انبار خرید ثبت نشد');
+
+  // حذف سند: انبار، میانگین و حساب شریک برگردد
+  await pur.deletePurchase(p.id);
+  const s2 = await prt.partnerSummary(partner.id);
+  assert.equal(s2.equity, eq0, 'با حذف سند، آورده شریک باید برگردد');
+  const ingDel = (await inv.listIngredients()).find((i) => i.id === ing.id);
+  assert.equal(ingDel.stock, 0);
+  assert.equal(await cashSvc.cashBalance(), cash0);
+});
+
+await test('خرید شریکی (بدهی): سرمایه ثابت، بدهی به شریک افزایش', async () => {
+  const pur = await import('../js/services/purchaseService.js');
+  const ing = await inv.addIngredient({ name: 'روغن تست خرید شریک', baseUnit: 'لیتر' });
+  const partner = (await prt.listPartners()).find((p) => p.name === 'شریک الف');
+  const cash0 = await cashSvc.cashBalance();
+  const s0 = await prt.partnerSummary(partner.id);
+
+  const p = await pur.createPurchase({
+    items: [{ ingredientId: ing.id, qty: 4, unit: 'لیتر', unitPrice: 250000 }],
+    paymentSource: 'partner-loan',
+    partnerId: partner.id,
+  });
+  assert.equal(p.total, 1000000);
+  const s1 = await prt.partnerSummary(partner.id);
+  assert.equal(s1.equity, s0.equity, 'وام شریک نباید سرمایه را تغییر دهد');
+  assert.equal(s1.loanBalance - s0.loanBalance, 1000000, 'بدهی کسب‌وکار به شریک باید افزایش یابد');
+  assert.equal(await cashSvc.cashBalance(), cash0);
+
+  await assert.rejects(
+    () => pur.createPurchase({
+      items: [{ ingredientId: ing.id, qty: 1, unitPrice: 1000 }],
+      paymentSource: 'partner-capital',
+    }),
+    /شریکی که خرید/,
+  );
+});
+
+await test('UI خرید: انتخاب «منبع پرداخت: شریک» و نمایش ستون منبع', async () => {
+  await app.navigate('purchases');
+  await new Promise((r) => setTimeout(r, 300));
+  const page = document.getElementById('page');
+  assert.ok(page.textContent.includes('منبع پرداخت'), 'ستون منبع پرداخت در جدول نیست');
+  page.querySelector('#btn-new-pur').click();
+  await new Promise((r) => setTimeout(r, 250));
+  const src = document.querySelector('#pu-src');
+  assert.ok(src, 'فیلد منبع پرداخت در مودال خرید نیست');
+  assert.ok([...src.options].some((o) => o.value === 'partner-capital'), 'گزینه خرید شریکی نیست');
+  const partnerField = document.querySelector('#pu-partner');
+  assert.ok(partnerField && partnerField.options.length > 1, 'لیست شرکا در مودال نیست');
+  assert.equal(partnerField.closest('.field').style.display, 'none', 'فیلد شریک باید ابتدا پنهان باشد');
+  src.value = 'partner-capital';
+  src.dispatchEvent(new window.Event('change', { bubbles: true }));
+  await new Promise((r) => setTimeout(r, 80));
+  assert.notEqual(partnerField.closest('.field').style.display, 'none', 'فیلد شریک نمایش داده نشد');
+  assert.equal(document.querySelector('#pu-paid').closest('.field').style.display, 'none', 'فیلد پرداخت نقدی باید پنهان شود');
+  document.querySelector('.modal [data-cancel]').click();
+  assert.ok(!document.querySelector('.modal-backdrop'), 'مودال بسته نشد');
+});
+
 await test('سند صورت وضعیت شرکا: نام‌ها و جمع‌ها', async () => {
   const pg = await import('../js/pages/partners.js');
   const { buildReportDocument } = await import('../js/core/exporters.js');
