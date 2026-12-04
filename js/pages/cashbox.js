@@ -3,7 +3,8 @@
    ============================================================ */
 
 import {
-  cashBalance, listCashEntries, addCashEntry, deleteCashEntry, cashFlow, cardSalesFlow, ensureInitialCash,
+  cashBalance, listCashEntries, addCashEntry, deleteCashEntry, cashFlow, cardSalesFlow, cardTerminalsFlow,
+  ensureInitialCash,
 } from '../services/cashService.js';
 import { getSettings } from '../core/settings.js';
 import { creditReceiptsBreakdown } from '../services/salesService.js';
@@ -29,6 +30,7 @@ export async function render(root) {
     monthFlow: await cashFlow(month.from, month.to),
     monthCard: await cardSalesFlow(month.from, month.to),
     monthCredit: await creditReceiptsBreakdown(month.from, month.to),
+    monthTerminals: await cardTerminalsFlow(month.from, month.to),
   };
 
   root.innerHTML = `
@@ -63,6 +65,36 @@ export async function render(root) {
         </div>
       </div>
 
+      <div class="card mb-16" id="card-term-card">
+        <div class="card-title">
+          ${icon('wallet')} فروش کارت‌خوان ماه جاری — به تفکیک دستگاه
+          <div class="spacer"></div>
+          <button class="btn btn-outline btn-sm" id="btn-term-excel" type="button">${icon('excel')} اکسل</button>
+        </div>
+        ${ctx.monthTerminals.length ? `
+          <div class="table-wrap">
+            <table class="data" style="min-width:0">
+              <thead><tr><th>دستگاه</th><th class="num">مبلغ</th><th class="num">تعداد فروش</th><th class="num">سهم</th></tr></thead>
+              <tbody>
+                ${ctx.monthTerminals.map((t) => `
+                  <tr>
+                    <td>${escapeHtml(t.name)}</td>
+                    <td class="num"><b>${fmtMoney(t.amount)}</b></td>
+                    <td class="num">${toFa(t.count)}</td>
+                    <td class="num">${ctx.monthCard > 0 ? toFa(Math.round((t.amount / ctx.monthCard) * 100)) + '٪' : '—'}</td>
+                  </tr>`).join('')}
+              </tbody>
+              <tfoot><tr>
+                <th>جمع کارت‌خوان‌ها</th>
+                <th class="num">${fmtMoney(ctx.monthCard)}</th>
+                <th class="num">${toFa(ctx.monthTerminals.reduce((a, t) => a + t.count, 0))}</th>
+                <th class="num">۱۰۰٪</th>
+              </tr></tfoot>
+            </table>
+          </div>` : '<div class="empty-state" style="padding:18px 8px"><p>در این ماه فروش کارت‌خوانی ثبت نشده است</p></div>'}
+        <div class="hint mt-8">مبالغ هر دستگاه از اسناد فروش (تفکیک ثبت‌شده در زمان فروش) جمع می‌شود؛ فروش‌های قدیمی بدون دستگاه در ردیف «نامشخص» می‌آیند.</div>
+      </div>
+
       <div class="card">
         <div class="table-toolbar">
           <div class="field" style="width:150px"><label>از تاریخ</label><input class="input" id="f-from" dir="ltr" placeholder="1405-01-01" value="${filters.from}" /></div>
@@ -82,6 +114,16 @@ export async function render(root) {
     </div>`;
 
   root.querySelector('#btn-add').addEventListener('click', () => entryModal());
+  root.querySelector('#btn-term-excel')?.addEventListener('click', async () => {
+    const { exportTableExcel } = await import('../core/exporters.js');
+    const month = currentMonth();
+    exportTableExcel(`card-terminals-${month.from}-${month.to}`, 'کارتخوان‌ها', [
+      { key: 'name', label: 'دستگاه' },
+      { key: 'amount', label: 'مبلغ (تومان)' },
+      { key: 'count', label: 'تعداد فروش' },
+    ], ctx.monthTerminals);
+    toast('فایل اکسل ساخته شد');
+  });
   root.querySelector('#btn-excel').addEventListener('click', async () => {
     const { exportTableExcel } = await import('../core/exporters.js');
     const rows = await listCashEntries(filters);

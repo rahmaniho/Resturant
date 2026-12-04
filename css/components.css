@@ -644,6 +644,21 @@ table.data .row-actions { display: inline-flex; gap: 5px; }
 .pay-grid .field label { font-size: 11.5px; }
 .pay-grid .input { min-height: 38px; padding: 6px 9px; font-size: 13.5px; }
 
+.data tfoot th { background: var(--surface-2); font-weight: 800; border-top: 1px solid var(--border); }
+
+/* ---------- تفکیک مبلغ کارت‌خوان بین دستگاه‌ها ---------- */
+.term-split { border: 1px dashed var(--border); border-radius: 12px; padding: 8px 10px; background: var(--surface-2); }
+.term-split-head { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+.term-split-title { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 700; color: var(--text-soft); }
+.term-row { display: grid; grid-template-columns: minmax(0, 1fr) 110px auto; align-items: center; gap: 6px; padding: 3px 0; }
+.term-name { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.term-row .input { min-height: 32px; padding: 4px 8px; font-size: 13px; text-align: left; direction: ltr; }
+.term-split .hint { font-size: 11.5px; color: var(--muted); margin-top: 4px; }
+@media (max-width: 420px) {
+  .term-row { grid-template-columns: minmax(0, 1fr) 96px; }
+  .term-row [data-rest] { grid-column: 1 / -1; justify-self: start; padding: 2px 6px; }
+}
+
 /* ---------- نمودار‌ها ---------- */
 .chart-box { position: relative; height: 300px; }
 .chart-box canvas { max-width: 100%; }

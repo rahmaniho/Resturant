@@ -4,7 +4,7 @@
 
 import * as db from '../core/db.js';
 import { computeProfit as profit } from '../core/money.js';
-import { cashFlow, cashBalance } from './cashService.js';
+import { cashFlow, cashBalance, cardTerminalsOfSales } from './cashService.js';
 import { lowStockList, expiryList } from './inventoryService.js';
 import { listSuppliers } from './purchaseService.js';
 import {
@@ -122,6 +122,8 @@ async function rangeCore(from, to) {
     cash: roundToman(s.reduce((sum, x) => sum + num(x.payments?.cash, 0), 0)),
     card: roundToman(s.reduce((sum, x) => sum + num(x.payments?.card, 0), 0)),
     credit: roundToman(s.reduce((sum, x) => sum + num(x.payments?.credit, 0), 0)),
+    // تفکیک مبلغ کارت‌خوان به تفکیک هر دستگاه
+    cardByTerminal: cardTerminalsOfSales(s),
   };
   const waste = await wasteValueBetween(from, to);
   const expByCat = new Map();

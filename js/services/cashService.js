@@ -124,6 +124,46 @@ export async function cardSalesFlow(from, to) {
   return roundToman(total);
 }
 
+/**
+ * تفکیک مبالغ کارت‌خوان به تفکیک هر دستگاه (محاسبه خالص روی اسناد فروش).
+ * فروش‌های چنددستگاهی از cardSplits و فروش‌های قدیمی از cardTerminal خوانده می‌شوند.
+ * @returns {Array<{id:string, name:string, amount:number, count:number}>}
+ */
+export function cardTerminalsOfSales(sales) {
+  const map = new Map();
+  const add = (key, name, amount) => {
+    const cur = map.get(key) || { id: key, name: name || 'نامشخص', amount: 0, count: 0 };
+    if (name) cur.name = name;
+    cur.amount += amount;
+    cur.count += 1;
+    map.set(key, cur);
+  };
+
+  for (const s of sales || []) {
+    const card = num(s.payments?.card, 0);
+    if (card <= 0) continue;
+    const splits = (s.cardSplits || []).filter((x) => num(x.amount, 0) > 0);
+    if (splits.length) {
+      for (const sp of splits) {
+        add(sp.id || `name:${sp.name || 'نامشخص'}`, sp.name || 'نامشخص', num(sp.amount, 0));
+      }
+    } else {
+      const t = s.cardTerminal;
+      add(t?.id || (t?.name ? `name:${t.name}` : 'unknown'), t?.name || 'نامشخص', card);
+    }
+  }
+
+  return [...map.values()]
+    .map((r) => ({ ...r, amount: roundToman(r.amount) }))
+    .sort((a, b) => b.amount - a.amount || String(a.name).localeCompare(String(b.name), 'fa'));
+}
+
+/** تفکیک مبالغ کارت‌خوان در یک بازه زمانی، به تفکیک دستگاه */
+export async function cardTerminalsFlow(from, to) {
+  const sales = (await db.getAll('sales')).filter((s) => (!from || s.date >= from) && (!to || s.date <= to));
+  return cardTerminalsOfSales(sales);
+}
+
 /** گردش نقدی یک بازه: {in, out, net} */
 export async function cashFlow(from, to) {
   const rows = await listCashEntries({ from, to });

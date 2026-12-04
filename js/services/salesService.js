@@ -9,6 +9,35 @@ import { validatePayments } from '../core/money.js';
 import { uid, num, todayJalali, nowTime, roundToman, normalize } from '../core/utils.js';
 
 /**
+ * پاک‌سازی و اعتبارسنجی تفکیک مبلغ کارت‌خوان بین دستگاه‌ها.
+ * جمع مبالغ دستگاه‌ها باید دقیقاً برابر مبلغ پرداختی کارت‌خوان باشد.
+ * @returns {Array<{id:string, name:string, amount:number}>}
+ */
+export function normalizeCardSplits(rawSplits, cardAmount) {
+  const card = roundToman(num(cardAmount, 0));
+  if (card <= 0 || !Array.isArray(rawSplits)) return [];
+  const byKey = new Map();
+  for (const raw of rawSplits) {
+    const name = String(raw?.name || '').trim();
+    const amount = roundToman(num(raw?.amount, 0));
+    if (amount <= 0) continue;
+    const id = String(raw?.id || '');
+    const key = id || `name:${name}`;
+    const cur = byKey.get(key) || { id, name: name || 'نامشخص', amount: 0 };
+    cur.amount += amount;
+    if (name) cur.name = name;
+    byKey.set(key, cur);
+  }
+  const splits = [...byKey.values()];
+  if (!splits.length) return [];
+  const sum = splits.reduce((a, b) => a + b.amount, 0);
+  if (Math.abs(sum - card) > 0.5) {
+    throw new Error(`جمع مبالغ کارت‌خوان‌ها (${fmtMoneyLocal(sum)}) با مبلغ پرداخت کارت‌خوان (${fmtMoneyLocal(card)}) برابر نیست`);
+  }
+  return splits;
+}
+
+/**
  * ثبت فروش
  * @param {{
  *   date?: string,
@@ -16,6 +45,7 @@ import { uid, num, todayJalali, nowTime, roundToman, normalize } from '../core/u
  *   discount?: number,
  *   payments: {cash?:number, card?:number, credit?:number},
  *   customer?: {name?:string, phone?:string},
+ *   cardSplits?: Array<{id?:string, name?:string, amount:number}>,
  *   note?: string
  * }} input
  * @returns {Promise<object>} سند فروش
@@ -99,13 +129,20 @@ export async function createSale(input) {
   const pay = validatePayments(total, input.payments || {});
   if (!pay.ok) throw new Error(pay.msg);
 
+  // تفکیک مبلغ کارت‌خوان بین چند دستگاه
+  const cardSplits = normalizeCardSplits(input.cardSplits, pay.card);
   const termName = String(input.cardTerminal?.name || '').trim();
+  let cardTerminal = null;
+  if (pay.card > 0) {
+    if (cardSplits.length === 1) cardTerminal = { id: cardSplits[0].id, name: cardSplits[0].name };
+    else if (cardSplits.length > 1) cardTerminal = { id: '', name: 'چند کارتخوان' };
+    else if (termName) cardTerminal = { id: String(input.cardTerminal.id || ''), name: termName };
+  }
   const sale = {
     id: uid('sale'),
     date, time: nowTime(), ts: Date.now(),
-    cardTerminal: pay.card > 0 && termName
-      ? { id: String(input.cardTerminal.id || ''), name: termName }
-      : null,
+    cardTerminal,
+    cardSplits,
     items, subtotal, discount, total,
     payments: { cash: pay.cash, card: pay.card, credit: pay.credit },
     cogs: roundToman(items.reduce((s, i) => s + i.cost, 0)),
@@ -174,7 +211,9 @@ export async function createSale(input) {
       value: {
         id: uid('cash'), date, time: sale.time, ts: Date.now(),
         type: 'in', amount: pay.card, category: 'فروش کارت‌خوان',
-        description: `کارت‌خوان${termName ? ` ${termName}` : ''} — فروش ${sale.items.reduce((s, i) => s + i.qty, 0)} قلم`,
+        description: `کارت‌خوان${cardSplits.length > 1
+          ? ` (${cardSplits.map((sp) => `${sp.name} ${fmtMoneyLocal(sp.amount)}`).join(' + ')})`
+          : (cardSplits[0]?.name ? ` ${cardSplits[0].name}` : (termName ? ` ${termName}` : ''))} — فروش ${sale.items.reduce((s, i) => s + i.qty, 0)} قلم`,
         refType: 'saleCard', refId: sale.id,
       },
     });

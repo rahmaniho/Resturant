@@ -1327,7 +1327,7 @@ await test('DOM: دکمه فروش دلخواه در POS و ثبت آن در س�
   assert.equal(last.total, 166000, `total=${last.total}`);
 });
 
-await test('DOM: انتخاب کارتخوان هنگام پرداخت کارت', async () => {
+await test('DOM: تفکیک مبلغ کارت‌خوان بین دستگاه‌ها در POS', async () => {
   const { saveSettings } = await import('../js/core/settings.js');
   saveSettings({ cardTerminals: [{ id: 't-pos-1', name: 'کارتخوان پیشخوان' }] });
   try {
@@ -1342,10 +1342,12 @@ await test('DOM: انتخاب کارتخوان هنگام پرداخت کارت'
     cardInput.value = '40000';
     cardInput.dispatchEvent(new window.Event('input', { bubbles: true }));
 
-    const sel = page.querySelector('#pay-terminal');
-    assert.ok(sel, 'انتخاب‌گر کارتخوان بعد از پرداخت کارت ظاهر نشد');
-    assert.equal(sel.options.length, 1);
-    assert.equal(sel.options[0].textContent, 'کارتخوان پیشخوان');
+    const rows = page.querySelectorAll('#term-split .term-row');
+    assert.equal(rows.length, 1, 'ردیف دستگاه کارت‌خوان ساخته نشد');
+    assert.ok(rows[0].textContent.includes('کارتخوان پیشخوان'), `نام دستگاه: ${rows[0].textContent}`);
+    const amt = rows[0].querySelector('.term-amt');
+    assert.equal(U.num(amt.value, 0), 40000, `مبلغ پیش‌فرض دستگاه=${amt.value}`);
+    assert.ok(page.querySelector('#term-hint').textContent.includes('کامل'), `راهنما: ${page.querySelector('#term-hint').textContent}`);
 
     const salesMod = await import('../js/services/salesService.js');
     page.querySelector('#btn-submit-sale').click();
@@ -1353,9 +1355,101 @@ await test('DOM: انتخاب کارتخوان هنگام پرداخت کارت'
     const last = (await salesMod.listSales({ date: U.todayJalali() }))[0];
     assert.ok(last.cardTerminal && last.cardTerminal.name === 'کارتخوان پیشخوان',
       `cardTerminal=${JSON.stringify(last.cardTerminal)}`);
+    assert.equal(last.cardSplits.length, 1);
+    assert.equal(last.cardSplits[0].amount, 40000);
   } finally {
     saveSettings({ cardTerminals: [] });
   }
+});
+
+section('کارت‌خوان: تفکیک مبلغ هر دستگاه');
+
+await test('createSale: تفکیک مبلغ کارت‌خوان بین دو دستگاه روی سند ثبت می‌شود', async () => {
+  const cash = await import('../js/services/cashService.js');
+  const { sale } = await sales.createSale({
+    items: [{ custom: true, customName: 'سفارش دونفره', qty: 1, unitPrice: 100000 }],
+    payments: { cash: 20000, card: 80000 },
+    cardSplits: [
+      { id: 'dev-1', name: 'صندوق ۱', amount: 50000 },
+      { id: 'dev-2', name: 'بیرون‌بر', amount: 30000 },
+    ],
+  });
+  assert.equal(sale.payments.card, 80000, `card=${sale.payments.card}`);
+  assert.equal(sale.cardSplits.length, 2, `splits=${JSON.stringify(sale.cardSplits)}`);
+  assert.deepEqual(sale.cardSplits.map((x) => [x.name, x.amount]), [['صندوق ۱', 50000], ['بیرون‌بر', 30000]]);
+  assert.equal(sale.cardTerminal.name, 'چند کارتخوان', `cardTerminal=${JSON.stringify(sale.cardTerminal)}`);
+
+  const entry = (await cash.listCashEntries({})).find((e) => e.refId === sale.id && e.refType === 'saleCard');
+  assert.ok(entry, 'سند صندوق کارت‌خوان ثبت نشد');
+  assert.equal(entry.amount, 80000, `amount=${entry.amount}`);
+  assert.ok(entry.description.includes('صندوق ۱') && entry.description.includes('بیرون‌بر'), entry.description);
+});
+
+await test('createSale: جمع تفکیک نابرابر با مبلغ کارت‌خوان رد می‌شود', async () => {
+  await assert.rejects(() => sales.createSale({
+    items: [{ custom: true, customName: 'سفارش نامعتبر', qty: 1, unitPrice: 100000 }],
+    payments: { card: 100000 },
+    cardSplits: [
+      { id: 'dev-1', name: 'صندوق ۱', amount: 60000 },
+      { id: 'dev-2', name: 'بیرون‌بر', amount: 30000 },
+    ],
+  }), /برابر نیست/);
+});
+
+await test('createSale: یک دستگاه = رفتار قبلی (cardTerminal همان دستگاه)', async () => {
+  const { sale } = await sales.createSale({
+    items: [{ custom: true, customName: 'تک‌دستگاه', qty: 1, unitPrice: 60000 }],
+    payments: { card: 60000 },
+    cardSplits: [{ id: 'dev-1', name: 'صندوق ۱', amount: 60000 }],
+  });
+  assert.equal(sale.cardTerminal.id, 'dev-1');
+  assert.equal(sale.cardTerminal.name, 'صندوق ۱');
+  assert.equal(sale.cardSplits.length, 1);
+});
+
+await test('cardTerminalsFlow: جمع هر دستگاه با تفکیک فروش‌ها = کل کارت‌خوان', async () => {
+  const cash = await import('../js/services/cashService.js');
+  const today = U.todayJalali();
+  const before = await cash.cardTerminalsFlow(today, today);
+  const sumOf = (rows) => rows.reduce((a, r) => a + r.amount, 0);
+
+  await sales.createSale({
+    items: [{ custom: true, customName: 'تفکیک A', qty: 1, unitPrice: 90000 }],
+    payments: { card: 90000 },
+    cardSplits: [
+      { id: 'dev-1', name: 'صندوق ۱', amount: 40000 },
+      { id: 'dev-2', name: 'بیرون‌بر', amount: 50000 },
+    ],
+  });
+  await sales.createSale({
+    items: [{ custom: true, customName: 'تفکیک B', qty: 1, unitPrice: 25000 }],
+    payments: { card: 25000 },
+    cardTerminal: { id: 'dev-2', name: 'بیرون‌بر' },
+  });
+
+  const after = await cash.cardTerminalsFlow(today, today);
+  const delta = (rows, id) => (rows.find((r) => r.id === id)?.amount || 0) - (before.find((r) => r.id === id)?.amount || 0);
+  assert.equal(delta(after, 'dev-1'), 40000, 'سهم صندوق ۱');
+  assert.equal(delta(after, 'dev-2'), 75000, 'سهم بیرون‌بر (۵۰٬۰۰۰ + ۲۵٬۰۰۰)');
+  assert.equal(sumOf(after) - sumOf(before), 115000, 'جمع تفکیک باید با مبلغ کارت‌خوان برابر باشد');
+  assert.equal(sumOf(after), await cash.cardSalesFlow(today, today), 'جمع دستگاه‌ها = کل فروش کارت‌خوان');
+});
+
+await test('گزارش روزانه: ریز کارت‌خوان به تفکیک دستگاه', async () => {
+  const d = await rep.dailyReport(U.todayJalali());
+  assert.ok(Array.isArray(d.payments.cardByTerminal), 'cardByTerminal برگردانده نشد');
+  const sum = d.payments.cardByTerminal.reduce((a, t) => a + t.amount, 0);
+  assert.equal(sum, d.payments.card, `جمع تفکیک=${sum} کل کارت‌خوان=${d.payments.card}`);
+  assert.ok(d.payments.cardByTerminal.some((t) => t.name === 'بیرون‌بر'), 'دستگاه «بیرون‌بر» در گزارش نیست');
+});
+
+await test('صفحه دخل و صندوق: کارت تفکیک کارت‌خوان‌ها با مبلغ هر دستگاه', async () => {
+  await app.navigate('cashbox');
+  await new Promise((r) => setTimeout(r, 350));
+  const card = document.getElementById('card-term-card');
+  assert.ok(card, 'کارت تفکیک کارت‌خوان‌ها در صندوق نیست');
+  assert.ok(card.textContent.includes('بیرون‌بر'), `نام دستگاه در جدول نیست: ${card.textContent.slice(0, 120)}`);
+  assert.ok(card.querySelector('#btn-term-excel'), 'دکمه اکسل تفکیک کارت‌خوان‌ها نیست');
 });
 
 await test('DOM: ویرایش حرکت انبار از جدول گردش', async () => {
