@@ -2,9 +2,9 @@
    صفحه داشبورد — آمار، نمودارها و هشدارها
    ============================================================ */
 
-import { dashboardData } from '../services/reportService.js';
+import { dashboardData, hourlyHeatmap } from '../services/reportService.js';
 import { ICONS, kpiCard, emptyState, icon, toast } from '../ui/components.js';
-import { fmtMoney, fmtToman, fmtDate, fmtDateLong, fmtDateShort, toFa, weekdayOf, escapeHtml, num } from '../core/utils.js';
+import { fmtMoney, fmtToman, fmtDate, fmtDateLong, fmtDateShort, toFa, weekdayOf, escapeHtml, num, todayJalali, addDaysJalali } from '../core/utils.js';
 
 export const path = 'dashboard';
 export const title = 'داشبورد';
@@ -29,6 +29,17 @@ export async function render(root) {
     <div class="card mt-16">
       <div class="card-title">${icon('menuBook')} پرفروش‌ترین غذاها (۳۰ روز اخیر)</div>
       <div class="chart-box sm"><canvas id="ch-top"></canvas></div>
+    </div>
+    <div class="card mt-16" id="heat-card">
+      <div class="card-title">${icon('chart')} ساعت‌های پرفروش
+        <span class="text-muted text-sm" style="font-weight:400">روز هفته × ساعت — رنگ بر اساس مبلغ فروش</span>
+        <div class="spacer"></div>
+        <div class="cat-chips" style="margin:0;padding:0;overflow:visible">
+          <button class="chip active" type="button" data-heat="30">۳۰ روز اخیر</button>
+          <button class="chip" type="button" data-heat="90">۹۰ روز اخیر</button>
+        </div>
+      </div>
+      <div id="heat-wrap"><div class="empty-state"><p>در حال محاسبه…</p></div></div>
     </div>`;
 
   const alerts = [];
@@ -102,6 +113,54 @@ export async function render(root) {
   });
 
   drawCharts(d);
+
+  // نقشه‌گرمای ساعت‌های پرفروش (۳۰ روز پیش‌فرض، قابل تغییر به ۹۰ روز)
+  const heatWrap = root.querySelector('#heat-wrap');
+  const renderHeat = async (days) => {
+    root.querySelectorAll('[data-heat]').forEach((b) => b.classList.toggle('active', Number(b.dataset.heat) === days));
+    heatWrap.innerHTML = '<div class="empty-state"><p>در حال محاسبه…</p></div>';
+    try {
+      const to = todayJalali();
+      const from = addDaysJalali(to, -(days - 1));
+      heatWrap.innerHTML = heatHTML(await hourlyHeatmap(from, to));
+    } catch (e) {
+      console.error(e);
+      heatWrap.innerHTML = '<div class="alert danger">خطا در محاسبه نقشه‌گرمای فروش</div>';
+    }
+  };
+  root.querySelectorAll('[data-heat]').forEach((b) => {
+    b.addEventListener('click', () => renderHeat(Number(b.dataset.heat)));
+  });
+  renderHeat(30);
+}
+
+/** ساخت جدول نقشه‌گرمای روز × ساعت */
+function heatHTML(hd) {
+  if (!hd.totalCount) {
+    return emptyState({ title: 'فروشی در این بازه نیست', text: 'با ثبت فروش، پیک ساعت‌های شلوغ این‌جا دیده می‌شود' });
+  }
+  const hourLabel = (h) => `${toFa(String(h).padStart(2, '0'))}:۰۰`;
+  const cellAlpha = (rev) => (rev > 0 ? (0.14 + 0.72 * (rev / (hd.maxRevenue || 1))).toFixed(3) : '0');
+  const rows = hd.hours.map((h, hi) => {
+    const cells = hd.cells[hi].map((c, di) => {
+      const a = cellAlpha(c.revenue);
+      const bg = c.revenue > 0 ? ` style="background:rgba(20,80,61,${a});${Number(a) > 0.55 ? 'color:#fff;' : ''}"` : '';
+      const title = `${hd.dayNames[di]} ${hourLabel(h)} — ${toFa(c.count)} فروش • ${fmtMoney(c.revenue)} تومان`;
+      return `<div class="heat-cell${c.revenue > 0 ? ' on' : ''}"${bg} title="${escapeHtml(title)}">${c.count ? toFa(c.count) : ''}</div>`;
+    }).join('');
+    return `<div class="heat-row"><div class="heat-hour">${hourLabel(h)}</div>${cells}</div>`;
+  }).join('');
+  const peak = hd.peak ? `<b>${escapeHtml(hd.peak.day)} ساعت ${toFa(String(hd.peak.hour).padStart(2, '0'))}:۰۰</b> — ${toFa(hd.peak.count)} فروش (${fmtMoney(hd.peak.revenue)} تومان)` : '—';
+  return `
+    <div class="heatmap" role="table" aria-label="نقشه‌گرمای ساعت‌های پرفروش">
+      <div class="heat-row heat-head"><div class="heat-hour"></div>${hd.dayNames.map((d) => `<div class="heat-cell head">${escapeHtml(d)}</div>`).join('')}</div>
+      ${rows}
+    </div>
+    <div class="heat-foot">
+      <div class="heat-legend"><span class="text-sm text-muted">کم</span><span class="heat-legend-bar" aria-hidden="true"></span><span class="text-sm text-muted">زیاد</span></div>
+      <div class="text-sm">پیک: ${peak}</div>
+      <div class="text-sm text-muted">${toFa(hd.totalCount)} سند • ${fmtMoney(hd.totalRevenue)} تومان در این بازه</div>
+    </div>`;
 }
 
 function drawCharts(d) {

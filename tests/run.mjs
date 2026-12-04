@@ -621,6 +621,45 @@ await test('گزارش مقایسه‌ای — بازه فعلی در برابر
   assert.equal(cmp.curr.net, pnl.profit.net);
 });
 
+await test('ساعت‌های پرفروش: ماتریس روز × ساعت، فروش بدون ts (قدیمی) و پیک', async () => {
+  const dbMod = await import('../js/core/db.js');
+  const D = '1406-02-01';
+  const mk = (id, date, hour, minute, total, withTs = true) => {
+    const d = U.jalaliToDate(date);
+    d.setHours(hour, minute, 0, 0);
+    const doc = { id, date, time: `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`, total, items: [], payments: { cash: total }, cogs: 0 };
+    if (withTs) doc.ts = d.getTime();
+    return doc;
+  };
+  const seeds = [
+    mk('heat-t1', D, 7, 10, 1000),
+    mk('heat-t2', D, 7, 40, 3000),
+    mk('heat-t3', '1406-02-02', 21, 5, 5000),
+    mk('heat-t4', D, 12, 30, 0, false), // بدون ts — مسیر قدیمی
+  ];
+  for (const doc of seeds) await dbMod.put('sales', doc);
+
+  const hd = await rep.hourlyHeatmap('1406-02-01', '1406-02-02');
+  const DAY_IDX = [6, 0, 1, 2, 3, 4, 5];
+  const di = DAY_IDX.indexOf(U.jalaliToDate(D).getDay());
+  const hi7 = hd.hours.indexOf(7);
+  assert.ok(hi7 >= 0, 'ساعت ۷ در بازه خروجی نیست');
+  assert.equal(hd.cells[hi7][di].count, 2);
+  assert.equal(hd.cells[hi7][di].revenue, 4000);
+  const hi21 = hd.hours.indexOf(21);
+  const di2 = DAY_IDX.indexOf(U.jalaliToDate('1406-02-02').getDay());
+  assert.equal(hd.cells[hi21][di2].count, 1);
+  const hi12 = hd.hours.indexOf(12);
+  assert.equal(hd.cells[hi12][di].count, 1, 'فروش بدون ts شمرده نشد');
+  assert.equal(hd.totalCount, 4);
+  assert.equal(hd.totalRevenue, 9000);
+  assert.equal(hd.peak.hour, 7);
+  assert.equal(hd.peak.count, 2);
+  assert.ok(hd.hours[0] <= 7 && hd.hours[hd.hours.length - 1] >= 21, 'بازه ساعت‌ها داده‌ها را پوشش نمی‌دهد');
+
+  for (const doc of seeds) await dbMod.del('sales', doc.id);
+});
+
 /* ============================================================ */
 section('پشتیبان‌گیری و بازیابی');
 
@@ -654,6 +693,25 @@ await test('ادغام پشتیبان', async () => {
   const before = await db.count('foods');
   await bk.restoreBackup(backup, 'merge');
   assert.equal(await db.count('foods'), before);
+});
+await test('پشتیبان هفتگی: تعیین زمان رسیدگی', async () => {
+  const now = Date.now();
+  assert.equal(bk.weeklyBackupDue(now, null), true);
+  assert.equal(bk.weeklyBackupDue(now, new Date(now - 8 * 86400000).toISOString()), true);
+  assert.equal(bk.weeklyBackupDue(now, new Date(now - 2 * 86400000).toISOString()), false);
+  assert.equal(bk.weeklyBackupDue(now, 'not-a-date'), true);
+});
+await test('پشتیبان خودکار هفتگی: غیرفعال و پشتیبان تازه کاری نمی‌کنند', async () => {
+  const setMod = await import('../js/core/settings.js');
+  const orig = setMod.getSettings();
+  try {
+    setMod.saveSettings({ backupAutoWeekly: false });
+    assert.equal((await bk.maybeAutoWeeklyBackup()).reason, 'disabled');
+    setMod.saveSettings({ backupAutoWeekly: true, lastBackupAt: new Date().toISOString() });
+    assert.equal((await bk.maybeAutoWeeklyBackup()).reason, 'fresh');
+  } finally {
+    setMod.saveSettings({ backupAutoWeekly: orig.backupAutoWeekly, lastBackupAt: orig.lastBackupAt });
+  }
 });
 
 /* ============================================================ */
@@ -755,6 +813,22 @@ await test('ناوبری به همه صفحات بدون خطا', async () => {
     assert.ok(page.innerHTML.length > 100, `${route.path} خالی است`);
     assert.equal(document.getElementById('page-title').textContent, route.title);
   }
+});
+
+await test('داشبورد: کارت ساعت‌های پرفروش و تغییر بازه ۳۰/۹۰ روز', async () => {
+  await app.navigate('dashboard');
+  await new Promise((r) => setTimeout(r, 350));
+  const wrap = document.getElementById('heat-wrap');
+  assert.ok(wrap, 'بخش نقشه‌گرما در داشبورد نیست');
+  const b30 = document.querySelector('[data-heat="30"]');
+  const b90 = document.querySelector('[data-heat="90"]');
+  assert.ok(b30 && b90, 'دکمه‌های ۳۰/۹۰ روز نیستند');
+  assert.ok(b30.classList.contains('active'), 'بازه ۳۰ روز پیش‌فرض فعال نیست');
+  assert.ok(wrap.innerHTML.length > 20, 'نقشه‌گرما محتوا ندارد');
+  b90.click();
+  await new Promise((r) => setTimeout(r, 300));
+  assert.ok(b90.classList.contains('active') && !b30.classList.contains('active'), 'بازه ۹۰ روز فعال نشد');
+  assert.ok(document.getElementById('heat-wrap').innerHTML.length > 20);
 });
 
 await test('تعامل کامل صفحه فروش (POS): انتخاب غذا → سبد → پرداخت → ثبت', async () => {

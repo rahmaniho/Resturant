@@ -8,7 +8,7 @@ import { ensureInitialCash } from './services/cashService.js';
 import { generateRecurring } from './services/expenseService.js';
 import { applyMenuImages } from './services/menuService.js';
 import { ICONS, icon, toast, confirmDialog, openModal } from './ui/components.js';
-import { todayJalali, fmtDateLong, weekdayOf, toFa, monthKey, escapeHtml, formatNumInput, daysInMonth } from './core/utils.js';
+import { todayJalali, fmtDateLong, fmtDateShort, weekdayOf, toFa, monthKey, escapeHtml, formatNumInput, daysInMonth, dateToJalali } from './core/utils.js';
 
 import * as dashboard from './pages/dashboard.js';
 import * as sales from './pages/sales.js';
@@ -238,8 +238,11 @@ export async function initApp() {
   window.addEventListener('resize', syncPhoneWide);
   window.addEventListener('orientationchange', syncPhoneWide);
 
-  // یادآوری پشتیبان‌گیری (یک بار در هر نشست)
-  remindBackup();
+  // چیپ وضعیت پشتیبان‌گیری + پشتیبان خودکار هفتگی
+  refreshBackupChip();
+  document.getElementById('topbar-backup')?.addEventListener('click', () => navigate('backup'));
+  window.addEventListener('aftab:backup-changed', refreshBackupChip);
+  autoWeeklyBackup();
 
   // مسیر اولیه
   const initial = pathFromHash();
@@ -288,24 +291,45 @@ function setupInstallPrompt() {
   });
 }
 
-/** یادآوری دوره‌ای پشتیبان‌گیری */
-async function remindBackup() {
+/** به‌روزرسانی چیپ وضعیت پشتیبان‌گیری در نوار بالا */
+export function refreshBackupChip() {
+  const el = document.getElementById('topbar-backup');
+  if (!el) return;
+  const text = document.getElementById('topbar-backup-text');
+  const last = getSettings().lastBackupAt;
+  const lastDate = last ? new Date(last) : null;
+  const valid = lastDate && !Number.isNaN(lastDate.getTime());
+  const ageDays = valid ? Math.floor((Date.now() - lastDate.getTime()) / (24 * 3600 * 1000)) : null;
+  el.classList.remove('is-fresh', 'is-stale', 'is-never');
+  if (!valid) {
+    el.classList.add('is-never');
+    if (text) text.textContent = 'پشتیبان گرفته نشده';
+    el.title = 'هنوز هیچ پشتیبانی گرفته نشده؛ برای دانلود فایل پشتیبان کلیک کنید';
+    return;
+  }
+  const dateStr = dateToJalali(lastDate);
+  const fresh = ageDays <= 7;
+  el.classList.add(fresh ? 'is-fresh' : 'is-stale');
+  if (text) text.textContent = fresh ? `پشتیبان: ${fmtDateShort(dateStr)}` : `پشتیبان: ${toFa(ageDays)} روز پیش`;
+  el.title = fresh
+    ? `آخرین پشتیبان: ${fmtDateLong(dateStr)} — برای دانلود یا بازیابی کلیک کنید`
+    : `آخرین پشتیبان ${toFa(ageDays)} روز پیش بود (${fmtDateLong(dateStr)})؛ بهتر است همین حالا فایل تازه بگیرید`;
+}
+
+/** پشتیبان خودکار هفتگی: در صورت رسیدن زمان، فایل دانلود می‌شود (یا راهنمایی نشان داده می‌شود) */
+async function autoWeeklyBackup() {
   try {
-    const { getSettings } = await import('./core/settings.js');
-    const { count } = await import('./core/db.js');
-    const s = getSettings();
-    const salesCount = await count('sales');
-    if (!salesCount) return; // داده‌ای نیست؛ یادآوری لازم نیست
-    const last = s.lastBackupAt ? new Date(s.lastBackupAt).getTime() : 0;
-    const stale = !last || Date.now() - last > 7 * 24 * 3600 * 1000;
-    if (stale) {
-      setTimeout(() => toast(
-        last ? 'هفته‌ای یک‌بار پشتیبان بگیرید؛ آخرین پشتیبان مربوط به بیش از ۷ روز پیش است'
-             : 'هنوز پشتیبانی نگرفته‌اید؛ از بخش «پشتیبان‌گیری» فایل JSON دانلود کنید',
-        'warn', 7000
-      ), 2500);
+    const { maybeAutoWeeklyBackup } = await import('./services/backupService.js');
+    const r = await maybeAutoWeeklyBackup();
+    refreshBackupChip();
+    if (r.created) {
+      toast('پشتیبان هفتگی به‌صورت خودکار دانلود شد', 'success', 5000);
+    } else if (r.reason === 'error') {
+      toast('دانلود خودکار پشتیبان ممکن نشد؛ از بخش «پشتیبان‌گیری» فایل بگیرید', 'warn', 7000);
     }
-  } catch { /* noop */ }
+  } catch (e) {
+    console.warn('پشتیبان خودکار هفتگی:', e);
+  }
 }
 
 /** راهنمای کاربری درون‌برنامه‌ای */
@@ -356,7 +380,7 @@ function openGuide() {
     <div class="alert warn mb-8">${icon('alert')}<div><b>نسیه:</b> مبلغ نسیه در «طلب مشتری» می‌ماند؛ از بخش «مشتریان» با «تسویه حساب» می‌توانید کل طلب یک مشتری را یکجا دریافت و حسابش را صفر کنید.</div></div>
     <div class="alert warn mb-8">${icon('alert')}<div><b>ضایعات و شمارش:</b> از بخش انبار ثبت کنید؛ ارزش ضایعات در سود و زیان لحاظ می‌شود.</div></div>
     <div class="alert success mb-8">${icon('check')}<div><b>آفلاین:</b> پس از یک بار بازدید، برنامه بدون اینترنت هم کار می‌کند و به صفحه اصلی گوشی قابل نصب است.</div></div>
-    <div class="alert info">${icon('backup')}<div><b>پشتیبانی:</b> هفته‌ای یک‌بار از بخش «پشتیبان‌گیری» فایل JSON دانلود و نگه‌داری کنید.</div></div>`;
+    <div class="alert info">${icon('backup')}<div><b>پشتیبانی:</b> پشتیبان خودکار هفتگی به‌صورت پیش‌فرض روشن است (فایل JSON هنگام باز شدن برنامه دانلود می‌شود). وضعیت آخرین پشتیبان همیشه در نوار بالا دیده می‌شود؛ آن را سبز نگه دارید.</div></div>`;
 
   const modal = openModal({ title: 'راهنمای استفاده', content, size: 'wide' });
   content.querySelectorAll('[data-goto]').forEach((b) => b.addEventListener('click', () => {

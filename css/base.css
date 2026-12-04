@@ -171,6 +171,24 @@ svg { flex: none; }
   border-radius: 99px;
 }
 .topbar-spacer { flex: 1; }
+/* چیپ وضعیت پشتیبان‌گیری در نوار بالا */
+.topbar-backup {
+  display: inline-flex; align-items: center; gap: 7px;
+  font-family: inherit; font-size: 12px; font-weight: 700;
+  color: var(--muted);
+  background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: 99px; padding: 4px 12px 4px 10px; cursor: pointer;
+  transition: border-color 0.15s, color 0.15s;
+}
+.topbar-backup:hover { border-color: var(--gold-500); color: var(--gold-text); }
+.topbar-backup-text { white-space: nowrap; }
+.topbar-backup-dot { width: 8px; height: 8px; border-radius: 99px; background: var(--muted); flex: none; }
+.topbar-backup.is-fresh { color: var(--green-700); border-color: rgba(20,80,61,.35); }
+.topbar-backup.is-fresh .topbar-backup-dot { background: #1a7f4e; }
+.topbar-backup.is-stale { color: #b45309; border-color: rgba(180,83,9,.4); background: rgba(180,83,9,.08); }
+.topbar-backup.is-stale .topbar-backup-dot { background: #d97706; }
+.topbar-backup.is-never { color: #b91c1c; border-color: rgba(185,28,28,.4); background: rgba(185,28,28,.07); }
+.topbar-backup.is-never .topbar-backup-dot { background: #dc2626; }
 
 #page {
   padding: 22px;
@@ -202,6 +220,8 @@ svg { flex: none; }
   #page { padding: 14px; }
   #topbar { padding: 0 14px; }
   .topbar-date { display: none; }
+  .topbar-backup-text { display: none; }
+  .topbar-backup { padding: 6px; gap: 0; }
 }
 
 @media (max-width: 560px) {

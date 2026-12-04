@@ -1028,3 +1028,68 @@ html.phone-wide .modal-body { padding: 16px 14px; }
 html.phone-wide #page.has-cart-fab { padding-bottom: 86px; }
 html.phone-wide .table-toolbar { flex-wrap: wrap; }
 html.phone-wide .table-toolbar .search-box { min-width: 100%; max-width: none; }
+
+/* ---------- نقشه‌گرمای ساعت‌های پرفروش ---------- */
+.heatmap {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  overflow-x: auto;
+  padding: 4px 2px 8px;
+}
+.heat-row {
+  display: grid;
+  grid-template-columns: 52px repeat(7, minmax(40px, 1fr));
+  gap: 3px;
+  min-width: 420px;
+}
+.heat-hour {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  padding-inline: 4px;
+}
+.heat-cell {
+  height: 30px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-soft);
+  background: var(--surface-2);
+  border: 1px solid rgba(0,0,0,.04);
+  font-variant-numeric: tabular-nums;
+  cursor: default;
+  transition: transform 0.12s;
+}
+.heat-cell.on:hover { transform: scale(1.12); z-index: 2; position: relative; box-shadow: 0 4px 14px rgba(11,47,36,.18); }
+.heat-cell.head {
+  background: transparent;
+  border: none;
+  height: 22px;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--muted);
+}
+.heat-foot {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+  padding: 10px 2px 2px;
+  border-top: 1px dashed var(--border);
+  margin-top: 4px;
+}
+.heat-legend { display: inline-flex; align-items: center; gap: 8px; }
+.heat-legend-bar {
+  width: 120px;
+  height: 10px;
+  border-radius: 99px;
+  background: linear-gradient(to left, rgba(20,80,61,.12), rgba(20,80,61,.86));
+  border: 1px solid rgba(20,80,61,.25);
+}

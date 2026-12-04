@@ -12,6 +12,74 @@ import {
   currentJalaliMonth, jalaliToDate,
 } from '../core/utils.js';
 
+/* ---------- ساعت‌های پرفروش (نقشه‌گرمای روز × ساعت) ---------- */
+
+/**
+ * محاسبه ماتریس فروش بر اساس روز هفته (شنبه تا جمعه) × ساعت.
+ * @param {string} from 'YYYY-MM-DD' شمسی
+ * @param {string} to 'YYYY-MM-DD' شمسی
+ * @returns {{from:string,to:string,hours:number[],dayNames:string[],cells:Array<Array<{count:number,revenue:number}>>,maxRevenue:number,maxCount:number,peak:{day:string,hour:number,count:number,revenue:number}|null,totalCount:number,totalRevenue:number}}
+ */
+export async function hourlyHeatmap(from, to) {
+  const DAY_IDX = [6, 0, 1, 2, 3, 4, 5]; // شنبه..جمعه — شاخص Date.getDay
+  const DAY_NAMES = ['شنبه', 'یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنجشنبه', 'جمعه'];
+
+  const sales = await db.getAll('sales');
+  const inRange = sales.filter((s) => s.date >= from && s.date <= to);
+
+  const parsed = [];
+  let minHour = 23, maxHour = 0;
+  for (const s of inRange) {
+    const d = s.ts ? new Date(s.ts) : null;
+    let hour = null, weekday = null;
+    if (d && !Number.isNaN(d.getTime())) {
+      hour = d.getHours();
+      weekday = d.getDay();
+    } else {
+      // فروش‌های قدیمی بدون ts: از زمان «HH:MM» و تاریخ استفاده می‌شود
+      const m = /^(\d{1,2}):/.exec(s.time || '');
+      hour = m ? Number(m[1]) : null;
+      try { weekday = jalaliToDate(s.date).getDay(); } catch { weekday = null; }
+    }
+    if (hour == null || weekday == null) continue;
+    parsed.push({ hour, weekday, sale: s });
+    if (hour < minHour) minHour = hour;
+    if (hour > maxHour) maxHour = hour;
+  }
+
+  const startHour = parsed.length ? Math.min(6, minHour) : 6;
+  const endHour = parsed.length ? Math.max(23, maxHour) : 14;
+  const hours = [];
+  for (let h = startHour; h <= endHour; h += 1) hours.push(h);
+
+  const cells = hours.map(() => DAY_IDX.map(() => ({ count: 0, revenue: 0 })));
+  let maxRevenue = 0, maxCount = 0;
+  for (const { hour, weekday, sale } of parsed) {
+    const di = DAY_IDX.indexOf(weekday);
+    const hi = hour - startHour;
+    if (di < 0 || hi < 0 || hi >= hours.length) continue;
+    const c = cells[hi][di];
+    c.count += 1;
+    c.revenue = roundToman(c.revenue + num(sale.total, 0));
+    if (c.revenue > maxRevenue) maxRevenue = c.revenue;
+    if (c.count > maxCount) maxCount = c.count;
+  }
+
+  let peak = null;
+  cells.forEach((row, hi) => row.forEach((c, di) => {
+    if (c.count === 0) return;
+    if (!peak || c.count > peak.count || (c.count === peak.count && c.revenue > peak.revenue)) {
+      peak = { day: DAY_NAMES[di], hour: hours[hi], count: c.count, revenue: c.revenue };
+    }
+  }));
+
+  return {
+    from, to, hours, dayNames: DAY_NAMES, cells, maxRevenue, maxCount, peak,
+    totalCount: parsed.length,
+    totalRevenue: roundToman(parsed.reduce((a, p) => a + num(p.sale.total, 0), 0)),
+  };
+}
+
 /* ---------- داشبورد ---------- */
 
 export async function dashboardData() {

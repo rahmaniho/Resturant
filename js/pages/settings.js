@@ -98,6 +98,7 @@ export async function render(root) {
           <div class="flex mt-16">
             <button class="btn btn-primary" id="save-cash" type="button">ذخیره و ثبت</button>
             <label class="checkbox-row"><input type="checkbox" id="set-recurring" ${s.recurringAuto ? 'checked' : ''} /> ایجاد خودکار هزینه‌های دوره‌ای هنگام باز شدن برنامه</label>
+            <label class="checkbox-row"><input type="checkbox" id="set-backup-auto" ${s.backupAutoWeekly !== false ? 'checked' : ''} /> پشتیبان‌گیری خودکار هفتگی (دانلود فایل پشتیبان، هنگام باز شدن برنامه هر ۷ روز)</label>
           </div>
         </div>
       </div>
@@ -190,7 +191,7 @@ export async function render(root) {
     try {
       const amount = Math.round(num(root.querySelector('#set-cash').value, 0));
       if (amount < 0) throw new Error('مبلغ نمی‌تواند منفی باشد');
-      saveSettings({ initialCash: amount, recurringAuto: root.querySelector('#set-recurring').checked });
+      saveSettings({ initialCash: amount, recurringAuto: root.querySelector('#set-recurring').checked, backupAutoWeekly: root.querySelector('#set-backup-auto').checked });
       const entry = await ensureInitialCash();
       toast(entry ? 'موجودی ابتدای صندوق ثبت شد' : 'تنظیمات صندوق ذخیره شد');
       await render(root);
