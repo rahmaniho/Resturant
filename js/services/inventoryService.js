@@ -4,7 +4,7 @@
 
 import * as db from '../core/db.js';
 import { wacIn, wacOut, wacReverse } from '../core/money.js';
-import { uid, num, normalize, todayJalali, nowTime, addDaysJalali, isValidJalali, roundToman } from '../core/utils.js';
+import { uid, nextTs, num, normalize, todayJalali, nowTime, addDaysJalali, isValidJalali, roundToman } from '../core/utils.js';
 
 export const BASE_UNITS = ['گرم', 'میلی‌لیتر', 'عدد', 'کیلوگرم', 'لیتر'];
 /** عوامل تبدیل نسبت به واحد پایه (کیلوگرم→گرم ۱۰۰۰ و…) — در لایه انتخاب واحد استفاده می‌شود */
@@ -265,7 +265,7 @@ async function applyMovement({ ingredientId, type, signedQty, date, time, refTyp
   const mv = {
     id: uid('mv'), ingredientId, type,
     qty, date, time: time || nowTime(),
-    ts: Date.now(), refType, refId,
+    ts: nextTs(), refType, refId,
     note: String(note || ''),
     value: Math.round(num(val, 0)),
     stockAfter: ing.stock,
@@ -371,7 +371,7 @@ export async function recordFoodWaste({
     portions: q,
     date,
     time: nowTime(),
-    ts: Date.now(),
+    ts: nextTs(),
     refType: 'foodWaste',
     refId: '',
     note: String(reason || '').trim() || `ضایعات ${food.name}`,
@@ -391,16 +391,18 @@ export async function recordFoodWaste({
       const baseQty = Number((line.baseQty * q).toFixed(4));
       if (baseQty <= 0) continue;
       const out = wacOut({ stock: num(ing.stock, 0), wac: num(ing.wac, 0) }, -baseQty);
-      ops.push({ store: 'ingredients', value: { ...ing, stock: out.stock, wac: out.wac, updatedAt: Date.now() } });
+      const stockAfter = Math.max(0, Number(out.stock.toFixed(4)));
+      ops.push({ store: 'ingredients', value: { ...ing, stock: stockAfter, wac: out.wac, updatedAt: Date.now() } });
       ops.push({
         store: 'movements',
         value: {
           id: uid('mv'), ingredientId: ing.id, type: 'out',
-          qty: -baseQty, date, time: mv.time, ts: Date.now(),
+          qty: -baseQty, date, time: mv.time, ts: nextTs(),
           refType: 'foodWaste', refId: mv.id,
           note: `مواد مصرفی ضایعات ${food.name}`,
-          value: out.value, stockAfter: out.stock,
+          value: out.value, stockAfter,
           wacAfter: Number(out.wac.toFixed(4)),
+          clampedQty: Math.max(0, Number((-out.stock).toFixed(4))),
         },
       });
     }

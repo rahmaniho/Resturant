@@ -164,6 +164,59 @@ export async function cardTerminalsFlow(from, to) {
   return cardTerminalsOfSales(sales);
 }
 
+/**
+ * گزارش صندوق یک بازه: مانده ابتدای دوره، ورودی/خروجی به تفکیک دسته،
+ * گردش روزانه، تفکیک کارت‌خوان‌ها و مانده پایان دوره.
+ * (همان قاعده مانده صندوق: اسناد excludeFromCashbox نادیده گرفته می‌شوند)
+ */
+export async function cashReport(from, to) {
+  const entries = (await db.getAll('cashEntries')).filter((e) => !e.excludeFromCashbox);
+  const inRange = (d) => (!from || d >= from) && (!to || d <= to);
+  const signed = (e) => (e.type === 'in' ? num(e.amount, 0) : -num(e.amount, 0));
+
+  const opening = roundToman(entries.filter((e) => from && e.date < from).reduce((s, e) => s + signed(e), 0));
+  const rows = entries.filter((e) => inRange(e.date));
+
+  const byCategory = (type) => {
+    const map = new Map();
+    for (const e of rows) {
+      if (e.type !== type) continue;
+      const key = e.category || 'سایر';
+      map.set(key, (map.get(key) || 0) + num(e.amount, 0));
+    }
+    return [...map.entries()]
+      .map(([name, amount]) => ({ name, amount: roundToman(amount) }))
+      .sort((a, b) => b.amount - a.amount);
+  };
+
+  const inTotal = roundToman(rows.filter((e) => e.type === 'in').reduce((s, e) => s + num(e.amount, 0), 0));
+  const outTotal = roundToman(rows.filter((e) => e.type === 'out').reduce((s, e) => s + num(e.amount, 0), 0));
+  const net = roundToman(inTotal - outTotal);
+
+  const dayMap = new Map();
+  for (const e of rows) {
+    const cur = dayMap.get(e.date) || { date: e.date, in: 0, out: 0 };
+    if (e.type === 'in') cur.in += num(e.amount, 0);
+    else cur.out += num(e.amount, 0);
+    dayMap.set(e.date, cur);
+  }
+  const byDay = [...dayMap.values()]
+    .map((d) => ({ date: d.date, in: roundToman(d.in), out: roundToman(d.out), net: roundToman(d.in - d.out) }))
+    .sort((a, b) => a.date.localeCompare(b.date));
+
+  return {
+    from, to,
+    opening,
+    inTotal, outTotal, net,
+    closing: roundToman(opening + net),
+    byCategoryIn: byCategory('in'),
+    byCategoryOut: byCategory('out'),
+    byDay,
+    terminals: await cardTerminalsFlow(from, to),
+    count: rows.length,
+  };
+}
+
 /** گردش نقدی یک بازه: {in, out, net} */
 export async function cashFlow(from, to) {
   const rows = await listCashEntries({ from, to });

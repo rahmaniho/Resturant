@@ -6,7 +6,7 @@ import * as db from '../core/db.js';
 import { toBaseQty } from './inventoryService.js';
 import { reversePurchaseLine } from './inventoryService.js';
 import { wacIn } from '../core/money.js';
-import { uid, num, todayJalali, nowTime, roundToman } from '../core/utils.js';
+import { uid, nextTs, num, todayJalali, nowTime, roundToman } from '../core/utils.js';
 
 /* ---------- تأمین‌کنندگان ---------- */
 
@@ -149,7 +149,7 @@ export async function createPurchase({
       store: 'movements',
       value: {
         id: uid('mv'), ingredientId: ing.id, type: 'in',
-        qty: line.qtyBase, date, time: purchase.time, ts: Date.now(),
+        qty: line.qtyBase, date, time: purchase.time, ts: nextTs(),
         refType: 'purchase', refId: purchase.id,
         note: `خرید ${purchase.supplierName}`,
         value: line.total, stockAfter: ing.stock,
@@ -217,7 +217,7 @@ export async function deletePurchase(id) {
         store: 'movements',
         value: {
           id: uid('mv'), ingredientId: line.ingredientId, type: 'out',
-          qty: -line.qtyBase, date: before.date, time: nowTime(), ts: Date.now(),
+          qty: -line.qtyBase, date: before.date, time: nowTime(), ts: nextTs(),
           refType: 'purchaseReversal', refId: before.id,
           note: `انصراف خرید ${before.supplierName}`,
           value: -line.total, stockAfter: ing.stock,

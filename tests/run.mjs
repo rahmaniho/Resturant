@@ -1443,6 +1443,64 @@ await test('گزارش روزانه: ریز کارت‌خوان به تفکیک 
   assert.ok(d.payments.cardByTerminal.some((t) => t.name === 'بیرون‌بر'), 'دستگاه «بیرون‌بر» در گزارش نیست');
 });
 
+await test('cashReport: مانده ابتدا/پایان، تفکیک دسته‌ها و گردش روزانه', async () => {
+  const cash = await import('../js/services/cashService.js');
+  const today = U.todayJalali();
+  const r = await cash.cashReport('1300-01-01', today);
+  const bal = await cash.cashBalance();
+
+  assert.equal(r.opening, 0, `opening=${r.opening}`);
+  assert.equal(r.closing, bal, `closing=${r.closing} balance=${bal}`);
+  assert.equal(r.inTotal - r.outTotal, r.net, 'net باید ورودی − خروجی باشد');
+  assert.equal(r.byCategoryIn.reduce((a, x) => a + x.amount, 0), r.inTotal, 'جمع دسته‌های ورودی');
+  assert.equal(r.byCategoryOut.reduce((a, x) => a + x.amount, 0), r.outTotal, 'جمع دسته‌های خروجی');
+  assert.equal(r.byDay.reduce((a, d) => a + d.in, 0), r.inTotal, 'جمع روزانه ورودی');
+  assert.equal(r.byDay.reduce((a, d) => a + d.out, 0), r.outTotal, 'جمع روزانه خروجی');
+  assert.ok(r.byCategoryIn.some((x) => x.name === 'فروش نقدی'), 'دسته «فروش نقدی» در گزارش نیست');
+  assert.ok(r.byCategoryIn.some((x) => x.name === 'فروش کارت‌خوان'), 'دسته «فروش کارت‌خوان» در گزارش نیست');
+
+  const terms = await cash.cardTerminalsFlow('1300-01-01', today);
+  assert.deepEqual(r.terminals.map((t) => [t.name, t.amount]), terms.map((t) => [t.name, t.amount]), 'تفکیک کارت‌خوان‌ها');
+});
+
+await test('cashReport: بازه یک‌روزه، مانده ابتدای همان روز را درست می‌سازد', async () => {
+  const cash = await import('../js/services/cashService.js');
+  const today = U.todayJalali();
+  const r = await cash.cashReport(today, today);
+  const bal = await cash.cashBalance();
+  assert.equal(r.closing, bal, `closing=${r.closing} balance=${bal}`);
+  const flow = await cash.cashFlow(today, today);
+  assert.equal(r.opening, bal - flow.net, `opening=${r.opening}`);
+  assert.equal(r.byDay.length <= 1, true, `روزها=${r.byDay.length}`);
+});
+
+await test('UI صندوق: مودال گزارش صندوق با بازه، میان‌بر امروز و خروجی‌ها', async () => {
+  await app.navigate('cashbox');
+  await new Promise((r) => setTimeout(r, 320));
+  const page = document.getElementById('page');
+  const btn = page.querySelector('#btn-report');
+  assert.ok(btn, 'دکمه «گزارش صندوق» در نوار ابزار نیست');
+  btn.click();
+  await new Promise((r) => setTimeout(r, 320));
+
+  const body = document.querySelector('#cr-body');
+  assert.ok(body, 'بدنه گزارش باز نشد');
+  assert.ok(body.textContent.includes('مانده ابتدای دوره'), `KPI گزارش: ${body.textContent.slice(0, 120)}`);
+  assert.ok(body.textContent.includes('ورودی‌ها به تفکیک دسته'), 'جدول دسته‌های ورودی نیست');
+  assert.ok(body.textContent.includes('خروجی‌ها به تفکیک دسته'), 'جدول دسته‌های خروجی نیست');
+  assert.ok(document.querySelector('.modal [data-pdf]'), 'دکمه PDF نیست');
+  assert.ok(document.querySelector('.modal [data-print]'), 'دکمه چاپ نیست');
+  assert.ok(document.querySelector('.modal [data-excel]'), 'دکمه اکسل نیست');
+
+  document.querySelector('.modal [data-quick="today"]').click();
+  await new Promise((r) => setTimeout(r, 320));
+  assert.equal(document.querySelector('#cr-from').value, U.todayJalali(), `from=${document.querySelector('#cr-from').value}`);
+
+  document.querySelector('.modal [data-cancel]').click();
+  document.querySelectorAll('.modal-backdrop').forEach((el) => el.remove());
+  assert.ok(!document.querySelector('.modal-backdrop'), 'مودال بسته نشد');
+});
+
 await test('صفحه دخل و صندوق: کارت تفکیک کارت‌خوان‌ها با مبلغ هر دستگاه', async () => {
   await app.navigate('cashbox');
   await new Promise((r) => setTimeout(r, 350));
@@ -2819,6 +2877,22 @@ await test('ensureNoNegativeStock: منفی‌های قدیمی روی صفر م
 
   const all = await inv.listIngredients();
   assert.ok(all.every((i) => U.num(i.stock, 0) >= 0), 'هیچ موجودی منفی نباید بماند');
+});
+
+await test('حرکت‌های پشت‌سرهم: زمان یکتا و بررسی سلامت بدون خطا', async () => {
+  const ing = await inv.addIngredient({ name: 'ماده زمان یکتا', baseUnit: 'عدد', minStock: 0 });
+  await inv.manualIn({ ingredientId: ing.id, qty: 5, unit: 'عدد' });
+  await inv.manualOut({ ingredientId: ing.id, qty: 7, unit: 'عدد' }); // موجودی روی صفر می‌ماند
+  await inv.manualIn({ ingredientId: ing.id, qty: 3, unit: 'عدد' });
+
+  const mvs = await inv.listMovements({ ingredientId: ing.id });
+  assert.equal(new Set(mvs.map((m) => m.ts)).size, mvs.length, 'زمان حرکت‌ها باید یکتا (صعودی) باشد');
+  const stored = await db.get('ingredients', ing.id);
+  assert.equal(stored.stock, 3, `stock=${stored.stock}`);
+
+  const res = await integMod.runIntegrityCheck();
+  const issue = res.issues.filter((i) => i.category === 'stock' && i.label.includes('ماده زمان یکتا'));
+  assert.deepEqual(issue, [], 'بررسی سلامت نباید خطا بدهد');
 });
 
 await test('UI: موجودی صفر بدون برچسب کسری و کمبود فقط نسبت به حد بحرانی', async () => {

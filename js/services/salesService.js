@@ -6,7 +6,7 @@ import * as db from '../core/db.js';
 import { getRecipe } from './recipeService.js';
 import { toBaseQty } from './inventoryService.js';
 import { validatePayments } from '../core/money.js';
-import { uid, num, todayJalali, nowTime, roundToman, normalize } from '../core/utils.js';
+import { uid, nextTs, num, todayJalali, nowTime, roundToman, normalize } from '../core/utils.js';
 
 /**
  * پاک‌سازی و اعتبارسنجی تفکیک مبلغ کارت‌خوان بین دستگاه‌ها.
@@ -180,7 +180,7 @@ export async function createSale(input) {
       store: 'movements',
       value: {
         id: uid('mv'), ingredientId: ing.id, type: 'out',
-        qty: -qty, date, time: sale.time, ts: Date.now(),
+        qty: -qty, date, time: sale.time, ts: nextTs(),
         refType: 'sale', refId: sale.id,
         note: `فروش ${sale.items.map((i) => i.foodName).join('، ').slice(0, 60)}`,
         value, stockAfter: newStock, wacAfter: Number(newWac.toFixed(4)),
@@ -446,7 +446,7 @@ export async function deleteSale(id) {
       store: 'movements',
       value: {
         id: uid('mv'), ingredientId: ingId, type: 'in',
-        qty: qtyBack, date: sale.date, time: nowTime(), ts: Date.now(),
+        qty: qtyBack, date: sale.date, time: nowTime(), ts: nextTs(),
         refType: 'saleReversal', refId: sale.id,
         note: `انصراف فروش ${sale.items.map((i) => i.foodName).join('، ').slice(0, 50)}`,
         value: Math.round(qtyBack * num(ing.wac, 0)),
