@@ -1093,3 +1093,108 @@ html.phone-wide .table-toolbar .search-box { min-width: 100%; max-width: none; }
   background: linear-gradient(to left, rgba(20,80,61,.12), rgba(20,80,61,.86));
   border: 1px solid rgba(20,80,61,.25);
 }
+
+/* ---------- داشبورد: کاشی هدف فروش روزانه ---------- */
+.goal-tile {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 14px 18px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+.goal-ring-wrap { position: relative; width: 84px; height: 84px; flex: none; }
+.goal-ring { width: 84px; height: 84px; transform: rotate(-90deg); }
+.ring-bg { fill: none; stroke: var(--surface-2); stroke-width: 9; }
+.ring-fg {
+  fill: none; stroke: var(--green-700); stroke-width: 9; stroke-linecap: round;
+  transition: stroke-dashoffset 0.9s cubic-bezier(.2,.7,.3,1);
+}
+.goal-tile.done .ring-fg { stroke: var(--gold-500); }
+.goal-pct {
+  position: absolute; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 19px; font-weight: 800; color: var(--green-800);
+  font-variant-numeric: tabular-nums; direction: ltr;
+}
+.goal-tile.done .goal-pct { color: var(--gold-text); }
+.goal-pct-sign { font-size: 12px; margin-inline-start: 1px; }
+.goal-info { flex: 1 1 240px; min-width: 200px; }
+.goal-title { font-size: 13px; font-weight: 800; color: var(--muted); margin-bottom: 2px; }
+.goal-numbers { font-size: 15px; }
+.goal-numbers b { font-size: 19px; font-variant-numeric: tabular-nums; }
+.goal-foot { font-size: 12px; margin-top: 4px; }
+.goal-vs {
+  flex: 0 0 240px; min-width: 200px;
+  border-inline-start: 1px dashed var(--border);
+  padding-inline-start: 18px;
+}
+.vs-label { font-size: 11.5px; font-weight: 800; color: var(--muted); margin-bottom: 6px; }
+.vs-row {
+  display: flex; justify-content: space-between; gap: 12px;
+  font-size: 12.5px; padding: 2px 0; font-variant-numeric: tabular-nums;
+}
+.vs-delta { font-size: 13px; font-weight: 800; margin-top: 5px; font-variant-numeric: tabular-nums; }
+.vs-delta.up { color: #1a7f4e; }
+.vs-delta.down { color: #b91c1c; }
+.goal-tile.unset .goal-numbers { font-size: 13px; }
+
+/* ---------- نوار سن طلب نسیه ---------- */
+.aging-strip {
+  display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-inline-start: 4px solid var(--gold-500);
+  border-radius: 14px;
+  box-shadow: var(--shadow-sm);
+  padding: 10px 16px;
+  margin-bottom: 16px;
+  cursor: pointer;
+  transition: border-color .15s;
+}
+.aging-strip:hover, .aging-strip:focus-visible { border-color: var(--gold-500); outline: none; }
+.aging-head { display: inline-flex; align-items: center; gap: 8px; font-weight: 800; font-size: 13px; color: var(--gold-text); white-space: nowrap; }
+.aging-buckets { display: flex; gap: 8px; flex-wrap: wrap; }
+.aging-pill {
+  font-size: 12px; font-weight: 800; border-radius: 99px;
+  padding: 3px 12px; font-variant-numeric: tabular-nums;
+}
+.aging-pill.fresh { background: rgba(26,127,78,.12); color: #1a7f4e; }
+.aging-pill.mid { background: rgba(217,119,6,.14); color: #b45309; }
+.aging-pill.old { background: rgba(220,38,38,.10); color: #b91c1c; }
+.aging-total { margin-inline-start: auto; font-weight: 800; font-size: 14px; }
+.aging-go { font-size: 12.5px; font-weight: 800; color: var(--green-700); white-space: nowrap; }
+
+/* ---------- داشبورد: اسکلتون بارگذاری ---------- */
+.skel {
+  border-radius: 14px;
+  background: linear-gradient(90deg, var(--surface-2) 25%, var(--surface) 50%, var(--surface-2) 75%);
+  background-size: 200% 100%;
+  animation: skel-shimmer 1.4s infinite;
+}
+.skel-title { width: 260px; height: 26px; }
+.skel-btn { width: 150px; height: 40px; border-radius: 99px; }
+.skel-goal { height: 112px; margin-bottom: 16px; }
+.skel-kpi { height: 96px; }
+.skel-card { height: 260px; }
+@keyframes skel-shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .skel { animation: none; } .ring-fg { transition: none; } }
+
+/* ---------- ردیف‌های کلیک‌پذیر و پاورقی داشبورد ---------- */
+.row-click { cursor: pointer; }
+.row-click:hover { background: var(--surface-2); }
+.dash-foot {
+  display: flex; justify-content: center; align-items: center; gap: 10px;
+  flex-wrap: wrap;
+  color: var(--muted); font-size: 12px;
+  padding: 18px 0 6px;
+}
+.dash-foot .dot { opacity: .6; }
+
+@media (max-width: 992px) {
+  .goal-vs { flex: 1 1 100%; border-inline-start: none; border-top: 1px dashed var(--border); padding-inline-start: 0; padding-top: 12px; }
+}

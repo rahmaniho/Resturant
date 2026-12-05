@@ -83,6 +83,20 @@ export async function render(root) {
         </div>
 
         <div class="card">
+          <div class="card-title">${icon('chart')} هدف فروش روزانه</div>
+          <div class="form-grid">
+            <div class="field" style="grid-column:1/-1">
+              <label for="set-goal">هدف فروش هر روز (تومان)</label>
+              <input class="input num" id="set-goal" dir="ltr" value="${s.dailySalesGoal ? fmtMoney(s.dailySalesGoal) : ''}" placeholder="۱۰٬۰۰۰٬۰۰۰" inputmode="decimal" />
+              <span class="hint">رینگ پیشرفت روزانه روی داشبورد با این مبلغ پر می‌شود. خالی یا صفر = بدون رینگ</span>
+            </div>
+          </div>
+          <div class="flex mt-16">
+            <button class="btn btn-primary" id="save-goal" type="button">ذخیره هدف</button>
+          </div>
+        </div>
+
+        <div class="card">
           <div class="card-title">${icon('wallet')} صندوق</div>
           <div class="form-grid">
             <div class="field">
@@ -185,6 +199,13 @@ export async function render(root) {
     syncBrandLogo();
     toast('لوگو حذف شد');
     await render(document.getElementById('page'));
+  });
+
+  root.querySelector('#save-goal')?.addEventListener('click', () => {
+    const goal = Math.max(0, Math.round(num(root.querySelector('#set-goal').value, 0)));
+    saveSettings({ dailySalesGoal: goal });
+    toast(goal ? 'هدف فروش روزانه ذخیره شد' : 'هدف فروش روزانه حذف شد');
+    render(root);
   });
 
   root.querySelector('#save-cash').addEventListener('click', async () => {

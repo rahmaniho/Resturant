@@ -621,6 +621,17 @@ await test('گزارش مقایسه‌ای — بازه فعلی در برابر
   assert.equal(cmp.curr.net, pnl.profit.net);
 });
 
+await test('داشبورد: مقایسه با دیروزِ همین ساعت و سن نسیه سازگارند', async () => {
+  const d = await rep.dashboardData();
+  const a = d.creditAging;
+  assert.equal(a.fresh + a.mid + a.old, a.total, 'کلاس‌های سن نسیه جمع نمی‌شوند');
+  assert.equal(a.total, d.creditReceivable, 'مجموع سن نسیه باید برابر طلب نسیه کل باشد');
+  assert.ok(a.count >= 0 && a.fresh >= 0 && a.mid >= 0 && a.old >= 0);
+  assert.equal(typeof d.vsYesterday.deltaPct, 'number');
+  assert.ok(d.vsYesterday.yesterdayPartial >= 0);
+  assert.ok(d.latestSaleAt === null || (d.latestSaleAt.ts || 0) >= 0);
+});
+
 await test('ساعت‌های پرفروش: ماتریس روز × ساعت، فروش بدون ts (قدیمی) و پیک', async () => {
   const dbMod = await import('../js/core/db.js');
   const D = '1406-02-01';
@@ -812,6 +823,26 @@ await test('ناوبری به همه صفحات بدون خطا', async () => {
     assert.ok(!page.innerHTML.includes('خطا در نمایش صفحه'), `${route.path}: ${page.textContent.slice(0, 120)}`);
     assert.ok(page.innerHTML.length > 100, `${route.path} خالی است`);
     assert.equal(document.getElementById('page-title').textContent, route.title);
+  }
+});
+
+await test('داشبورد: رینگ هدف روزانه و حالت بدون هدف', async () => {
+  const setMod = await import('../js/core/settings.js');
+  const orig = setMod.getSettings().dailySalesGoal;
+  try {
+    setMod.saveSettings({ dailySalesGoal: 50000000 });
+    await app.navigate('dashboard');
+    await new Promise((r) => setTimeout(r, 350));
+    assert.ok(document.querySelector('.goal-ring'), 'رینگ هدف در داشبورد نیست');
+    assert.ok((document.querySelector('.goal-pct')?.textContent || '').length > 0, 'درصد رینگ خالی است');
+    setMod.saveSettings({ dailySalesGoal: 0 });
+    await app.navigate('dashboard');
+    await new Promise((r) => setTimeout(r, 350));
+    assert.ok(document.querySelector('#btn-set-goal'), 'حالت بدون هدف با دکمه تنظیم نمایش داده نشد');
+  } finally {
+    setMod.saveSettings({ dailySalesGoal: orig });
+    await app.navigate('dashboard');
+    await new Promise((r) => setTimeout(r, 200));
   }
 });
 

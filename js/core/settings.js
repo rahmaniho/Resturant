@@ -18,6 +18,7 @@ export const DEFAULT_SETTINGS = {
   expenseCategories: ['اجاره', 'حقوق', 'قبوض', 'حمل‌ونقل', 'تعمیرات', 'لوازم آشپزخانه', 'بهداشتی', 'متفرقه'],
   cardTerminals: [], // دستگاه‌های کارتخوان تعریف‌شده توسط مدیر
   recurringAuto: true, // ایجاد خودکار هزینه‌های دوره جاری
+  dailySalesGoal: 0, // هدف فروش روزانه (تومان) — ۰ یعنی تعیین نشده
   backupAutoWeekly: true, // پشتیبان‌گیری خودکار هفتگی (دانلود فایل هنگام باز شدن برنامه)
   lowStockAlerts: true,
   expiryAlertDays: 7,
