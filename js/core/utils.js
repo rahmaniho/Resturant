@@ -103,6 +103,14 @@ export function escapeHtml(s) {
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
+/** مُهر زمانی یکتا و صعودی (برای ترتیب قطعی حرکات انبار) */
+let lastTs = 0;
+export function nextTs() {
+  const now = Date.now();
+  lastTs = now > lastTs ? now : lastTs + 1;
+  return lastTs;
+}
+
 export function uid(prefix = '') {
   let r;
   try {

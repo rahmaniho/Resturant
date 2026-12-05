@@ -57,6 +57,13 @@ export async function render(root) {
 
 let lastData = null;
 
+/** تفکیک مبلغ کارت‌خوان در یک خط (فقط وقتی بیش از یک دستگاه باشد) */
+function cardTerminalInline(list) {
+  const rows = (list || []).filter((t) => num(t.amount, 0) > 0);
+  if (rows.length < 2) return '';
+  return ` <small class="text-muted">(${rows.map((t) => `${escapeHtml(t.name)} ${fmtMoney(t.amount)}`).join(' · ')})</small>`;
+}
+
 async function load() {
   const area = document.getElementById('daily-area');
   const d = await dailyReport(date);
@@ -84,8 +91,11 @@ async function load() {
           <div class="card-title">خلاصه مالی روز</div>
           <div class="summary-rows">
             <div class="s-row"><span class="label">نقدی</span><span class="mono-num">${fmtMoney(d.payments.cash)}</span></div>
-            <div class="s-row"><span class="label">کارت‌خوان</span><span class="mono-num">${fmtMoney(d.payments.card)}</span></div>
+            <div class="s-row"><span class="label">کارت‌خوان</span><span class="mono-num">${fmtMoney(d.payments.card)}${cardTerminalInline(d.payments.cardByTerminal)}</span></div>
             <div class="s-row"><span class="label">نسیه</span><span class="mono-num">${fmtMoney(d.payments.credit)}</span></div>
+            <div class="s-row"><span class="label">دریافت نسیه امروز — نقدی</span><span class="mono-num text-success">+${fmtMoney(d.creditReceived.cash)}</span></div>
+            <div class="s-row"><span class="label">دریافت نسیه امروز — کارتخوان</span><span class="mono-num text-success">+${fmtMoney(d.creditReceived.card)}</span></div>
+            <div class="s-row"><span class="label">دریافت نسیه امروز — انتقال به حساب</span><span class="mono-num text-success">+${fmtMoney(d.creditReceived.transfer)}</span></div>
             <div class="s-row sub"><span class="label">درآمد</span><span class="mono-num">${fmtMoney(d.revenue)}</span></div>
             <div class="s-row"><span class="label">بهای تمام‌شده</span><span class="mono-num text-danger">−${fmtMoney(d.cogs)}</span></div>
             <div class="s-row"><span class="label">ضایعات</span><span class="mono-num text-danger">−${fmtMoney(d.wasteValue)}</span></div>
@@ -105,8 +115,9 @@ async function load() {
           ${d.wasteMovs.length ? `
             <div class="card-title mt-16" style="font-size:13.5px">جزئیات ضایعات</div>
             <div class="tbl-scroll"><table class="data" style="min-width:440px">
+              <thead><tr><th>شرح</th><th class="num">مقدار</th><th class="num">ارزش (تومان)</th></tr></thead>
               <tbody>${d.wasteMovs.map((w) => `
-                <tr><td>${escapeHtml(w.note)}</td><td class="num">${fmtQty(Math.abs(w.qty))}</td><td class="num">${fmtMoney(Math.abs(w.value))}</td></tr>`).join('')}
+                <tr><td>${escapeHtml(w.note)}${w.kind === 'food' ? ` <span class="badge gold">غذای پخته</span>` : ''}</td><td class="num">${w.kind === 'food' ? `${fmtQty(Math.abs(w.qty))} پرس` : fmtQty(Math.abs(w.qty))}</td><td class="num">${fmtMoney(Math.abs(w.value))}</td></tr>`).join('')}
               </tbody>
             </table></div>` : ''}
         </div>
@@ -184,6 +195,7 @@ function exportExcel() {
       { item: 'سود خالص', value: d.profit.net },
       { item: 'نقدی', value: d.payments.cash },
       { item: 'کارت‌خوان', value: d.payments.card },
+      ...(d.payments.cardByTerminal || []).map((t) => ({ item: `کارت‌خوان — ${t.name}`, value: t.amount })),
       { item: 'نسیه', value: d.payments.credit },
       { item: 'ورودی صندوق', value: d.cashflow.in },
       { item: 'خروجی صندوق', value: d.cashflow.out },
@@ -215,7 +227,14 @@ async function exportPdf() {
         rows: [
           ['نقدی دریافتی', money(d.payments.cash)],
           ['کارت‌خوان', money(d.payments.card)],
+          ...((d.payments.cardByTerminal || []).length > 1
+            ? [['تفکیک کارت‌خوان‌ها', (d.payments.cardByTerminal || []).map((t) => `${t.name}: ${money(t.amount)}`).join(' · ')]]
+            : []),
           ['نسیه', money(d.payments.credit)],
+          ['دریافت نسیه — نقدی', d.creditReceived.cash ? `+${money(d.creditReceived.cash)}` : '۰'],
+          ['دریافت نسیه — کارتخوان', d.creditReceived.card ? `+${money(d.creditReceived.card)}` : '۰'],
+          ['دریافت نسیه — انتقال به حساب', d.creditReceived.transfer ? `+${money(d.creditReceived.transfer)}` : '۰'],
+          ['مجموع دریافت نسیه', money(d.creditReceived.total)],
           ['درآمد', money(d.revenue)],
           ['بهای تمام‌شده', `−${money(d.cogs)}`],
           ['ضایعات', `−${money(d.wasteValue)}`],

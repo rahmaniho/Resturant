@@ -31,17 +31,33 @@ export async function runIntegrityCheck() {
   };
 
   /* ---------- ۱) موجودی مواد اولیه در برابر گردش انبار ---------- */
-  const ledger = new Map();
-  for (const m of movs) {
-    ledger.set(m.ingredientId, (ledger.get(m.ingredientId) || 0) + num(m.qty, 0));
+  // موجودی هرگز منفی نمی‌شود؛ پس گردش را به ترتیب قطعی (زمان یکتا) بازپخش می‌کنیم و در صفر می‌بریم.
+  // اگر برای یک ماده چند حرکت با زمان یکسان ثبت شده باشد (داده قدیمی)، ترتیب قطعی نیست و
+  // به‌جای اعلام خطا، فقط علامت‌گذاری می‌کنیم تا مقدار درست خراب نشود.
+  const ordered = [...movs]
+    .filter((m) => m.ingredientId)
+    .sort((a, b) => (num(a.ts, 0) - num(b.ts, 0)) || String(a.id).localeCompare(String(b.id)));
+  const ledger = new Map(); // ingredientId -> { stock, tie, lastTs }
+  for (const m of ordered) {
+    const cur = ledger.get(m.ingredientId) || { stock: 0, tie: false, lastTs: null };
+    const ts = num(m.ts, 0);
+    const tie = cur.tie || (cur.lastTs != null && cur.lastTs === ts);
+    const next = Math.max(0, Number((cur.stock + num(m.qty, 0)).toFixed(4)));
+    ledger.set(m.ingredientId, { stock: next, tie, lastTs: ts });
   }
   for (const ing of ings) {
-    const sum = Number((ledger.get(ing.id) || 0).toFixed(3));
+    const entry = ledger.get(ing.id) || null;
+    const expected = entry ? Number(entry.stock.toFixed(3)) : null;
+    const tie = !!entry?.tie;
     const stored = Number(num(ing.stock, 0).toFixed(3));
-    if (Math.abs(sum - stored) > 1e-6) {
+    if (stored < 0) {
       add('error', 'stock',
-        `موجودی «${ing.name}» ناهماهنگ است: ثبت‌شده ${stored} ← گردش ${sum} ${ing.baseUnit}`,
-        { type: 'stock', ingredientId: ing.id, value: sum }, true);
+        `موجودی «${ing.name}» منفی است (${stored} ${ing.baseUnit}) — باید صفر شود`,
+        { type: 'stock', ingredientId: ing.id, value: 0 }, true);
+    } else if (expected != null && !tie && Math.abs(expected - stored) > 1e-6) {
+      add('error', 'stock',
+        `موجودی «${ing.name}» ناهماهنگ است: ثبت‌شده ${stored} ← گردش ${expected} ${ing.baseUnit}`,
+        { type: 'stock', ingredientId: ing.id, value: expected }, true);
     }
     if (num(ing.minStock, 0) < 0) add('warn', 'stock', `حداقل موجودی «${ing.name}» منفی است`);
   }
@@ -172,7 +188,9 @@ export async function fixIssues(issues) {
     if (f.type === 'stock') {
       const ing = await db.get('ingredients', f.ingredientId);
       if (!ing) continue;
-      ops.push({ store: 'ingredients', value: { ...ing, stock: f.value, updatedAt: Date.now() } });
+      const next = { ...ing, stock: Math.max(0, num(f.value, 0)), updatedAt: Date.now() };
+      delete next.deficit;
+      ops.push({ store: 'ingredients', value: next });
       fixed += 1;
     } else if (f.type === 'creditRemaining') {
       const sale = await db.get('sales', f.saleId);

@@ -7,6 +7,8 @@ import {
   createPurchase, listPurchases, deletePurchase, paySupplier,
 } from '../services/purchaseService.js';
 import { listIngredients, unitsFor } from '../services/inventoryService.js';
+import { listPartners } from '../services/partnerService.js';
+import { listStaff } from '../services/personnelService.js';
 import {
   icon, toast, confirmDialog, buildTable, emptyState, openModal,
   fieldText, fieldNum, fieldTextarea, fieldSelect, fieldDate,
@@ -25,6 +27,8 @@ export async function render(root) {
     sups: await listSuppliers(),
     ings: await listIngredients(),
     purchases: await listPurchases(),
+    partners: await listPartners(),
+    staff: await listStaff(),
   };
 
   const totalDebt = ctx.sups.reduce((s, x) => s + num(x.debt, 0), 0);
@@ -84,9 +88,11 @@ function renderPurchases(el) {
     columns: [
       { key: 'date', label: 'تاریخ', cls: 'num', width: '95px' },
       { key: 'supplierName', label: 'تأمین‌کننده' },
+      { key: 'buyerText', label: 'خریدار' },
       { key: 'linesText', label: 'اقلام' },
       { key: 'totalText', label: 'کل', cls: 'num' },
       { key: 'paidText', label: 'پرداخت', cls: 'num' },
+      { key: 'sourceText', label: 'منبع پرداخت' },
       { key: 'remainText', label: 'بدهی', cls: 'num', render: (r) => (r.remaining > 0 ? `<b class="text-danger">${fmtMoney(r.remaining)}</b>` : '—') },
     ],
     rows: ctx.purchases.map((p) => ({
@@ -95,8 +101,14 @@ function renderPurchases(el) {
       totalText: fmtMoney(p.total),
       paidText: fmtMoney(p.paid),
       remainText: fmtMoney(p.remaining),
+      buyerText: p.buyer?.name || '—',
+      sourceText: p.paymentSource === 'partner-capital' || p.paymentSource === 'personal-capital'
+        ? `حساب شخصی: ${p.partnerName || '—'} (سرمایه)`
+        : p.paymentSource === 'partner-loan' || p.paymentSource === 'personal-loan'
+          ? `حساب شخصی: ${p.partnerName || '—'} (بدهی)`
+          : 'صندوق کسب‌وکار',
     })),
-    searchKeys: ['supplierName', 'linesText', 'note'],
+    searchKeys: ['supplierName', 'linesText', 'note', 'buyerText'],
     excel: { filename: `purchases-${todayJalali()}`, sheetName: 'خریدها' },
     rowActions: (r) => `
       <div class="row-actions">
@@ -122,6 +134,14 @@ function renderPurchases(el) {
       <div class="summary-rows mb-16">
         <div class="s-row"><span class="label">تأمین‌کننده</span><span>${escapeHtml(p.supplierName)}</span></div>
         <div class="s-row"><span class="label">تاریخ</span><span>${escapeHtml(p.date)} — ${toFa(p.time)}</span></div>
+        <div class="s-row"><span class="label">خریدار</span><span>${escapeHtml(p.buyer?.name || '—')}</span></div>
+        <div class="s-row"><span class="label">منبع تأمین مبلغ</span><span>${
+          p.paymentSource === 'personal-capital' || p.paymentSource === 'partner-capital'
+            ? `حساب شخصی — ${escapeHtml(p.partnerName || '—')} (افزوده به سرمایه)`
+            : p.paymentSource === 'personal-loan' || p.paymentSource === 'partner-loan'
+              ? `حساب شخصی — ${escapeHtml(p.partnerName || '—')} (بدهی کسب‌وکار)`
+              : 'صندوق کسب‌وکار (نقدی)'
+        }</span></div>
         ${p.note ? `<div class="s-row"><span class="label">یادداشت</span><span>${escapeHtml(p.note)}</span></div>` : ''}
       </div>
       <div class="table-wrap">
@@ -263,7 +283,20 @@ function purchaseModal() {
     <div class="form-grid">
       ${fieldSelect({ id: 'pu-sup', label: 'تأمین‌کننده', options: ctx.sups.map((s) => ({ value: s.id, label: s.name })), placeholder: 'بدون تأمین‌کننده' })}
       ${fieldDate({ id: 'pu-date', label: 'تاریخ خرید', value: todayJalali() })}
+      ${fieldSelect({ id: 'pu-buyer', label: 'خریدار (چه کسی خرید کرد)', options: [
+        ...ctx.partners.map((p) => ({ value: `partner:${p.id}`, label: `${p.name} — شریک${p.active ? '' : ' (غیرفعال)'}` })),
+        ...ctx.staff.map((st) => ({ value: `staff:${st.id}`, label: `${st.name}${st.role ? ` — ${st.role}` : ' — پرسنل'}` })),
+        { value: 'other', label: 'سایر (نام دلخواه)' },
+      ], placeholder: '— انتخاب کنید —', hint: 'خریدار می‌تواند شریک، پرسنل یا شخص دیگر باشد' })}
+      ${fieldText({ id: 'pu-buyer-name', label: 'نام خریدار', placeholder: 'نام و نام خانوادگی', cls: '' })}
+      ${fieldSelect({ id: 'pu-src', label: 'منبع تأمین مبلغ', options: [
+        { value: 'cash', label: 'صندوق کسب‌وکار (نقدی)' },
+        { value: 'personal-capital', label: 'حساب شخصی — افزودن به سرمایه شریک' },
+        { value: 'personal-loan', label: 'حساب شخصی — بدهی کسب‌وکار به شریک' },
+      ], value: 'cash', placeholder: null, hint: 'اگر از حساب شخصی پرداخت شده، پولی از صندوق خارج نمی‌شود' })}
+      ${fieldSelect({ id: 'pu-partner', label: 'افزودن به حساب کدام شریک/سرمایه‌گذار', options: ctx.partners.map((p) => ({ value: p.id, label: `${p.name}${p.active ? '' : ' (غیرفعال)'}` })), placeholder: '— انتخاب شریک —', hint: 'در حالت حساب شخصی، مبلغ به سرمایه یا بدهی این شریک اضافه می‌شود' })}
     </div>
+    <div class="alert info mt-8 hidden" id="pu-partner-hint">${icon('info')}<div id="pu-partner-hint-text"></div></div>
 
     <div class="card-title mt-16" style="font-size:13.5px">اقلام خرید
       <div class="spacer"></div>
@@ -309,6 +342,8 @@ function purchaseModal() {
     sync();
   };
 
+  const contentText = (id) => String(content.querySelector(`#${id}`)?.value || '').trim();
+
   const collect = () => [...linesBox.querySelectorAll('[data-p-ing]')].map((sel) => {
     const row = sel.closest('div');
     return {
@@ -336,6 +371,46 @@ function purchaseModal() {
   content.querySelector('#add-line').addEventListener('click', addLine);
   addLine();
 
+  // خریدار و منبع تأمین مبلغ
+  const srcSel = content.querySelector('#pu-src');
+  const buyerSel = content.querySelector('#pu-buyer');
+  const buyerNameField = content.querySelector('#pu-buyer-name').closest('.field');
+  const partnerSel = content.querySelector('#pu-partner');
+  const partnerField = partnerSel.closest('.field');
+  const partnerHint = content.querySelector('#pu-partner-hint');
+  const partnerHintText = content.querySelector('#pu-partner-hint-text');
+  const paidField = content.querySelector('#pu-paid').closest('.field');
+
+  const buyerPartnerId = () => (buyerSel.value.startsWith('partner:') ? buyerSel.value.slice(8) : '');
+
+  const syncBuyer = () => {
+    const isOther = buyerSel.value === 'other' || !buyerSel.value;
+    buyerNameField.style.display = isOther ? '' : 'none';
+    // اگر خریدار شریک است، همان شریک به‌عنوان حساب مقصد پیش‌فرض می‌شود
+    const pid = buyerPartnerId();
+    if (pid && srcSel.value !== 'cash') partnerSel.value = pid;
+  };
+
+  const syncSource = () => {
+    const src = srcSel.value;
+    const byPartner = src !== 'cash';
+    paidField.style.display = byPartner ? 'none' : '';
+    partnerField.style.display = byPartner ? '' : 'none';
+    partnerHint.classList.toggle('hidden', !byPartner);
+    if (byPartner) {
+      const pid = buyerPartnerId();
+      if (pid) partnerSel.value = pid;
+      partnerHintText.innerHTML = src === 'personal-loan'
+        ? 'پرداخت از <b>حساب شخصی</b> بوده؛ کل مبلغ خرید به‌عنوان <b>بدهی کسب‌وکار به شریک</b> ثبت می‌شود. بدهی تأمین‌کننده صفر است و پولی از صندوق خارج نمی‌شود.'
+        : 'پرداخت از <b>حساب شخصی</b> بوده؛ کل مبلغ خرید به <b>سرمایه (آورده) شریک</b> اضافه می‌شود. بدهی تأمین‌کننده صفر است و پولی از صندوق خارج نمی‌شود.';
+    }
+  };
+
+  buyerSel.addEventListener('change', syncBuyer);
+  srcSel.addEventListener('change', syncSource);
+  syncBuyer();
+  syncSource();
+
   const modal = openModal({
     title: 'ثبت سند خرید',
     content, size: 'wide',
@@ -346,15 +421,28 @@ function purchaseModal() {
     try {
       const items = collect();
       if (!items.length) throw new Error('حداقل یک قلم با مقدار معتبر وارد کنید');
-      await createPurchase({
+      const source = srcSel.value;
+      if (!buyerSel.value) throw new Error('خریدار (چه کسی خرید کرد) را انتخاب کنید');
+      if (source !== 'cash' && !partnerSel.value) throw new Error('شریکی که مبلغ به حساب او اضافه می‌شود را انتخاب کنید');
+      const [bType, bId] = buyerSel.value.split(':');
+      const buyerName = buyerSel.value === 'other'
+        ? contentText('pu-buyer-name')
+        : (bType === 'partner'
+          ? (ctx.partners.find((p) => p.id === bId)?.name || '')
+          : (ctx.staff.find((st) => st.id === bId)?.name || ''));
+      if (!buyerName) throw new Error('نام خریدار را وارد کنید');
+      const created = await createPurchase({
         supplierId: content.querySelector('#pu-sup').value || null,
         date: toEn(content.querySelector('#pu-date').value).trim() || todayJalali(),
         items,
         paid: content.querySelector('#pu-paid').value || 0,
         note: content.querySelector('#pu-note').value,
+        paymentSource: source,
+        partnerId: source === 'cash' ? null : partnerSel.value,
+        buyer: { type: buyerSel.value === 'other' ? 'other' : bType, id: bId || null, name: buyerName },
       });
       modal.close();
-      toast('خرید ثبت و کالاها وارد انبار شد');
+      toast(source === 'cash' ? 'خرید ثبت و کالاها وارد انبار شد' : 'خرید ثبت و مبلغ به حساب شریک اضافه شد');
       await render(document.getElementById('page'));
     } catch (e) { toast(e.message, 'error'); }
   });

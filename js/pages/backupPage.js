@@ -191,6 +191,12 @@ function showRestoreModal(obj) {
     modal.close();
     try {
       await restoreBackup(obj, mode);
+      // موجودی منفی در فایل پشتیبان قدیمی، روی صفر متوقف می‌شود
+      try {
+        const { ensureNoNegativeStock } = await import('../services/inventoryService.js');
+        const fixed = await ensureNoNegativeStock();
+        if (fixed) toast(`${toFa(fixed)} موجودی منفی اصلاح شد (روی صفر متوقف شد)`, 'warn', 5000);
+      } catch { /* noop */ }
       toast('داده‌ها بازیابی شد؛ صفحه تازه می‌شود', 'success', 4000);
       setTimeout(() => window.location.reload(), 900);
     } catch (e) { toast(e.message, 'error', 5000); }

@@ -30,6 +30,7 @@ export async function exportJSON() {
   downloadText(JSON.stringify(backup, null, 2), `aftab-backup-${stamp}.json`);
   saveSettings({ lastBackupAt: new Date().toISOString() });
   await db.logHistory({ entity: 'backup', entityId: 'export', action: 'create', note: 'خروجی JSON' });
+  notifyBackupChanged();
   return backup;
 }
 
@@ -81,6 +82,11 @@ export async function restoreBackup(obj, mode = 'replace') {
     before: beforeCounts, after: afterCounts,
   });
   return { beforeCounts, afterCounts };
+}
+
+/** اعلام تغییر وضعیت پشتیبان به نوار بالا (و هر شنونده دیگر) */
+function notifyBackupChanged() {
+  try { window.dispatchEvent(new CustomEvent('aftab:backup-changed')); } catch { /* محیط‌های بدون window */ }
 }
 
 /** خروجی اکسل چندبرگه از همه داده‌ها */
@@ -143,4 +149,34 @@ export async function wipeAllData() {
     before: Object.fromEntries(Object.entries(backup.data).map(([k, v]) => [k, v.length])),
   });
   return true;
+}
+
+/* ---------- پشتیبان‌گیری خودکار هفتگی ---------- */
+
+/** آیا از آخرین پشتیبان بیش از maxAgeDays روز گذشته؟ (بدون پشتیبان = رسید رسیده) */
+export function weeklyBackupDue(now = Date.now(), lastBackupAt = null, maxAgeDays = 7) {
+  if (!lastBackupAt) return true;
+  const last = new Date(lastBackupAt).getTime();
+  if (Number.isNaN(last)) return true;
+  return now - last > maxAgeDays * 24 * 3600 * 1000;
+}
+
+/**
+ * پشتیبان خودکار هفتگی: هنگام باز شدن برنامه صدا زده می‌شود.
+ * اگر غیرفعال باشد، داده‌ای نباشد یا پشتیبان تازه باشد کاری نمی‌کند.
+ * در غیر این صورت یک فایل JSON کامل دانلود می‌کند (که lastBackupAt را به‌روز می‌کند).
+ */
+export async function maybeAutoWeeklyBackup() {
+  const s = getSettings();
+  if (s.backupAutoWeekly === false) return { created: false, reason: 'disabled' };
+  const salesCount = await db.count('sales');
+  if (!salesCount) return { created: false, reason: 'empty' };
+  if (!weeklyBackupDue(Date.now(), s.lastBackupAt)) return { created: false, reason: 'fresh' };
+  try {
+    await exportJSON();
+    return { created: true, reason: 'due' };
+  } catch (e) {
+    console.warn('پشتیبان خودکار هفتگی ناموفق بود:', e);
+    return { created: false, reason: 'error', error: e };
+  }
 }

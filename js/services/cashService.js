@@ -101,7 +101,7 @@ export async function addCashEntry({ type, amount, category = 'دستی', descri
 export async function deleteCashEntry(id) {
   const before = await db.get('cashEntries', id);
   if (!before) throw new Error('سند یافت نشد');
-  if (['sale', 'saleCard', 'creditPayment', 'purchase', 'expense', 'supplierPayment', 'staffPayment', 'initial'].includes(before.refType)) {
+  if (['sale', 'saleCard', 'creditPayment', 'purchase', 'expense', 'supplierPayment', 'staffPayment', 'partner', 'initial'].includes(before.refType)) {
     throw new Error('این سند به یک عملیات اصلی متصل است؛ از همان بخش قابل حذف/انصراف است');
   }
   await db.del('cashEntries', id);
@@ -122,6 +122,99 @@ export async function cardSalesFlow(from, to) {
     total += num(s.payments?.card, 0);
   }
   return roundToman(total);
+}
+
+/**
+ * تفکیک مبالغ کارت‌خوان به تفکیک هر دستگاه (محاسبه خالص روی اسناد فروش).
+ * فروش‌های چنددستگاهی از cardSplits و فروش‌های قدیمی از cardTerminal خوانده می‌شوند.
+ * @returns {Array<{id:string, name:string, amount:number, count:number}>}
+ */
+export function cardTerminalsOfSales(sales) {
+  const map = new Map();
+  const add = (key, name, amount) => {
+    const cur = map.get(key) || { id: key, name: name || 'نامشخص', amount: 0, count: 0 };
+    if (name) cur.name = name;
+    cur.amount += amount;
+    cur.count += 1;
+    map.set(key, cur);
+  };
+
+  for (const s of sales || []) {
+    const card = num(s.payments?.card, 0);
+    if (card <= 0) continue;
+    const splits = (s.cardSplits || []).filter((x) => num(x.amount, 0) > 0);
+    if (splits.length) {
+      for (const sp of splits) {
+        add(sp.id || `name:${sp.name || 'نامشخص'}`, sp.name || 'نامشخص', num(sp.amount, 0));
+      }
+    } else {
+      const t = s.cardTerminal;
+      add(t?.id || (t?.name ? `name:${t.name}` : 'unknown'), t?.name || 'نامشخص', card);
+    }
+  }
+
+  return [...map.values()]
+    .map((r) => ({ ...r, amount: roundToman(r.amount) }))
+    .sort((a, b) => b.amount - a.amount || String(a.name).localeCompare(String(b.name), 'fa'));
+}
+
+/** تفکیک مبالغ کارت‌خوان در یک بازه زمانی، به تفکیک دستگاه */
+export async function cardTerminalsFlow(from, to) {
+  const sales = (await db.getAll('sales')).filter((s) => (!from || s.date >= from) && (!to || s.date <= to));
+  return cardTerminalsOfSales(sales);
+}
+
+/**
+ * گزارش صندوق یک بازه: مانده ابتدای دوره، ورودی/خروجی به تفکیک دسته،
+ * گردش روزانه، تفکیک کارت‌خوان‌ها و مانده پایان دوره.
+ * (همان قاعده مانده صندوق: اسناد excludeFromCashbox نادیده گرفته می‌شوند)
+ */
+export async function cashReport(from, to) {
+  const entries = (await db.getAll('cashEntries')).filter((e) => !e.excludeFromCashbox);
+  const inRange = (d) => (!from || d >= from) && (!to || d <= to);
+  const signed = (e) => (e.type === 'in' ? num(e.amount, 0) : -num(e.amount, 0));
+
+  const opening = roundToman(entries.filter((e) => from && e.date < from).reduce((s, e) => s + signed(e), 0));
+  const rows = entries.filter((e) => inRange(e.date));
+
+  const byCategory = (type) => {
+    const map = new Map();
+    for (const e of rows) {
+      if (e.type !== type) continue;
+      const key = e.category || 'سایر';
+      map.set(key, (map.get(key) || 0) + num(e.amount, 0));
+    }
+    return [...map.entries()]
+      .map(([name, amount]) => ({ name, amount: roundToman(amount) }))
+      .sort((a, b) => b.amount - a.amount);
+  };
+
+  const inTotal = roundToman(rows.filter((e) => e.type === 'in').reduce((s, e) => s + num(e.amount, 0), 0));
+  const outTotal = roundToman(rows.filter((e) => e.type === 'out').reduce((s, e) => s + num(e.amount, 0), 0));
+  const net = roundToman(inTotal - outTotal);
+
+  const dayMap = new Map();
+  for (const e of rows) {
+    const cur = dayMap.get(e.date) || { date: e.date, in: 0, out: 0 };
+    if (e.type === 'in') cur.in += num(e.amount, 0);
+    else cur.out += num(e.amount, 0);
+    dayMap.set(e.date, cur);
+  }
+  const byDay = [...dayMap.values()]
+    .map((d) => ({ date: d.date, in: roundToman(d.in), out: roundToman(d.out), net: roundToman(d.in - d.out) }))
+    .sort((a, b) => a.date.localeCompare(b.date));
+
+  return {
+    from, to,
+    opening,
+    inTotal, outTotal, net,
+    closing: roundToman(opening + net),
+    byCategoryIn: byCategory('in'),
+    byCategoryOut: byCategory('out'),
+    byDay,
+    terminals: await cardTerminalsFlow(from, to),
+    count: rows.length,
+  };
 }
 
 /** گردش نقدی یک بازه: {in, out, net} */

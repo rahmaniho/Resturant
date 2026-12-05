@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>میزینو — سبک الهام‌گرفته از تصویر مرجع (Bento رنگی)</title>
+<style>
+  @font-face {
+    font-family: 'Vazirmatn';
+    src: url('./fonts/Vazirmatn[wght].woff2') format('woff2-variations');
+    font-weight: 100 900;
+    font-display: swap;
+  }
+  :root {
+    --bg: #f5f2f8;
+    --surface: #ffffff;
+    --ink: #22242a;
+    --ink-soft: #5d626c;
+    --muted: #8d919b;
+    --line: rgba(28, 25, 20, .07);
+    --gold-1: #f3bd6a;
+    --gold-2: #e39a3c;
+    --orange: #ef913a;
+    --mint: #e7f5ee;
+    --mint-ink: #2f8a63;
+    --peach: #fdeee1;
+    --peach-ink: #c1772b;
+    --lav: #f0ebfb;
+    --lav-ink: #6c5bb5;
+    --sky: #e6f1fb;
+    --sky-ink: #2f74a8;
+    --pink: #fdeaf0;
+    --pink-ink: #b4456e;
+    --green: #1f9d55;
+    --red: #d64545;
+    --radius: 22px;
+    --shadow: 0 14px 34px -24px rgba(38, 28, 12, .5), 0 2px 6px -4px rgba(38, 28, 12, .18);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font-family: 'Vazirmatn', Tahoma, sans-serif; font-size: 13.5px; line-height: 1.7;
+    padding: 16px; min-height: 100vh;
+  }
+  .shell { max-width: 1360px; margin: 0 auto; display: flex; gap: 16px; align-items: stretch; }
+
+  /* ---------- سایدبار ---------- */
+  .side {
+    width: 196px; flex: none; background: #17171a; border-radius: 24px;
+    padding: 18px 12px 14px; display: flex; flex-direction: column;
+    box-shadow: 0 24px 50px -30px rgba(0,0,0,.7);
+  }
+  .logo { text-align: center; padding: 4px 0 18px; }
+  .logo .mark {
+    width: 54px; height: 54px; margin: 0 auto 6px; border-radius: 50%;
+    border: 2px solid var(--gold-2); display: grid; place-items: center;
+    color: var(--gold-1); font-size: 24px;
+  }
+  .logo b { display: block; color: #fff; font-size: 19px; letter-spacing: -.5px; }
+  .logo span { display: block; color: var(--gold-1); font-size: 10px; letter-spacing: 2px; }
+  .side nav { display: flex; flex-direction: column; gap: 3px; }
+  .side nav a {
+    display: flex; align-items: center; gap: 10px; text-decoration: none;
+    color: #b9bcc4; font-size: 12.5px; padding: 9px 11px; border-radius: 12px;
+  }
+  .side nav a i { width: 15px; height: 15px; border-radius: 4px; background: currentColor; opacity: .45; flex: none; }
+  .side nav a.active {
+    background: linear-gradient(135deg, var(--gold-1), var(--gold-2));
+    color: #2a1c04; font-weight: 800; box-shadow: 0 8px 18px -10px rgba(227,154,60,.9);
+  }
+  .side nav a.active i { opacity: 1; }
+  .side .promo {
+    margin-top: auto; border-radius: 16px; overflow: hidden; position: relative;
+    background: linear-gradient(180deg, rgba(0,0,0,.15), rgba(0,0,0,.75)), url('./img/menu/cheese-breakfast.jpg') center/cover;
+    padding: 14px 12px 12px; min-height: 122px; display: flex; flex-direction: column; justify-content: flex-end;
+  }
+  .side .promo b { color: #fff; font-size: 11.5px; line-height: 1.6; }
+  .side .promo button {
+    margin-top: 8px; font-family: inherit; font-size: 10.5px; font-weight: 800; cursor: default;
+    background: linear-gradient(135deg, var(--gold-1), var(--gold-2)); color: #2a1c04;
+    border: none; border-radius: 9px; padding: 6px 10px;
+  }
+  .side .ver { text-align: center; color: #6d7079; font-size: 9.5px; margin-top: 10px; }
+
+  /* ---------- بوم ---------- */
+  .canvas { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+
+  .topbar { display: flex; align-items: center; gap: 10px; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 7px; background: #fff; border: 1px solid var(--line);
+    border-radius: 99px; padding: 7px 14px; font-size: 11.5px; color: var(--ink-soft);
+  }
+  .topbar .sp { flex: 1; }
+  .bell { position: relative; width: 36px; height: 36px; border-radius: 50%; background: #fff; border: 1px solid var(--line); display: grid; place-items: center; }
+  .bell::after {
+    content: '۳'; position: absolute; top: -3px; left: -3px; width: 16px; height: 16px; border-radius: 50%;
+    background: var(--red); color: #fff; font-size: 9px; display: grid; place-items: center; font-weight: 700;
+  }
+  .user { display: flex; align-items: center; gap: 9px; background: #fff; border: 1px solid var(--line); border-radius: 99px; padding: 4px 12px 4px 4px; }
+  .user .av { width: 32px; height: 32px; border-radius: 50%; background: linear-gradient(135deg, var(--lav-ink), #9e8ede); color: #fff; display: grid; place-items: center; font-size: 12px; font-weight: 800; }
+  .user b { font-size: 11.5px; display: block; line-height: 1.3; }
+  .user span { font-size: 9.5px; color: var(--muted); }
+
+  /* ---------- Bento ---------- */
+  .bento {
+    display: grid; gap: 14px;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    grid-template-rows: repeat(2, 92px) repeat(2, 108px) repeat(2, 116px);
+    grid-template-areas:
+      "hero hero hero hero hero hero k1 k1 k2 k2 k3 k3"
+      "hero hero hero hero hero hero k1 k1 k2 k2 k3 k3"
+      "chart chart chart chart chart chart pop pop pop act act act"
+      "chart chart chart chart chart chart pop pop pop act act act"
+      "ord ord ord ord ord inv inv inv inv prof prof prof"
+      "ord ord ord ord ord inv inv inv inv prof prof prof";
+  }
+  .tile {
+    background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+    box-shadow: var(--shadow); padding: 15px 17px; overflow: hidden; min-width: 0;
+    display: flex; flex-direction: column;
+  }
+  .a-hero { grid-area: hero; }
+  .a-k1 { grid-area: k1; }
+  .a-k2 { grid-area: k2; }
+  .a-k3 { grid-area: k3; }
+  .a-chart { grid-area: chart; }
+  .a-pop { grid-area: pop; }
+  .a-act { grid-area: act; }
+  .a-ord { grid-area: ord; }
+  .a-inv { grid-area: inv; }
+  .a-prof { grid-area: prof; }
+
+  /* هیرو */
+  .hero {
+    position: relative; padding: 0; border: none; color: #fff;
+    background: linear-gradient(90deg, rgba(10,10,12,.78) 0%, rgba(10,10,12,.28) 55%, rgba(10,10,12,.55) 100%), url('./img/menu/sunny-egg-cheese.jpg') center/cover;
+  }
+  .hero .inner { position: relative; padding: 20px 22px; display: flex; flex-direction: column; justify-content: center; height: 100%; }
+  .hero h2 { margin: 0; font-size: 21px; font-weight: 800; letter-spacing: -.3px; }
+  .hero h2 em { font-style: normal; color: var(--gold-1); }
+  .hero p { margin: 4px 0 0; font-size: 12px; color: #e3ddd2; }
+  .hero .dots { display: flex; gap: 5px; margin-top: auto; }
+  .hero .dots i { width: 6px; height: 6px; border-radius: 50%; background: rgba(255,255,255,.45); }
+  .hero .dots i.on { width: 18px; border-radius: 99px; background: var(--orange); }
+
+  /* KPI پاستلی */
+  .kpi { align-items: center; text-align: center; justify-content: center; gap: 2px; border: none; }
+  .kpi.t1 { background: linear-gradient(160deg, #eef9f3, #dff2e8); }
+  .kpi.t2 { background: linear-gradient(160deg, #fef3e8, #fbe6d2); }
+  .kpi.t3 { background: linear-gradient(160deg, #f3eefc, #e9e1f9); }
+  .kpi .ic {
+    width: 40px; height: 40px; border-radius: 50%; background: rgba(255,255,255,.75);
+    display: grid; place-items: center; margin-bottom: 4px; box-shadow: 0 6px 14px -10px rgba(0,0,0,.5);
+  }
+  .kpi .ic svg { width: 19px; height: 19px; }
+  .kpi .n { font-size: 22px; font-weight: 800; letter-spacing: -.7px; font-variant-numeric: tabular-nums; }
+  .kpi .l { font-size: 10.5px; color: var(--ink-soft); }
+  .kpi .f { display: flex; align-items: center; gap: 6px; margin-top: 2px; }
+  .kpi .d { font-size: 10px; font-weight: 800; color: var(--mint-ink); }
+  .kpi svg.spark { width: 52px; height: 18px; }
+
+  /* نمودار */
+  .t-head { display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 800; }
+  .t-head .sp { flex: 1; }
+  .tabs { display: flex; gap: 4px; }
+  .tabs button {
+    font-family: inherit; font-size: 10.5px; font-weight: 700; border: 1px solid var(--line);
+    background: #fbfafc; color: var(--ink-soft); border-radius: 99px; padding: 3px 11px; cursor: default;
+  }
+  .tabs button.on { background: linear-gradient(135deg, var(--gold-1), var(--gold-2)); color: #2a1c04; border-color: transparent; }
+  .chartbody { flex: 1; margin-top: 6px; position: relative; }
+  .chartbody svg { width: 100%; height: 100%; display: block; }
+  .tip {
+    position: absolute; top: 6px; right: 34%; background: #fff; border: 1px solid var(--line);
+    border-radius: 99px; padding: 3px 10px; font-size: 10px; font-weight: 700; color: var(--ink);
+    box-shadow: 0 8px 18px -14px rgba(0,0,0,.6);
+  }
+
+  /* محبوب‌ترین غذاها */
+  .foods { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; flex: 1; margin-top: 8px; }
+  .food { min-width: 0; display: flex; flex-direction: column; }
+  .food .ph { height: 62px; border-radius: 13px; background-size: cover; background-position: center; }
+  .food b { font-size: 10.5px; margin-top: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .food span { font-size: 9.5px; color: var(--muted); }
+  .food .bar { height: 3px; border-radius: 99px; background: #f1eee9; margin-top: 5px; overflow: hidden; }
+  .food .bar i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--gold-1), var(--orange)); }
+
+  /* عملیات سریع */
+  .act { padding: 0; border: none; background: transparent; box-shadow: none; gap: 8px; }
+  .act .title {
+    background: linear-gradient(135deg, var(--gold-1), var(--gold-2)); border-radius: 16px;
+    padding: 9px 14px; font-size: 12px; font-weight: 800; color: #2a1c04;
+    display: flex; align-items: center; gap: 7px;
+  }
+  .act .btn {
+    flex: 1; display: flex; align-items: center; justify-content: space-between;
+    border-radius: 14px; padding: 8px 13px; font-size: 11.5px; font-weight: 700; border: none;
+  }
+  .act .btn svg { width: 15px; height: 15px; opacity: .8; }
+  .act .btn.v1 { background: var(--lav); color: var(--lav-ink); }
+  .act .btn.v2 { background: var(--mint); color: var(--mint-ink); }
+  .act .btn.v3 { background: var(--sky); color: var(--sky-ink); }
+  .act .btn.v4 { background: var(--pink); color: var(--pink-ink); }
+  .act .btn.v5 { background: #fdecea; color: #b23c34; }
+
+  /* سفارش‌ها */
+  table { width: 100%; border-collapse: collapse; font-size: 11px; }
+  th { font-size: 10px; font-weight: 700; color: var(--muted); text-align: right; padding: 5px 7px; }
+  td { padding: 7px 7px; border-top: 1px solid #f2efec; font-variant-numeric: tabular-nums; }
+  .st { font-size: 9.5px; font-weight: 800; border-radius: 99px; padding: 2px 8px; white-space: nowrap; }
+  .st.ok { background: var(--mint); color: #1f7a4f; }
+  .st.prep { background: var(--peach); color: #a9631d; }
+  .st.wait { background: var(--sky); color: #2a6c9e; }
+  .st.cancel { background: #efeff2; color: #6f747e; }
+  .more { margin-top: auto; font-size: 10px; color: var(--muted); display: flex; align-items: center; gap: 5px; }
+
+  /* موجودی با حلقه */
+  .rings { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; flex: 1; align-items: center; margin-top: 6px; }
+  .ring { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; }
+  .ring .wrap { position: relative; width: 58px; height: 58px; }
+  .ring svg { transform: rotate(-90deg); }
+  .ring .img {
+    position: absolute; inset: 11px; border-radius: 50%; background-size: cover; background-position: center;
+    box-shadow: inset 0 0 0 2px rgba(255,255,255,.8);
+  }
+  .ring b { font-size: 10px; }
+  .ring span { font-size: 9px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+
+  /* سود */
+  .prof .n { font-size: 26px; font-weight: 800; color: var(--green); letter-spacing: -.8px; font-variant-numeric: tabular-nums; margin-top: 4px; }
+  .prof .m { font-size: 10.5px; color: var(--ink-soft); }
+  .prof svg { width: 100%; height: 42px; margin-top: auto; }
+
+  @media (max-width: 1150px) {
+    .side { display: none; }
+    .bento {
+      grid-template-columns: repeat(8, minmax(0, 1fr));
+      grid-template-areas:
+        "hero hero hero hero k1 k1 k2 k2"
+        "hero hero hero hero k3 k3 k3 k3"
+        "chart chart chart chart chart chart chart chart"
+        "chart chart chart chart chart chart chart chart"
+        "pop pop pop pop act act act act"
+        "ord ord ord ord ord ord ord ord"
+        "ord ord ord ord ord ord ord ord"
+        "inv inv inv inv prof prof prof prof";
+      grid-template-rows: 100px 100px 108px 108px 132px 110px 110px 116px;
+    }
+  }
+  @media (max-width: 760px) {
+    body { padding: 10px; }
+    .bento {
+      grid-template-columns: 1fr;
+      grid-template-areas: "hero" "k1" "k2" "k3" "chart" "pop" "act" "ord" "inv" "prof";
+      grid-template-rows: none; grid-auto-rows: auto; gap: 12px;
+    }
+    .a-hero { min-height: 150px; }
+    .a-k1, .a-k2, .a-k3 { min-height: 118px; }
+    .a-chart, .a-act { min-height: 190px; }
+    .a-pop, .a-ord, .a-inv, .a-prof { min-height: 168px; }
+    .topbar .pill:nth-child(2) { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside class="side">
+    <div class="logo">
+      <div class="mark">🍽</div>
+      <b>میزینو</b>
+      <span>MIZINO</span>
+    </div>
+    <nav>
+      <a class="active"><i></i>داشبورد</a>
+      <a><i></i>فروش و سفارشات</a>
+      <a><i></i>منوی رستوران</a>
+      <a><i></i>انبار مواد اولیه</a>
+      <a><i></i>هزینه‌ها و مخارج</a>
+      <a><i></i>گزارش‌ها</a>
+      <a><i></i>تنظیمات</a>
+      <a><i></i>پشتیبانی</a>
+    </nav>
+    <div class="promo">
+      <b>مدیریت هوشمند رستوران و کترینگ</b>
+      <button type="button">با میزینو</button>
+    </div>
+    <div class="ver">MIZINO v1.0.0<br />© 2026 Mizino</div>
+  </aside>
+
+  <div class="canvas">
+    <div class="topbar">
+      <span class="pill">📅 شنبه، ۲۸ آذر ۱۴۰۵</span>
+      <span class="pill">🕒 ساعت ۱۴:۳۰</span>
+      <span class="sp"></span>
+      <span class="bell"></span>
+      <span class="user"><span class="av">ل</span><span><b>لیلا آبک</b><span>مدیر مجموعه</span></span></span>
+    </div>
+
+    <div class="bento">
+      <!-- هیرو -->
+      <div class="tile a-hero hero">
+        <div class="inner">
+          <h2>به میزینو <em>خوش آمدید!</em></h2>
+          <p>مدیریت آسان، سود بیشتر…</p>
+          <div class="dots"><i class="on"></i><i></i><i></i></div>
+        </div>
+      </div>
+
+      <!-- KPI -->
+      <div class="tile kpi a-k1 t1">
+        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="#2f8a63" stroke-width="1.8"><path d="M3 8l9-4 9 4-9 4-9-4z"/><path d="M3 12l9 4 9-4M3 16l9 4 9-4"/></svg></span>
+        <div class="n">۱۲۵</div>
+        <div class="l">موجودی مواد اولیه</div>
+        <div class="f"><span class="d">▲ ۵٪</span>
+          <svg class="spark" viewBox="0 0 52 18"><path d="M2,14 L10,12 L18,13 L26,9 L34,10 L42,6 L50,4" fill="none" stroke="#2f8a63" stroke-width="1.6" /></svg>
+        </div>
+      </div>
+      <div class="tile kpi a-k2 t2">
+        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="#c1772b" stroke-width="1.8"><rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 10h18M16 15h2"/></svg></span>
+        <div class="n">۱۲٬۸۵۰٬۰۰۰</div>
+        <div class="l">درآمد امروز (تومان)</div>
+        <div class="f"><span class="d" style="color:#c1772b">▲ ۱۲٪</span>
+          <svg class="spark" viewBox="0 0 52 18"><path d="M2,15 L10,11 L18,13 L26,7 L34,9 L42,5 L50,3" fill="none" stroke="#c1772b" stroke-width="1.6" /></svg>
+        </div>
+      </div>
+      <div class="tile kpi a-k3 t3">
+        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="#6c5bb5" stroke-width="1.8"><path d="M7 3h10a2 2 0 012 2v16l-7-4-7 4V5a2 2 0 012-2z"/></svg></span>
+        <div class="n">۸۷</div>
+        <div class="l">سفارش امروز</div>
+        <div class="f"><span class="d" style="color:#6c5bb5">▲ ۸٪</span>
+          <svg class="spark" viewBox="0 0 52 18"><path d="M2,14 L10,14 L18,11 L26,12 L34,8 L42,9 L50,5" fill="none" stroke="#6c5bb5" stroke-width="1.6" /></svg>
+        </div>
+      </div>
+
+      <!-- نمودار -->
+      <div class="tile a-chart">
+        <div class="t-head">نمودار فروش هفتگی
+          <span class="sp"></span>
+          <span class="tabs"><button type="button">سه ماه</button><button type="button">ماه</button><button class="on" type="button">هفته</button></span>
+        </div>
+        <div class="chartbody">
+          <div class="tip">۱۴٬۲۰۰٬۰۰۰ تومان</div>
+          <svg viewBox="0 0 560 120" preserveAspectRatio="none">
+            <defs>
+              <linearGradient id="area" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#ef913a" stop-opacity=".34" />
+                <stop offset="100%" stop-color="#ef913a" stop-opacity="0" />
+              </linearGradient>
+            </defs>
+            <g stroke="#efece7" stroke-width="1">
+              <line x1="0" y1="18" x2="560" y2="18" /><line x1="0" y1="55" x2="560" y2="55" /><line x1="0" y1="92" x2="560" y2="92" />
+            </g>
+            <path d="M30,78 L110,64 L190,72 L270,44 L350,36 L430,58 L510,52 L510,120 L30,120 Z" fill="url(#area)" />
+            <path d="M30,78 L110,64 L190,72 L270,44 L350,36 L430,58 L510,52" fill="none" stroke="#ef913a" stroke-width="2.6" stroke-linejoin="round" />
+            <g fill="#ef913a">
+              <circle cx="30" cy="78" r="3.4" /><circle cx="110" cy="64" r="3.4" /><circle cx="190" cy="72" r="3.4" />
+              <circle cx="270" cy="44" r="3.4" /><circle cx="350" cy="36" r="5" fill="#fff" stroke="#ef913a" stroke-width="2.4" />
+              <circle cx="430" cy="58" r="3.4" /><circle cx="510" cy="52" r="3.4" />
+            </g>
+          </svg>
+        </div>
+      </div>
+
+      <!-- محبوب‌ترین‌ها -->
+      <div class="tile a-pop">
+        <div class="t-head">محبوب‌ترین غذاها <span style="margin-inline-start:auto">⭐</span></div>
+        <div class="foods">
+          <div class="food">
+            <div class="ph" style="background-image:url('./img/menu/pizza-special.jpg')"></div>
+            <b>پیتزا مخصوص</b><span>۲۴ سفارش</span><span class="bar"><i style="width:92%"></i></span>
+          </div>
+          <div class="food">
+            <div class="ph" style="background-image:url('./img/menu/omelette-cheese.jpg')"></div>
+            <b>املت ویژه</b><span>۳۲ سفارش</span><span class="bar"><i style="width:78%"></i></span>
+          </div>
+          <div class="food">
+            <div class="ph" style="background-image:url('./img/menu/sandwich-special.jpg')"></div>
+            <b>ساندویچ ویژه</b><span>۲۰ سفارش</span><span class="bar"><i style="width:60%"></i></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- عملیات سریع -->
+      <div class="tile a-act act">
+        <div class="title">⚡ عملیات سریع</div>
+        <div class="btn v1">ثبت سفارش جدید <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M6 6l1.5 12h9L18 6M9 6V4h6v2"/></svg></div>
+        <div class="btn v2">مدیریت انبار <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-5 9 5v10l-9 5-9-5z"/><path d="M3 9l9 5 9-5"/></svg></div>
+        <div class="btn v3">مشاهده گزارش‌ها <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></div>
+        <div class="btn v5">تنظیمات سیستم <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></div>
+      </div>
+
+      <!-- سفارش‌های اخیر -->
+      <div class="tile a-ord">
+        <div class="t-head">سفارش‌های اخیر <span class="sp"></span><span style="font-weight:600;font-size:10px;color:var(--muted)">مشاهده همه ›</span></div>
+        <table>
+          <thead><tr><th>شماره</th><th>نوع سفارش</th><th>مبلغ (تومان)</th><th>وضعیت</th><th>زمان</th></tr></thead>
+          <tbody>
+            <tr><td>#10087</td><td>حضوری 🍽</td><td>۲٬۵۸۰٬۰۰۰</td><td><span class="st ok">✓ تحویل شد</span></td><td>۱۴:۲۸</td></tr>
+            <tr><td>#10086</td><td>بیرون‌بر 🛍</td><td>۱٬۲۵۰٬۰۰۰</td><td><span class="st prep">در حال آماده‌سازی</span></td><td>۱۴:۲۲</td></tr>
+            <tr><td>#10086</td><td>حضوری 🍽</td><td>۱٬۸۷۰٬۰۰۰</td><td><span class="st wait">در انتظار</span></td><td>۱۴:۲۰</td></tr>
+            <tr><td>#10084</td><td>بیرون‌بر 🛍</td><td>۹۸۰٬۰۰۰</td><td><span class="st cancel">✕ لغو شده</span></td><td>۱۴:۱۵</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- موجودی انبار -->
+      <div class="tile a-inv">
+        <div class="t-head">وضعیت انبار مواد اولیه <span style="margin-inline-start:auto">📦</span></div>
+        <div class="rings">
+          <div class="ring">
+            <div class="wrap">
+              <svg width="58" height="58" viewBox="0 0 58 58"><circle cx="29" cy="29" r="25" fill="none" stroke="#f1eee9" stroke-width="5"/><circle cx="29" cy="29" r="25" fill="none" stroke="#ef913a" stroke-width="5" stroke-linecap="round" stroke-dasharray="118 157" /></svg>
+              <span class="img" style="background-image:url('./img/menu/omelette-tomato.jpg')"></span>
+            </div>
+            <b>۷۵٪</b><span>گوجه فرنگی</span>
+          </div>
+          <div class="ring">
+            <div class="wrap">
+              <svg width="58" height="58" viewBox="0 0 58 58"><circle cx="29" cy="29" r="25" fill="none" stroke="#f1eee9" stroke-width="5"/><circle cx="29" cy="29" r="25" fill="none" stroke="#7bbf6a" stroke-width="5" stroke-linecap="round" stroke-dasharray="94 157" /></svg>
+              <span class="img" style="background-image:url('./img/menu/cheese-herbs.jpg')"></span>
+            </div>
+            <b>۶۰٪</b><span>کاهو</span>
+          </div>
+          <div class="ring">
+            <div class="wrap">
+              <svg width="58" height="58" viewBox="0 0 58 58"><circle cx="29" cy="29" r="25" fill="none" stroke="#f1eee9" stroke-width="5"/><circle cx="29" cy="29" r="25" fill="none" stroke="#e0b93c" stroke-width="5" stroke-linecap="round" stroke-dasharray="126 157" /></svg>
+              <span class="img" style="background-image:url('./img/menu/cheese-white.jpg')"></span>
+            </div>
+            <b>۸۰٪</b><span>پنیر</span>
+          </div>
+          <div class="ring">
+            <div class="wrap">
+              <svg width="58" height="58" viewBox="0 0 58 58"><circle cx="29" cy="29" r="25" fill="none" stroke="#f1eee9" stroke-width="5"/><circle cx="29" cy="29" r="25" fill="none" stroke="#c9a227" stroke-width="5" stroke-linecap="round" stroke-dasharray="141 157" /></svg>
+              <span class="img" style="background-image:url('./img/menu/sunny-egg-plain.jpg')"></span>
+            </div>
+            <b>۹۰٪</b><span>تخم مرغ</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- سود خالص -->
+      <div class="tile a-prof prof">
+        <div class="t-head">سود خالص امروز</div>
+        <div class="n">۶٬۲۰۰٬۰۰۰</div>
+        <div class="m">حاشیه سود: ۴۸٪</div>
+        <svg viewBox="0 0 220 42" preserveAspectRatio="none">
+          <defs>
+            <linearGradient id="pg" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#1f9d55" stop-opacity=".25" />
+              <stop offset="100%" stop-color="#1f9d55" stop-opacity="0" />
+            </linearGradient>
+          </defs>
+          <path d="M0,34 L32,30 L64,32 L96,22 L128,26 L160,14 L192,18 L220,8 L220,42 L0,42 Z" fill="url(#pg)" />
+          <path d="M0,34 L32,30 L64,32 L96,22 L128,26 L160,14 L192,18 L220,8" fill="none" stroke="#1f9d55" stroke-width="2.2" />
+        </svg>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

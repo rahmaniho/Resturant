@@ -4,15 +4,18 @@
 
 import {
   listIngredients, listMovements, manualIn, manualOut,
-  recordWaste, applyCount, expiryList, lowStockList, toBaseQty, unitsFor,
-  editMovement,
+  recordWaste, recordFoodWaste, deleteFoodWaste, applyCount, expiryList, lowStockList, shortageList, updateIngredient,
+  toBaseQty, unitsFor, editMovement,
 } from '../services/inventoryService.js';
+import { listFoods } from '../services/menuService.js';
+import { foodCost } from '../services/recipeService.js';
 import {
   icon, toast, confirmDialog, buildTable, emptyState, openModal,
   fieldText, fieldNum, fieldTextarea, fieldSelect, fieldDate,
 } from '../ui/components.js';
-import { fmtMoney, fmtQty, toFa, toEn, escapeHtml, num, todayJalali, fmtDate, formatNumInput } from '../core/utils.js';
-import { exportTableExcel } from '../core/exporters.js';
+import { fmtMoney, fmtQty, toFa, toEn, escapeHtml, num, todayJalali, fmtDate, fmtDateLong, formatNumInput } from '../core/utils.js';
+import { exportTableExcel, exportReportPdf, buildReportDocument, printSheet } from '../core/exporters.js';
+import { getSettings } from '../core/settings.js';
 
 export const path = 'warehouse';
 export const title = 'مدیریت انبار';
@@ -20,6 +23,8 @@ export const iconKey = 'warehouse';
 
 let ctx = null;
 let tab = 'movements';
+/* وضعیت تب «کسورات و لیست خرید» */
+const shortState = { includeAll: false, search: '' };
 
 export async function render(root) {
   ctx = {
@@ -27,6 +32,8 @@ export async function render(root) {
     movs: await listMovements(),
     expiring: await expiryList(7),
     low: await lowStockList(),
+    short: await shortageList(),
+    foods: await listFoods({ includeInactive: false }),
   };
 
   root.innerHTML = `
@@ -43,6 +50,7 @@ export async function render(root) {
       <div class="tabs">
         <button class="tab ${tab === 'movements' ? 'active' : ''}" data-tab="movements" type="button">${icon('refresh')} گردش مواد</button>
         <button class="tab ${tab === 'expiry' ? 'active' : ''}" data-tab="expiry" type="button">${icon('calendar')} انقضا و کمبود ${ctx.expiring.length + ctx.low.length ? `<span class="badge red">${toFa(ctx.expiring.length + ctx.low.length)}</span>` : ''}</button>
+        <button class="tab ${tab === 'shortage' ? 'active' : ''}" data-tab="shortage" type="button">${icon('cart')} کسورات و لیست خرید ${ctx.short.length ? `<span class="badge red">${toFa(ctx.short.length)}</span>` : ''}</button>
       </div>
 
       <div class="card" id="tab-body"></div>
@@ -65,6 +73,7 @@ export async function render(root) {
 function renderTab() {
   const el = document.getElementById('tab-body');
   if (tab === 'expiry') renderExpiry(el);
+  else if (tab === 'shortage') renderShortage(el);
   else renderMovements(el);
 }
 
@@ -92,14 +101,27 @@ function renderMovements(el) {
       { key: 'note', label: 'شرح' },
       { key: 'stockAfterText', label: 'موجودی بعد', cls: 'num' },
     ],
-    rowActions: (r) => ['manual', 'waste', 'count'].includes(r.refType)
-      ? `<button class="btn btn-outline btn-sm" data-edit="${r.id}" type="button">${icon('edit')} ویرایش</button>`
-      : '<span class="text-muted text-sm">—</span>',
+    rowActions: (r) => {
+      if (r.kind === 'food' && r.type === 'waste') {
+        return `<button class="btn btn-outline btn-sm" data-del-fw="${r.id}" type="button">${icon('trash')} حذف</button>`;
+      }
+      return ['manual', 'waste', 'count'].includes(r.refType)
+        ? `<button class="btn btn-outline btn-sm" data-edit="${r.id}" type="button">${icon('edit')} ویرایش</button>`
+        : '<span class="text-muted text-sm">—</span>';
+    },
     rows: ctx.movs.map((m) => ({
       ...m,
-      qtyText: `${m.qty > 0 ? '+' : ''}${fmtQty(m.qty)}`,
+      note: [
+        m.note || '',
+        num(m.clampedQty, 0) > 0 ? `(${fmtQty(m.clampedQty)} بیش از موجودی — روی صفر ماند)` : '',
+      ].filter(Boolean).join(' '),
+      qtyText: m.kind === 'food'
+        ? `${m.qty > 0 ? '+' : '-'}${fmtQty(Math.abs(num(m.qty, 0)))} پرس`
+        : `${m.qty > 0 ? '+' : ''}${fmtQty(m.qty)}`,
       valueText: fmtMoney(Math.abs(num(m.value, 0))),
-      stockAfterText: fmtQty(m.stockAfter),
+      stockAfterText: m.stockAfter == null
+        ? '—'
+        : `${fmtQty(m.stockAfter)}`,
     })),
     searchKeys: ['ingredientName', 'note'],
     excel: { filename: `movements-${todayJalali()}`, sheetName: 'گردش انبار' },
@@ -110,6 +132,20 @@ function renderMovements(el) {
   table.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => {
     const mv = ctx.movs.find((m) => m.id === b.dataset.edit);
     if (mv) openMovementEdit(mv);
+  }));
+  table.querySelectorAll('[data-del-fw]').forEach((b) => b.addEventListener('click', async () => {
+    const mv = ctx.movs.find((m) => m.id === b.dataset.delFw);
+    if (!mv) return;
+    const ok = await confirmDialog(
+      `سند ضایعات «${mv.foodName || 'غذا'}» حذف شود؟ ارزش آن از سود و زیان خارج می‌شود.`,
+      { title: 'حذف ضایعات غذا', danger: true, confirmText: 'حذف' },
+    );
+    if (!ok) return;
+    try {
+      await deleteFoodWaste(mv.id);
+      toast('سند ضایعات حذف شد');
+      await render(document.getElementById('page'));
+    } catch (e) { toast(e.message, 'error'); }
   }));
 }
 
@@ -261,26 +297,16 @@ function ioModal(kind) {
 /* ---------- ضایعات ---------- */
 
 function wasteModal() {
-  if (!ctx.ings.length) { toast('ابتدا ماده اولیه تعریف کنید', 'warn'); return; }
   const content = document.createElement('div');
   content.innerHTML = `
     <div class="form-grid">
-      ${fieldSelect({ id: 'w-ing', label: 'ماده اولیه', options: ctx.ings.map((i) => ({ value: i.id, label: `${i.name} (${fmtQty(i.stock)} ${i.baseUnit})` })), placeholder: null })}
-      ${fieldSelect({ id: 'w-unit', label: 'واحد', options: [], placeholder: null })}
-      ${fieldNum({ id: 'w-qty', label: 'مقدار ضایعات', placeholder: '0' })}
+      ${fieldSelect({ id: 'w-kind', label: 'نوع ضایعات', options: [
+        { value: 'ing', label: 'مواد اولیه (خام)' },
+        { value: 'food', label: 'غذای پخته‌شده / غیرقابل فروش' },
+      ], value: ctx.ings.length ? 'ing' : 'food', placeholder: null })}
       ${fieldDate({ id: 'w-date', label: 'تاریخ', value: todayJalali() })}
     </div>
-    <div class="mt-8">${fieldText({ id: 'w-reason', label: 'دلیل', placeholder: 'مثلاً فاسد شدن یا سوختن' })}</div>
-    <div class="alert warn mt-8">${icon('alert')}<div>ارزش ضایعات با بهای میانگین موزون محاسبه و در گزارش سود و زیان لحاظ می‌شود.</div></div>`;
-
-  const ingSel = content.querySelector('#w-ing');
-  const unitSel = content.querySelector('#w-unit');
-  const sync = () => {
-    const ing = ctx.ings.find((i) => i.id === ingSel.value);
-    if (ing) unitSel.innerHTML = unitsFor(ing).map((u) => `<option value="${escapeHtml(u.name)}">${escapeHtml(u.name)}</option>`).join('');
-  };
-  ingSel.addEventListener('change', sync);
-  setTimeout(sync, 30);
+    <div id="w-body" class="mt-8"></div>`;
 
   const modal = openModal({
     title: 'ثبت ضایعات',
@@ -288,17 +314,117 @@ function wasteModal() {
     footer: `<button class="btn btn-danger" data-save type="button">ثبت ضایعات</button><button class="btn btn-ghost" data-cancel type="button">انصراف</button>`,
   });
   modal.foot.querySelector('[data-cancel]').addEventListener('click', modal.close);
+
+  const kindSel = content.querySelector('#w-kind');
+  const body = content.querySelector('#w-body');
+
+  const renderIng = () => {
+    if (!ctx.ings.length) {
+      body.innerHTML = `<div class="alert warn">${icon('alert')}<div>هیچ ماده اولیه‌ای تعریف نشده است؛ از تب «غذای پخته‌شده» استفاده کنید یا ابتدا ماده اولیه اضافه کنید.</div></div>`;
+      return;
+    }
+    body.innerHTML = `
+      <div class="form-grid">
+        ${fieldSelect({ id: 'w-ing', label: 'ماده اولیه', options: ctx.ings.map((i) => ({ value: i.id, label: `${i.name} (${fmtQty(i.stock)} ${i.baseUnit})` })), placeholder: null })}
+        ${fieldSelect({ id: 'w-unit', label: 'واحد', options: [], placeholder: null })}
+        ${fieldNum({ id: 'w-qty', label: 'مقدار ضایعات', placeholder: '0' })}
+      </div>
+      <div class="mt-8">${fieldText({ id: 'w-reason', label: 'دلیل', placeholder: 'مثلاً فاسد شدن یا سوختن' })}</div>
+      <div class="alert warn mt-8">${icon('alert')}<div>ارزش ضایعات با بهای میانگین موزون محاسبه و در گزارش سود و زیان لحاظ می‌شود.</div></div>`;
+
+    const ingSel = body.querySelector('#w-ing');
+    const unitSel = body.querySelector('#w-unit');
+    const sync = () => {
+      const ing = ctx.ings.find((i) => i.id === ingSel.value);
+      if (ing) unitSel.innerHTML = unitsFor(ing).map((u) => `<option value="${escapeHtml(u.name)}">${escapeHtml(u.name)}</option>`).join('');
+    };
+    ingSel.addEventListener('change', sync);
+    sync();
+  };
+
+  const renderFood = () => {
+    if (!ctx.foods.length) {
+      body.innerHTML = `<div class="alert warn">${icon('alert')}<div>هیچ غذایی در منو تعریف نشده است.</div></div>`;
+      return;
+    }
+    body.innerHTML = `
+      <div class="form-grid">
+        ${fieldSelect({ id: 'w-food', label: 'غذای پخته‌شده', options: ctx.foods.map((f) => ({ value: f.id, label: f.name })), placeholder: null })}
+        ${fieldNum({ id: 'w-portions', label: 'تعداد پرس', value: '1', placeholder: '1' })}
+        ${fieldNum({ id: 'w-price', label: 'بهای هر پرس (تومان)', placeholder: 'خودکار از رسپی' })}
+      </div>
+      <label class="check-row mt-8" style="display:flex;align-items:center;gap:8px;font-size:.9rem">
+        <input type="checkbox" id="w-deduct" />
+        <span>مواد اولیه همین تعداد پرس از انبار کسر شود (اگر قبلاً کسر نشده)</span>
+      </label>
+      <div class="mt-8">${fieldText({ id: 'w-reason', label: 'دلیل', placeholder: 'مثلاً سوختن، برگشت مشتری، ماندن تا فردا' })}</div>
+      <div class="alert info mt-8" id="w-hint">${icon('info')}<div>در حال خواندن بهای رسپی…</div></div>`;
+
+    const foodSel = body.querySelector('#w-food');
+    const priceEl = body.querySelector('#w-price');
+    const portionsEl = body.querySelector('#w-portions');
+    const hint = body.querySelector('#w-hint');
+    let info = { hasRecipe: false, cost: 0, warnings: [] };
+
+    const paint = () => {
+      const q = Math.max(0, num(portionsEl.value, 0));
+      const manual = String(priceEl.value || '').trim() !== '';
+      const per = manual ? num(priceEl.value, 0) : info.cost;
+      const total = Math.round(per * q);
+      const bits = [];
+      if (!info.hasRecipe) bits.push('برای این غذا رسپی ثبت نشده؛ بهای هر پرس را دستی وارد کنید.');
+      else bits.push(`بهای هر پرس از رسپی: ${fmtMoney(info.cost)} تومان`);
+      bits.push(`ارزش کل ضایعات ${q ? fmtQty(q) : '۰'} پرس: <b>${fmtMoney(total)}</b> تومان`);
+      if (info.warnings && info.warnings.length) bits.push(`<span class="text-muted text-sm">${escapeHtml(info.warnings[0])}</span>`);
+      hint.innerHTML = `${icon('info')}<div>${bits.join(' • ')}</div>`;
+    };
+
+    const load = async () => {
+      try {
+        info = await foodCost(foodSel.value);
+      } catch { info = { hasRecipe: false, cost: 0, warnings: [] }; }
+      priceEl.placeholder = info.hasRecipe ? `خودکار: ${fmtMoney(info.cost)}` : 'بهای هر پرس';
+      paint();
+    };
+    foodSel.addEventListener('change', load);
+    priceEl.addEventListener('input', paint);
+    portionsEl.addEventListener('input', paint);
+    load();
+  };
+
+  const paintKind = () => {
+    const kind = kindSel.value;
+    if (kind === 'food') renderFood(); else renderIng();
+    modal.foot.querySelector('[data-save]').textContent = kind === 'food' ? 'ثبت ضایعات غذا' : 'ثبت ضایعات';
+  };
+  kindSel.addEventListener('change', paintKind);
+  paintKind();
+
   modal.foot.querySelector('[data-save]').addEventListener('click', async () => {
+    const date = toEn(content.querySelector('#w-date').value).trim() || todayJalali();
     try {
-      await recordWaste({
-        ingredientId: ingSel.value,
-        qty: content.querySelector('#w-qty').value,
-        unit: unitSel.value,
-        reason: content.querySelector('#w-reason').value,
-        date: toEn(content.querySelector('#w-date').value).trim() || todayJalali(),
-      });
-      modal.close();
-      toast('ضایعات ثبت شد');
+      if (kindSel.value === 'food') {
+        const foodId = body.querySelector('#w-food').value;
+        const qty = body.querySelector('#w-portions').value;
+        const price = String(body.querySelector('#w-price').value || '').trim();
+        const reason = body.querySelector('#w-reason').value;
+        const deduct = body.querySelector('#w-deduct').checked;
+        const r = await recordFoodWaste({
+          foodId, qty, unitCost: price === '' ? null : price, reason, date, deductIngredients: deduct,
+        });
+        modal.close();
+        toast(`ضایعات غذا ثبت شد — ارزش ${fmtMoney(r.total)} تومان`);
+      } else {
+        await recordWaste({
+          ingredientId: body.querySelector('#w-ing').value,
+          qty: body.querySelector('#w-qty').value,
+          unit: body.querySelector('#w-unit').value,
+          reason: body.querySelector('#w-reason').value,
+          date,
+        });
+        modal.close();
+        toast('ضایعات ثبت شد');
+      }
       await render(document.getElementById('page'));
     } catch (e) { toast(e.message, 'error'); }
   });
@@ -353,6 +479,288 @@ function countModal() {
       });
       modal.close();
       toast(`اختلاف ${toFa(items.length)} ماده اعمال شد`);
+      await render(document.getElementById('page'));
+    } catch (e) { toast(e.message, 'error'); }
+  });
+}
+
+/* ---------- کسورات مواد اولیه و لیست خرید ---------- */
+
+/** نمایه اقلام تب کسورات (برای دسترسی به نام/واحد در هنگام خروجی گرفتن) */
+let shortIndex = new Map();
+
+async function renderShortage(el) {
+  const all = await shortageList({ includeAll: shortState.includeAll });
+  const shortCount = all.filter((r) => r.below).length;
+  const noMin = (await listIngredients()).filter((i) => num(i.minStock, 0) <= 0).length;
+  const q = shortState.search.trim().toLowerCase();
+  const rows = q ? all.filter((r) => `${r.name} ${r.notes || ''}`.toLowerCase().includes(q)) : all;
+  shortIndex = new Map(rows.map((r) => [r.id, r]));
+
+  const tableHtml = rows.length ? `
+    <div class="table-wrap">
+      <table class="data" id="sh-table">
+        <thead><tr>
+          <th style="width:38px"><input type="checkbox" id="sh-head" title="انتخاب همه" /></th>
+          <th>ماده اولیه</th>
+          <th class="num">موجودی</th>
+          <th class="num">حد بحرانی</th>
+          <th class="num">کسور</th>
+          <th class="num">قیمت واحد</th>
+          <th class="num" style="width:110px">مقدار خرید</th>
+          <th class="num">مبلغ تقریبی</th>
+          <th></th>
+        </tr></thead>
+        <tbody>
+          ${rows.map((r) => `
+            <tr data-id="${escapeHtml(r.id)}">
+              <td><input type="checkbox" class="pick" ${r.below ? 'checked' : ''} /></td>
+              <td>
+                <b>${escapeHtml(r.name)}</b>
+                <span class="text-muted text-sm">${escapeHtml(r.baseUnit)}</span>
+                ${r.below ? '' : '<span class="badge">بالای حد</span>'}
+              </td>
+              <td class="num">${fmtQty(r.stock)}</td>
+              <td class="num">${r.minStock > 0 ? fmtQty(r.minStock) : '—'}</td>
+              <td class="num ${r.deficit > 0 ? 'text-danger' : ''}">${r.deficit > 0 ? fmtQty(r.deficit) : '—'}</td>
+              <td class="num">${fmtMoney(r.wac)}</td>
+              <td class="num"><input class="input qty" type="number" min="0" step="any" inputmode="decimal" value="${r.suggested || ''}" placeholder="0" style="min-height:34px;width:100px;padding:4px 8px" /></td>
+              <td class="num sum">${fmtMoney(r.suggested * r.wac)}</td>
+              <td><button class="btn btn-ghost" data-setmin="${escapeHtml(r.id)}" type="button" style="padding:4px 8px;font-size:12px">${icon('edit')} حد بحرانی</button></td>
+            </tr>`).join('')}
+        </tbody>
+      </table>
+    </div>` : emptyState({
+    title: shortState.includeAll ? 'ماده اولیه‌ای ثبت نشده' : 'کسور مواد اولیه‌ای نداریم',
+    text: shortState.includeAll
+      ? 'ابتدا از بخش مواد اولیه، اقلام انبار را تعریف کنید'
+      : 'همه مواد اولیه بالای حد بحرانی هستند؛ برای دیدن همه اقلام، گزینه «نمایش همه مواد اولیه» را روشن کنید',
+    iconName: 'warehouse',
+  });
+
+  el.innerHTML = `
+    <div class="section-head">
+      <div class="card-title">${icon('cart')} کسورات مواد اولیه — تهیه لیست خرید</div>
+      <div class="spacer"></div>
+      <button class="btn btn-outline" id="sh-pick-all" type="button">انتخاب همه</button>
+      <button class="btn btn-outline" id="sh-pick-none" type="button">هیچ‌کدام</button>
+    </div>
+    <div class="alert info mb-16">${icon('info')}<div>
+      اقلامی که موجودی‌شان به <b>حد بحرانی</b> رسیده یا از آن کمتر است اینجا فهرست می‌شوند و «مقدار خرید» پیشنهادی برای رسیدن به حد بحرانی محاسبه می‌شود؛ می‌توانید مقدار را دستی تغییر دهید.
+      ${noMin ? ` برای ${toFa(noMin)} ماده هنوز حد بحرانی تعیین نشده — با دکمه «حد بحرانی» در هر ردیف مشخص کنید.` : ''}
+    </div></div>
+    <div class="table-toolbar">
+      <div class="field" style="width:230px"><input class="input" id="sh-search" placeholder="جست‌وجوی ماده اولیه…" value="${escapeHtml(shortState.search)}" /></div>
+      <label style="display:flex;align-items:center;gap:7px;font-size:13px;cursor:pointer">
+        <input type="checkbox" id="sh-all" ${shortState.includeAll ? 'checked' : ''} /> نمایش همه مواد اولیه (خرید آزاد)
+      </label>
+      <div class="spacer"></div>
+      <span class="badge ${shortCount ? 'red' : 'green'}">${toFa(shortCount)} قلم زیر حد بحرانی</span>
+    </div>
+    ${tableHtml}
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px;padding-top:12px;border-top:1px dashed var(--border,#c9c4b6)">
+      <div style="font-size:13px">
+        <b>اقلام انتخاب‌شده:</b> <span id="sh-count">${toFa(0)}</span> قلم —
+        <b>مبلغ تقریبی:</b> <span id="sh-total">${fmtMoney(0)}</span> تومان
+      </div>
+      <div class="spacer" style="flex:1"></div>
+      <button class="btn btn-primary" id="sh-pdf" type="button">${icon('pdf')} لیست خرید (PDF)</button>
+      <button class="btn btn-outline" id="sh-print" type="button">${icon('pdf')} چاپ</button>
+      <button class="btn btn-outline" id="sh-excel" type="button">${icon('excel')} اکسل</button>
+      <button class="btn btn-ghost" id="sh-copy" type="button">کپی متن</button>
+    </div>`;
+
+  const table = el.querySelector('#sh-table');
+  const refresh = () => {
+    const picked = collectShortRows().filter((r) => r.picked && r.qty > 0);
+    el.querySelector('#sh-count').textContent = toFa(picked.length);
+    el.querySelector('#sh-total').textContent = fmtMoney(picked.reduce((a, r) => a + r.qty * r.wac, 0));
+  };
+
+  if (table) {
+    table.addEventListener('input', (ev) => {
+      const tr = ev.target.closest('tr[data-id]');
+      if (!tr) return;
+      const qty = num(tr.querySelector('.qty').value, 0);
+      const wac = num(shortIndex.get(tr.dataset.id)?.wac, 0);
+      tr.querySelector('.sum').textContent = fmtMoney(qty * wac);
+      refresh();
+    });
+    table.addEventListener('change', (ev) => {
+      if (ev.target.id === 'sh-head') {
+        table.querySelectorAll('.pick').forEach((c) => { c.checked = ev.target.checked; });
+      }
+      refresh();
+      if (ev.target.dataset.setmin) openMinStockModal(ev.target.dataset.setmin);
+    });
+    table.addEventListener('click', (ev) => {
+      const btn = ev.target.closest('[data-setmin]');
+      if (btn) openMinStockModal(btn.dataset.setmin);
+    });
+  }
+
+  el.querySelector('#sh-pick-all').addEventListener('click', () => {
+    el.querySelectorAll('.pick').forEach((c) => { c.checked = true; });
+    refresh();
+  });
+  el.querySelector('#sh-pick-none').addEventListener('click', () => {
+    el.querySelectorAll('.pick').forEach((c) => { c.checked = false; });
+    refresh();
+  });
+  el.querySelector('#sh-search').addEventListener('input', (ev) => {
+    shortState.search = ev.target.value;
+    const term = shortState.search.trim().toLowerCase();
+    el.querySelectorAll('#sh-table tbody tr[data-id]').forEach((tr) => {
+      const r = shortIndex.get(tr.dataset.id);
+      const hay = `${r?.name || ''} ${r?.notes || ''}`.toLowerCase();
+      tr.style.display = !term || hay.includes(term) ? '' : 'none';
+    });
+  });
+  el.querySelector('#sh-all').addEventListener('change', (ev) => {
+    shortState.includeAll = ev.target.checked;
+    renderTab();
+  });
+
+  const pickedRows = () => collectShortRows().filter((r) => r.picked && r.qty > 0);
+
+  el.querySelector('#sh-pdf').addEventListener('click', async () => {
+    const list = pickedRows();
+    if (!list.length) { toast('حداقل یک قلم با مقدار خرید انتخاب کنید', 'warn'); return; }
+    try {
+      toast('در حال ساخت PDF…', 'info', 2500);
+      await exportReportPdf(purchaseDocCfg(list), `purchase-list-${todayJalali()}.pdf`);
+      toast('لیست خرید آماده شد');
+    } catch (e) { toast(e.message, 'error'); }
+  });
+
+  el.querySelector('#sh-print').addEventListener('click', async () => {
+    const list = pickedRows();
+    if (!list.length) { toast('حداقل یک قلم با مقدار خرید انتخاب کنید', 'warn'); return; }
+    let doc = null;
+    try {
+      doc = buildReportDocument(purchaseDocCfg(list));
+      doc.style.position = 'fixed';
+      doc.style.right = '-20000px';
+      doc.style.top = '0';
+      document.body.appendChild(doc);
+      await printSheet(doc, { width: 794 });
+      toast('نسخه چاپی لیست خرید آماده شد');
+    } catch (e) { toast(e.message, 'error'); }
+    finally { doc?.remove(); }
+  });
+
+  el.querySelector('#sh-excel').addEventListener('click', () => {
+    const list = pickedRows();
+    if (!list.length) { toast('حداقل یک قلم با مقدار خرید انتخاب کنید', 'warn'); return; }
+    try {
+      exportTableExcel(`purchase-list-${todayJalali()}`, 'لیست خرید',
+        [
+          { key: 'idx', label: 'ردیف' },
+          { key: 'name', label: 'ماده اولیه' },
+          { key: 'qty', label: 'مقدار' },
+          { key: 'unit', label: 'واحد' },
+          { key: 'wac', label: 'قیمت واحد (تومان)' },
+          { key: 'sum', label: 'مبلغ تقریبی (تومان)' },
+        ],
+        list.map((r, i) => ({ idx: i + 1, name: r.name, qty: r.qty, unit: r.unit, wac: r.wac, sum: r.qty * r.wac })));
+      toast('اکسل لیست خرید ساخته شد');
+    } catch (e) { toast(e.message, 'error'); }
+  });
+
+  el.querySelector('#sh-copy').addEventListener('click', async () => {
+    const list = pickedRows();
+    if (!list.length) { toast('حداقل یک قلم با مقدار خرید انتخاب کنید', 'warn'); return; }
+    const header = `لیست خرید مواد اولیه — ${fmtDateLong(todayJalali())}`;
+    const lines = list.map((r, i) => `${toFa(i + 1)}. ${r.name} — ${fmtQty(r.qty)} ${r.unit}`);
+    const text = [header, ...lines].join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      toast('لیست خرید کپی شد');
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); toast('لیست خرید کپی شد'); }
+      catch { toast('کپی نشد؛ متن را دستی انتخاب کنید', 'warn'); }
+      ta.remove();
+    }
+  });
+
+  refresh();
+}
+
+/** ردیف‌های جدول کسورات به‌همراه مقدار خرید و وضعیت انتخاب */
+function collectShortRows() {
+  const out = [];
+  document.querySelectorAll('#sh-table tbody tr[data-id]').forEach((tr) => {
+    const r = shortIndex.get(tr.dataset.id);
+    if (!r) return;
+    out.push({
+      id: r.id,
+      name: r.name,
+      unit: r.baseUnit,
+      wac: num(r.wac, 0),
+      qty: num(tr.querySelector('.qty')?.value, 0),
+      picked: !!tr.querySelector('.pick')?.checked,
+    });
+  });
+  return out;
+}
+
+/** پیکربندی سند یکسان (PDF/چاپ) برای لیست خرید */
+export function purchaseDocCfg(list) {
+  const s = getSettings();
+  const today = todayJalali();
+  const total = list.reduce((a, r) => a + r.qty * r.wac, 0);
+  return {
+    title: 'لیست خرید مواد اولیه',
+    subtitle: 'کسورات انبار — درخواست خرید',
+    range: fmtDateLong(today),
+    brand: s.restaurantName || 'صبحانه‌سرای آفتاب',
+    logo: s.restaurantLogo || './icons/logo.png',
+    blocks: [
+      { type: 'kpis', items: [
+        { label: 'اقلام لیست', value: `${toFa(list.length)} قلم` },
+        { label: 'مبلغ تقریبی خرید', value: `${fmtMoney(total)} تومان` },
+        { label: 'تاریخ تهیه', value: fmtDateLong(today) },
+      ] },
+      { type: 'table', title: 'اقلام مورد نیاز', columns: [
+        { label: 'ردیف' }, { label: 'ماده اولیه' }, { label: 'مقدار' }, { label: 'واحد' },
+        { label: 'قیمت واحد (تومان)', align: 'num' }, { label: 'مبلغ تقریبی (تومان)', align: 'num' },
+      ],
+        rows: list.map((r, i) => [toFa(i + 1), r.name, fmtQty(r.qty), r.unit, fmtMoney(r.wac), fmtMoney(r.qty * r.wac)]),
+        totals: ['جمع', '', '', '', '', fmtMoney(total)] },
+      { type: 'note', text: `این لیست بر اساس کسورات انبار تهیه شده است — ${fmtDateLong(today)} | تحویل به: کارپرداز / مسئول خرید` },
+      { type: 'text', text: 'امضای تهیه‌کننده: ______________          امضای تحویل‌گیرنده: ______________' },
+    ],
+  };
+}
+
+/** تعیین سریع حد بحرانی یک ماده از داخل تب کسورات */
+async function openMinStockModal(id) {
+  const ing = (await listIngredients()).find((i) => i.id === id);
+  if (!ing) { toast('ماده اولیه یافت نشد', 'error'); return; }
+  const content = document.createElement('div');
+  content.innerHTML = `
+    <div class="form-grid">
+      ${fieldNum({ id: 'sm-min', label: `حد بحرانی (${ing.baseUnit})`, value: num(ing.minStock, 0), hint: 'وقتی موجودی به این عدد برسد، ماده در فهرست کسورات و لیست خرید می‌آید' })}
+    </div>
+    <div class="alert info mt-8">${icon('info')}<div>موجودی فعلی «${escapeHtml(ing.name)}»: <b>${fmtQty(ing.stock)} ${escapeHtml(ing.baseUnit)}</b></div></div>`;
+
+  const modal = openModal({
+    title: `حد بحرانی — ${ing.name}`,
+    content,
+    footer: `<button class="btn btn-primary" data-save type="button">ذخیره</button><button class="btn btn-ghost" data-cancel type="button">انصراف</button>`,
+  });
+  modal.foot.querySelector('[data-cancel]').addEventListener('click', modal.close);
+  modal.foot.querySelector('[data-save]').addEventListener('click', async () => {
+    try {
+      await updateIngredient(id, { minStock: num(content.querySelector('#sm-min').value, 0) });
+      modal.close();
+      toast('حد بحرانی ذخیره شد');
       await render(document.getElementById('page'));
     } catch (e) { toast(e.message, 'error'); }
   });

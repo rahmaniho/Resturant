@@ -4,7 +4,7 @@
 
 import * as db from '../core/db.js';
 import { computeProfit as profit } from '../core/money.js';
-import { cashFlow, cashBalance } from './cashService.js';
+import { cashFlow, cashBalance, cardTerminalsOfSales } from './cashService.js';
 import { lowStockList, expiryList } from './inventoryService.js';
 import { listSuppliers } from './purchaseService.js';
 import {
@@ -12,16 +12,84 @@ import {
   currentJalaliMonth, jalaliToDate,
 } from '../core/utils.js';
 
+/* ---------- ساعت‌های پرفروش (نقشه‌گرمای روز × ساعت) ---------- */
+
+/**
+ * محاسبه ماتریس فروش بر اساس روز هفته (شنبه تا جمعه) × ساعت.
+ * @param {string} from 'YYYY-MM-DD' شمسی
+ * @param {string} to 'YYYY-MM-DD' شمسی
+ * @returns {{from:string,to:string,hours:number[],dayNames:string[],cells:Array<Array<{count:number,revenue:number}>>,maxRevenue:number,maxCount:number,peak:{day:string,hour:number,count:number,revenue:number}|null,totalCount:number,totalRevenue:number}}
+ */
+export async function hourlyHeatmap(from, to) {
+  const DAY_IDX = [6, 0, 1, 2, 3, 4, 5]; // شنبه..جمعه — شاخص Date.getDay
+  const DAY_NAMES = ['شنبه', 'یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنجشنبه', 'جمعه'];
+
+  const sales = await db.getAll('sales');
+  const inRange = sales.filter((s) => s.date >= from && s.date <= to);
+
+  const parsed = [];
+  let minHour = 23, maxHour = 0;
+  for (const s of inRange) {
+    const d = s.ts ? new Date(s.ts) : null;
+    let hour = null, weekday = null;
+    if (d && !Number.isNaN(d.getTime())) {
+      hour = d.getHours();
+      weekday = d.getDay();
+    } else {
+      // فروش‌های قدیمی بدون ts: از زمان «HH:MM» و تاریخ استفاده می‌شود
+      const m = /^(\d{1,2}):/.exec(s.time || '');
+      hour = m ? Number(m[1]) : null;
+      try { weekday = jalaliToDate(s.date).getDay(); } catch { weekday = null; }
+    }
+    if (hour == null || weekday == null) continue;
+    parsed.push({ hour, weekday, sale: s });
+    if (hour < minHour) minHour = hour;
+    if (hour > maxHour) maxHour = hour;
+  }
+
+  const startHour = parsed.length ? Math.min(6, minHour) : 6;
+  const endHour = parsed.length ? Math.max(23, maxHour) : 14;
+  const hours = [];
+  for (let h = startHour; h <= endHour; h += 1) hours.push(h);
+
+  const cells = hours.map(() => DAY_IDX.map(() => ({ count: 0, revenue: 0 })));
+  let maxRevenue = 0, maxCount = 0;
+  for (const { hour, weekday, sale } of parsed) {
+    const di = DAY_IDX.indexOf(weekday);
+    const hi = hour - startHour;
+    if (di < 0 || hi < 0 || hi >= hours.length) continue;
+    const c = cells[hi][di];
+    c.count += 1;
+    c.revenue = roundToman(c.revenue + num(sale.total, 0));
+    if (c.revenue > maxRevenue) maxRevenue = c.revenue;
+    if (c.count > maxCount) maxCount = c.count;
+  }
+
+  let peak = null;
+  cells.forEach((row, hi) => row.forEach((c, di) => {
+    if (c.count === 0) return;
+    if (!peak || c.count > peak.count || (c.count === peak.count && c.revenue > peak.revenue)) {
+      peak = { day: DAY_NAMES[di], hour: hours[hi], count: c.count, revenue: c.revenue };
+    }
+  }));
+
+  return {
+    from, to, hours, dayNames: DAY_NAMES, cells, maxRevenue, maxCount, peak,
+    totalCount: parsed.length,
+    totalRevenue: roundToman(parsed.reduce((a, p) => a + num(p.sale.total, 0), 0)),
+  };
+}
+
 /* ---------- داشبورد ---------- */
 
 export async function dashboardData() {
   const today = todayJalali();
   const from14 = addDaysJalali(today, -13);
 
-  const [sales, expenses, ingredients, categories, foods, cashEntries, suppliers, recipes] = await Promise.all([
+  const [sales, expenses, ingredients, categories, foods, suppliers, recipes, movements] = await Promise.all([
     db.getAll('sales'), db.getAll('expenses'), db.getAll('ingredients'),
-    db.getAll('categories'), db.getAll('foods'), db.getAll('cashEntries'),
-    listSuppliers(), db.getAll('recipes'),
+    db.getAll('categories'), db.getAll('foods'),
+    listSuppliers(), db.getAll('recipes'), db.getAll('movements'),
   ]);
 
   const todaySales = sales.filter((s) => s.date === today);
@@ -30,7 +98,7 @@ export async function dashboardData() {
   const revenueToday = roundToman(todaySales.reduce((s, x) => s + num(x.total, 0), 0));
   const cogsToday = roundToman(todaySales.reduce((s, x) => s + num(x.cogs, 0), 0));
   const discountToday = roundToman(todaySales.reduce((s, x) => s + num(x.discount, 0), 0));
-  const wasteToday = await wasteValueBetween(today, today);
+  const wasteToday = await wasteValueBetween(today, today, movements);
 
   // سری ۱۴ روز
   const series = [];
@@ -68,6 +136,42 @@ export async function dashboardData() {
   const balance = await cashBalance();
   const supplierDebt = roundToman(suppliers.reduce((s, x) => s + num(x.debt, 0), 0));
   const creditReceivable = roundToman(sales.reduce((s, x) => s + num(x.creditRemaining, 0), 0));
+
+  // مقایسه با دیروزِ همین ساعت (بر اساس مُهر زمانی فروش‌ها)
+  const nowMin = new Date().getHours() * 60 + new Date().getMinutes();
+  const saleMin = (x) => {
+    const d = x.ts ? new Date(x.ts) : null;
+    if (d && !Number.isNaN(d.getTime())) return d.getHours() * 60 + d.getMinutes();
+    const m = /^([0-9]{1,2}):([0-9]{2})/.exec(x.time || '');
+    return m ? Number(m[1]) * 60 + Number(m[2]) : 24 * 60; // بدون زمان: کل روز (محتاطانه)
+  };
+  const yest = addDaysJalali(today, -1);
+  const yesterdayPartial = roundToman(sales
+    .filter((x) => x.date === yest && saleMin(x) <= nowMin)
+    .reduce((sum, x) => sum + num(x.total, 0), 0));
+  const deltaPct = yesterdayPartial > 0
+    ? Math.round(((revenueToday - yesterdayPartial) / yesterdayPartial) * 100)
+    : (revenueToday > 0 ? 100 : 0);
+
+  // سن طلب‌های نسیه (۰ تا ۷ روز / ۸ تا ۳۰ روز / بیش از ۳۰ روز)
+  const todayD = jalaliToDate(today);
+  const creditAging = { fresh: 0, mid: 0, old: 0, total: 0, count: 0 };
+  for (const x of sales) {
+    const open = num(x.creditRemaining, 0);
+    if (open <= 0 || !x.date) continue;
+    const age = Math.max(0, Math.floor((todayD - jalaliToDate(x.date)) / 86400000));
+    creditAging.total += open;
+    creditAging.count += 1;
+    if (age <= 7) creditAging.fresh += open;
+    else if (age <= 30) creditAging.mid += open;
+    else creditAging.old += open;
+  }
+  creditAging.fresh = roundToman(creditAging.fresh);
+  creditAging.mid = roundToman(creditAging.mid);
+  creditAging.old = roundToman(creditAging.old);
+  creditAging.total = roundToman(creditAging.total);
+
+  const latestSale = sales.reduce((m, x) => ((x.ts || 0) > ((m && m.ts) || 0) ? x : m), null);
   const lowStock = await lowStockList();
   const expiring = await expiryList(getExpiryDays());
 
@@ -87,7 +191,10 @@ export async function dashboardData() {
       activeFoods: foods.filter((f) => f.active !== false).length,
     },
     recentSales,
-    month: await monthSummary(currentJalaliMonth().from, currentJalaliMonth().to),
+    latestSaleAt: latestSale ? { date: latestSale.date, time: latestSale.time, ts: latestSale.ts || 0 } : null,
+    vsYesterday: { yesterdayDate: yest, yesterdayPartial, deltaPct },
+    creditAging,
+    month: await monthSummary(currentJalaliMonth().from, currentJalaliMonth().to, { sales, expenses, movements }),
   };
 }
 
@@ -99,8 +206,8 @@ function getExpiryDays() {
 }
 
 /** ارزش ضایعات در بازه (از روی حرکات انبار) */
-export async function wasteValueBetween(from, to) {
-  const movs = await db.getAll('movements');
+export async function wasteValueBetween(from, to, movsPre = null) {
+  const movs = movsPre || await db.getAll('movements');
   return roundToman(movs
     .filter((m) => m.type === 'waste' && m.date >= from && m.date <= to)
     .reduce((s, m) => s + Math.abs(num(m.value, 0)), 0));
@@ -108,8 +215,11 @@ export async function wasteValueBetween(from, to) {
 
 /* ---------- خلاصه مالی یک بازه ---------- */
 
-async function rangeCore(from, to) {
-  const [sales, expenses] = await Promise.all([db.getAll('sales'), db.getAll('expenses')]);
+async function rangeCore(from, to, pre = null) {
+  const preSales = pre?.sales, preExpenses = pre?.expenses;
+  const [sales, expenses] = (preSales && preExpenses)
+    ? [preSales, preExpenses]
+    : await Promise.all([preSales || db.getAll('sales'), preExpenses || db.getAll('expenses')]);
   const inRange = (d) => d >= from && d <= to;
   const s = sales.filter((x) => inRange(x.date));
   const e = expenses.filter((x) => inRange(x.date));
@@ -122,8 +232,10 @@ async function rangeCore(from, to) {
     cash: roundToman(s.reduce((sum, x) => sum + num(x.payments?.cash, 0), 0)),
     card: roundToman(s.reduce((sum, x) => sum + num(x.payments?.card, 0), 0)),
     credit: roundToman(s.reduce((sum, x) => sum + num(x.payments?.credit, 0), 0)),
+    // تفکیک مبلغ کارت‌خوان به تفکیک هر دستگاه
+    cardByTerminal: cardTerminalsOfSales(s),
   };
-  const waste = await wasteValueBetween(from, to);
+  const waste = await wasteValueBetween(from, to, pre?.movements || null);
   const expByCat = new Map();
   for (const x of e) expByCat.set(x.category, (expByCat.get(x.category) || 0) + num(x.amount, 0));
   const expensesTotal = roundToman([...expByCat.values()].reduce((a, b) => a + b, 0));
@@ -159,8 +271,8 @@ export async function profitLoss(from, to) {
 }
 
 /** خلاصه یک ماه */
-async function monthSummary(from, to) {
-  const core = await rangeCore(from, to);
+async function monthSummary(from, to, pre = null) {
+  const core = await rangeCore(from, to, pre);
   return {
     from, to,
     revenue: core.revenue, cogs: core.cogs,
@@ -200,11 +312,20 @@ export async function compareWithPrevious(from, to) {
 
 export async function dailyReport(date = todayJalali()) {
   const core = await rangeCore(date, date);
-  const [movs, counts, purchases] = await Promise.all([
-    db.getAll('movements'), db.getAll('counts'), db.getAll('purchases'),
+  const [movs, counts, purchases, cashEntries] = await Promise.all([
+    db.getAll('movements'), db.getAll('counts'), db.getAll('purchases'), db.getAll('cashEntries'),
   ]);
   const dayMovs = movs.filter((m) => m.date === date);
   const wasteMovs = dayMovs.filter((m) => m.type === 'waste');
+
+  // دریافت نسیه روز به تفکیک روش دریافت (نقدی / کارتخوان / انتقال به حساب)
+  const creditRows = cashEntries.filter((e) => e.category === 'دریافت نسیه' && e.date === date);
+  const creditReceived = { cash: 0, card: 0, transfer: 0, total: 0, count: creditRows.length };
+  for (const e of creditRows) {
+    const m = ['cash', 'card', 'transfer'].includes(e.method) ? e.method : 'cash';
+    creditReceived[m] = roundToman(creditReceived[m] + num(e.amount, 0));
+    creditReceived.total = roundToman(creditReceived.total + num(e.amount, 0));
+  }
 
   // پرفروش‌ترین غذاهای روز
   const foodMap = new Map();
@@ -228,6 +349,7 @@ export async function dailyReport(date = todayJalali()) {
     ...core,
     wasteMovs,
     wasteValue: core.waste,
+    creditReceived,
     topFoods,
     purchases: dayPurchases,
     purchaseTotal: roundToman(dayPurchases.reduce((a, p) => a + num(p.total, 0), 0)),
