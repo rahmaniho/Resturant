@@ -1767,7 +1767,7 @@ await test('حساب شریک: آورده، برداشت، وام و اثر هر
   assert.equal(s.equity, 4800000, `equity بعد از سود=${s.equity}`);
   assert.equal((await cashSvc.cashBalance()) - bal0, 4300000, 'سهم سود نباید تا زمان پرداخت از صندوق کم شود');
 
-  await prt.addPartnerEntry({ partnerId: a.id, type: 'adjust', amount: -500000, date: d });
+  await prt.addPartnerEntry({ partnerId: a.id, type: 'adjust', amount: -500000, date: d, note: 'اصلاح تستی مانده حساب' });
   s = await prt.partnerSummary(a.id);
   assert.equal(s.equity, 4300000, 'اصلاح منفی باید مانده را کم کند');
 });
@@ -1837,6 +1837,66 @@ await test('تقسیم سود بر مبنای سرمایه (آورده)', async 
   assert.equal(a.amount, 500000, `سهم الف=${a.amount}`);
   assert.equal(bb.amount, 300000, `سهم ب=${bb.amount}`);
   assert.equal(pv.allocatedPool, 800000, 'در مبنای سرمایه همه سود تقسیم می‌شود');
+});
+
+await test('تقسیم سود: سند رسمی (مالیات/اندوخته) ذخیره و در تاریخچه دیده می‌شود', async () => {
+  const range = { from: '1404-06-01', to: '1404-06-30' };
+  await sales.createSale({
+    items: [{ custom: true, customName: 'فروش تست سند تقسیم', qty: 1, unitPrice: 2000000 }],
+    payments: { cash: 2000000 },
+    date: range.from,
+  });
+
+  const res = await prt.commitDistribution({ ...range, basis: 'percent', taxPercent: 10, reservePercent: 5, date: range.to });
+  assert.equal(res.created.length, 2, `created=${res.created.length}`);
+
+  const hist = await prt.distributionHistory();
+  const h = hist.find((x) => x.from === range.from && x.to === range.to);
+  assert.ok(h, 'تاریخچه تقسیم سود پیدا نشد');
+  assert.equal(h.tax, 200000);
+  assert.equal(h.reserve, 100000);
+  assert.equal(h.count, 2);
+
+  const dbMod = await import('../js/core/db.js');
+  const dists = await dbMod.getAll('distributions');
+  const d = dists.find((x) => x.from === range.from && x.to === range.to);
+  assert.ok(d, 'سند رسمی distributions ذخیره نشد');
+  assert.equal(d.tax, 200000);
+  assert.equal(d.reserve, 100000);
+  assert.equal(d.rows.length, 2);
+  assert.equal(d.rows.reduce((sum, r) => sum + r.amount, 0), 1700000, 'جمع سهم‌ها باید ۱٬۷۰۰٬۰۰۰ باشد');
+});
+
+await test('دفتر روزنامه: جمع ورودی/خروجی برابر اسناد صندوق و شامل ردیف‌های تعهدی', async () => {
+  const jsvc = await import('../js/services/journalService.js');
+  const dbMod = await import('../js/core/db.js');
+  assert.ok(dbMod.STORE_NAMES.includes('distributions'), 'استور distributions در STORE_NAMES نیست');
+
+  const cash = await dbMod.getAll('cashEntries');
+  const sum = (t) => Math.round(cash.filter((e) => e.type === t).reduce((a, e) => a + e.amount, 0));
+
+  const j = await jsvc.buildJournal({});
+  assert.equal(j.totals.in, sum('in'), 'ورودی دفتر روزنامه با اسناد صندوق برابر نیست');
+  assert.equal(j.totals.out, sum('out'), 'خروجی دفتر روزنامه با اسناد صندوق برابر نیست');
+  assert.equal(j.totals.net, sum('in') - sum('out'));
+  assert.equal(j.totals.count, j.rows.length);
+  assert.ok(j.rows.some((r) => r.accrual), 'ردیف تعهدی در دفتر روزنامه نیست');
+  const dates = j.rows.map((r) => r.date);
+  assert.deepEqual(dates, [...dates].sort(), 'ردیف‌های دفتر روزنامه مرتب نیستند');
+
+  const range = { from: '1404-06-01', to: '1404-06-30' };
+  const jr = await jsvc.buildJournal(range);
+  const inRangeCash = cash.filter((e) => e.date >= range.from && e.date <= range.to);
+  assert.equal(jr.totals.in, Math.round(inRangeCash.filter((e) => e.type === 'in').reduce((a, e) => a + e.amount, 0)));
+  assert.equal(jr.totals.cashCount, inRangeCash.length);
+});
+
+await test('اصلاح حساب شریک بدون شرح ثبت نمی‌شود (UI و سرویس)', async () => {
+  const b = (await prt.listPartners()).find((p) => p.name === 'شریک ب');
+  assert.ok(b, 'شریک ب یافت نشد');
+  await assert.rejects(() => prt.addPartnerEntry({ partnerId: b.id, type: 'adjust', amount: 5000, note: '   ' }), /شرح/);
+  const entry = await prt.addPartnerEntry({ partnerId: b.id, type: 'adjust', amount: 5000, note: 'اصلاح تستی دفتر روزنامه' });
+  assert.ok(entry.id);
 });
 
 await test('UI شرکا: جدول، KPI و دکمه‌های عملیات', async () => {
@@ -2173,8 +2233,9 @@ const dbMod = await import('../js/core/db.js');
 const custSvc = await import('../js/services/customerService.js');
 const settingsMod = await import('../js/core/settings.js');
 
-await test('پایگاه داده: استورهای پایه و نسخه ۴', () => {
-  assert.equal(dbMod.DB_VERSION, 4, 'نسخه دیتابیس باید ۴ باشد');
+await test('پایگاه داده: استورهای پایه و نسخه ۵', () => {
+  assert.equal(dbMod.DB_VERSION, 5, 'نسخه دیتابیس باید ۵ باشد');
+  assert.ok(dbMod.STORE_NAMES.includes('distributions'), 'استور distributions در SCHEMA نیست');
   assert.ok(dbMod.STORE_NAMES.includes('customers'), 'استور customers در SCHEMA نیست');
   assert.ok(dbMod.STORE_NAMES.includes('partners'), 'استور partners در SCHEMA نیست');
   assert.ok(dbMod.STORE_NAMES.includes('partnerEntries'), 'استور partnerEntries در SCHEMA نیست');

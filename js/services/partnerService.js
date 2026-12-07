@@ -134,6 +134,7 @@ export async function addPartnerEntry({ partnerId, type, amount, date = todayJal
   const amt = roundToman(num(amount, 0));
   if (type === 'adjust') {
     if (!amt) throw new Error('مبلغ اصلاح نمی‌تواند صفر باشد');
+    if (!String(note || '').trim()) throw new Error('برای «اصلاح حساب» نوشتن شرح الزامی است');
   } else if (amt <= 0) {
     throw new Error('مبلغ باید بزرگ‌تر از صفر باشد');
   }
@@ -405,6 +406,24 @@ export async function commitDistribution(cfg) {
     created.push(rec);
   }
 
+  if (created.length) {
+    ops.push({
+      store: 'distributions',
+      value: {
+        id: uid('dist'),
+        from: preview.from, to: preview.to, basis: preview.basis,
+        net: preview.net,
+        taxPercent: preview.taxPercent, tax: preview.tax,
+        reservePercent: preview.reservePercent, reserve: preview.reserve,
+        pool: preview.pool, allocatedPool: preview.allocatedPool,
+        unallocated: preview.unallocated, isLoss: preview.isLoss,
+        salesCount: preview.salesCount, expensesTotal: preview.expensesTotal,
+        rows: preview.rows.map((r) => ({ partnerId: r.partnerId, name: r.name, sharePercent: r.sharePercent, weight: r.weight, amount: r.amount })),
+        date,
+        createdAt: Date.now(),
+      },
+    });
+  }
   if (ops.length) await db.writeBatch(ops);
   if (created.length) {
     await db.logHistory({
@@ -415,12 +434,16 @@ export async function commitDistribution(cfg) {
   return { preview, created, skipped };
 }
 
-/** حرکات تقسیم سود ثبت‌شده در یک بازه */
+/** حرکات تقسیم سود ثبت‌شده در یک بازه — شامل مالیات/اندوخته ثبت‌شده */
 export async function distributionHistory(limit = 50) {
+  const stored = await db.getAll('distributions').catch(() => []);
+  const storedKeys = new Set(stored.map((d) => `${d.from}|${d.to}|${d.basis}`));
+
   const rows = (await db.getAll('partnerEntries')).filter((e) => e.uniqueKey);
   const groups = new Map();
   for (const e of rows) {
     const key = `${e.period?.from}|${e.period?.to}|${e.basis}`;
+    if (storedKeys.has(key)) continue; // از سند رسمی تقسیم سود می‌آید
     if (!groups.has(key)) {
       groups.set(key, {
         key,
@@ -431,13 +454,33 @@ export async function distributionHistory(limit = 50) {
         total: 0,
         count: 0,
         type: e.type,
+        tax: null,
+        reserve: null,
       });
     }
     const g = groups.get(key);
     g.total = roundToman(g.total + (e.type === 'loss' ? -num(e.amount, 0) : num(e.amount, 0)));
     g.count += 1;
   }
-  return [...groups.values()].sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, limit);
+
+  const official = stored.map((d) => ({
+    key: `${d.from}|${d.to}|${d.basis}`,
+    from: d.from,
+    to: d.to,
+    basis: d.basis || 'percent',
+    date: d.date,
+    total: roundToman((d.rows || []).reduce((sum, r) => sum + num(r.amount, 0), 0)),
+    count: (d.rows || []).length,
+    type: d.isLoss ? 'loss' : 'profit',
+    tax: num(d.tax, 0),
+    reserve: num(d.reserve, 0),
+    taxPercent: num(d.taxPercent, 0),
+    reservePercent: num(d.reservePercent, 0),
+  }));
+
+  return [...official, ...groups.values()]
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)))
+    .slice(0, limit);
 }
 
 /** بازه ماه جاری شمسی برای پیش‌فرض تقسیم سود */

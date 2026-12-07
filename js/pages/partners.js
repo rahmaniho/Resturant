@@ -187,12 +187,14 @@ function renderDistributionCard() {
     ${rows.length ? `
       <div class="table-wrap">
         <table class="data" style="min-width:0">
-          <thead><tr><th>بازه</th><th>مبنا</th><th class="num">تعداد شریک</th><th class="num">مبلغ تقسیم‌شده</th></tr></thead>
+          <thead><tr><th>بازه</th><th>مبنا</th><th class="num">تعداد شریک</th><th class="num">مالیات</th><th class="num">اندوخته</th><th class="num">مبلغ تقسیم‌شده</th></tr></thead>
           <tbody>${rows.map((d) => `
             <tr>
               <td>${escapeHtml(fmtDate(d.from))} تا ${escapeHtml(fmtDate(d.to))}</td>
               <td>${d.basis === 'capital' ? 'نسبت سرمایه' : 'درصد سهم'}</td>
               <td class="num">${toFa(d.count)}</td>
+              <td class="num">${d.tax == null ? '—' : fmtMoney(d.tax)}</td>
+              <td class="num">${d.reserve == null ? '—' : fmtMoney(d.reserve)}</td>
               <td class="num ${d.total < 0 ? 'text-danger' : ''}">${fmtMoney(d.total)}</td>
             </tr>`).join('')}
           </tbody>
@@ -283,12 +285,17 @@ async function entryModal(partnerId) {
   modal.foot.querySelector('[data-cancel]').addEventListener('click', modal.close);
   modal.foot.querySelector('[data-save]').addEventListener('click', async () => {
     try {
+      const noteVal = content.querySelector('#e-note').value.trim();
+      if (typeSel.value === 'adjust' && !noteVal) {
+        toast('برای «اصلاح حساب» نوشتن شرح الزامی است', 'warn');
+        return;
+      }
       await addPartnerEntry({
         partnerId: partner.id,
         type: typeSel.value,
         amount: content.querySelector('#e-amount').value,
         date: toEn(content.querySelector('#e-date').value).trim() || todayJalali(),
-        note: content.querySelector('#e-note').value,
+        note: noteVal,
       });
       modal.close();
       toast('حرکت ثبت شد');
@@ -307,6 +314,15 @@ async function ledgerModal(partnerId) {
     <div class="kpi-grid" style="grid-template-columns:repeat(2,1fr)">
       <div class="kpi gold"><div class="kpi-label">مانده حساب</div><div class="kpi-value">${fmtMoney(sum.equity)}<span class="unit">تومان</span></div></div>
       <div class="kpi"><div class="kpi-label">وام/بدهی به شریک</div><div class="kpi-value">${fmtMoney(sum.loanBalance)}<span class="unit">تومان</span></div></div>
+    </div>
+    <div class="card-title mt-16" style="margin-bottom:8px">${icon('eye')} ترکیب مانده حساب</div>
+    <div class="summary-rows mb-16">
+      <div class="s-row"><span class="label">سرمایه (آورده)</span><span class="value mono-num">${fmtMoney(sum.capital)}</span></div>
+      <div class="s-row"><span class="label">سود انباشته ثبت‌شده</span><span class="value mono-num text-success">+${fmtMoney(sum.profit)}</span></div>
+      ${sum.loss ? `<div class="s-row"><span class="label">سهم زیان</span><span class="value mono-num text-danger">−${fmtMoney(sum.loss)}</span></div>` : ''}
+      ${sum.adjust ? `<div class="s-row"><span class="label">اصلاح حساب</span><span class="value mono-num">${fmtMoney(sum.adjust)}</span></div>` : ''}
+      <div class="s-row"><span class="label">برداشت‌ها</span><span class="value mono-num text-danger">−${fmtMoney(sum.withdraw)}</span></div>
+      <div class="s-row"><span class="label">ماندهٔ قابل برداشت (سود انباشتهٔ خالص منهای برداشت‌ها، حداکثر)</span><span class="value mono-num"><b>${fmtMoney(Math.max(0, sum.profit - sum.loss - sum.withdraw))}</b></span></div>
     </div>
     ${rows.length ? `
       <div class="table-wrap mt-16" style="max-height:44vh;overflow:auto">

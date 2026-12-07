@@ -112,7 +112,7 @@ export function sheetTitle(name) {
     categories: 'دسته‌بندی‌ها', foods: 'غذاها', ingredients: 'مواد اولیه',
     suppliers: 'تأمین‌کنندگان', purchases: 'خریدها', recipes: 'رسپی‌ها',
     sales: 'فروش‌ها', movements: 'گردش انبار', expenses: 'هزینه‌ها',
-    expenseTemplates: 'قالب هزینه', cashEntries: 'صندوق', counts: 'شمارش',
+    expenseTemplates: 'قالب هزینه', cashEntries: 'صندوق', counts: 'شمارش', distributions: 'تقسیم سودها',
     staff: 'پرسنل', history: 'تاریخچه',
   };
   return map[name] || name;

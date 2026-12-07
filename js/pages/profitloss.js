@@ -3,8 +3,9 @@
    ============================================================ */
 
 import { profitLoss, compareWithPrevious } from '../services/reportService.js';
+import { buildJournal } from '../services/journalService.js';
 import { getSettings } from '../core/settings.js';
-import { icon, toast, datePickerHTML, setDateValue, emptyState, buildTable } from '../ui/components.js';
+import { icon, toast, openModal, datePickerHTML, setDateValue, emptyState, buildTable } from '../ui/components.js';
 import { fmtMoney, fmtPercent, fmtDate, fmtDateLong, toFa, escapeHtml, todayJalali, currentJalaliMonth, downloadBlob, toEn, addDaysJalali, daysInMonth } from '../core/utils.js';
 
 export const path = 'profitloss';
@@ -31,6 +32,7 @@ export async function render(root) {
           <button class="btn btn-outline btn-sm" id="r-excel" type="button">${icon('excel')} اکسل</button>
           <button class="btn btn-outline btn-sm" id="r-print" type="button">${icon('pdf')} چاپ</button>
           <button class="btn btn-outline btn-sm" id="r-pdf" type="button">${icon('pdf')} PDF</button>
+          <button class="btn btn-outline btn-sm" id="r-journal" type="button" title="همه رویدادهای مالی بازه در یک جدول زمانی (برای حسابدار)">${icon('menuBook')} دفتر روزنامه</button>
         </div>
       </div>
 
@@ -82,6 +84,9 @@ export async function render(root) {
     root.querySelectorAll('[data-preset]').forEach((x) => x.classList.toggle('active', x === b));
     load();
   }));
+  root.querySelector('#r-journal').addEventListener('click', () => {
+    journalModal(range.from, range.to).catch((e) => toast(e.message || 'خطا در ساخت دفتر روزنامه', 'error'));
+  });
   root.querySelector('#r-excel').addEventListener('click', exportExcel);
   root.querySelector('#r-pdf').addEventListener('click', exportPdf);
   root.querySelector('#r-print').addEventListener('click', async () => {
@@ -380,4 +385,113 @@ async function exportPdf() {
   } catch (e) {
     toast(e.message || 'خطا در ساخت PDF', 'error');
   }
+}
+/** دفتر روزنامه — همه رویدادهای مالی بازه در یک جدول زمانی */
+async function journalModal(from, to) {
+  const j = await buildJournal({ from, to });
+  const t = j.totals;
+  const content = document.createElement('div');
+  content.innerHTML = `
+    <div class="kpi-grid" style="grid-template-columns:repeat(4,1fr)">
+      <div class="kpi"><div class="kpi-label">${icon('box')} تعداد ردیف</div><div class="kpi-value" style="font-size:20px">${toFa(t.count)}<span class="unit">سند</span></div><div class="kpi-sub">${toFa(t.cashCount)} نقدی • ${toFa(t.accrualCount)} تعهدی</div></div>
+      <div class="kpi good"><div class="kpi-label">کل ورودی</div><div class="kpi-value" style="font-size:18px">${fmtMoney(t.in)}<span class="unit">تومان</span></div></div>
+      <div class="kpi bad"><div class="kpi-label">کل خروجی</div><div class="kpi-value" style="font-size:18px">${fmtMoney(t.out)}<span class="unit">تومان</span></div></div>
+      <div class="kpi gold"><div class="kpi-label">خالص گردش</div><div class="kpi-value" style="font-size:18px">${fmtMoney(t.net)}<span class="unit">تومان</span></div></div>
+    </div>
+    <div class="text-muted text-sm mt-8 mb-8">بازه ${fmtDate(from)} تا ${fmtDate(to)} — ردیف‌های «تعهدی» بدون جابه‌جایی پول‌اند (تعهدات شرکا، طلب نسیه، مالیات/اندوخته تقسیم سود). جمع ورودی و خروجی دقیقاً با «دخل و صندوق» برابر است.</div>
+    <div class="table-wrap" style="max-height:44vh;overflow:auto">
+      <table class="data" style="min-width:0">
+        <thead><tr><th class="num">#</th><th>تاریخ</th><th>نوع</th><th>شرح</th><th class="num">ورودی</th><th class="num">خروجی</th><th>اثر</th></tr></thead>
+        <tbody>
+          ${j.rows.length ? j.rows.map((r) => `
+            <tr class="${r.accrual ? 'journal-accrual' : ''}">
+              <td class="num">${toFa(r.idx)}</td>
+              <td style="white-space:nowrap">${escapeHtml(fmtDate(r.date))}${r.time ? ` <span class="text-muted text-sm">${toFa(r.time)}</span>` : ''}</td>
+              <td style="white-space:nowrap">${escapeHtml(r.kind)}</td>
+              <td class="truncate" style="max-width:300px" title="${escapeHtml(r.description)}">${escapeHtml(r.description)}</td>
+              <td class="num">${r.cashIn ? fmtMoney(r.cashIn) : ''}</td>
+              <td class="num">${r.cashOut ? fmtMoney(r.cashOut) : ''}</td>
+              <td class="text-sm text-muted">${r.accrual ? 'تعهدی' : 'نقدی'}</td>
+            </tr>`).join('') : '<tr><td colspan="7" class="text-muted">رویدادی در این بازه ثبت نشده</td></tr>'}
+        </tbody>
+        ${j.rows.length ? `<tfoot><tr><th colspan="4">جمع</th><th class="num">${fmtMoney(t.in)}</th><th class="num">${fmtMoney(t.out)}</th><th class="num">${fmtMoney(t.net)}</th></tr></tfoot>` : ''}
+      </table>
+    </div>`;
+
+  const modal = openModal({
+    title: 'دفتر روزنامه — همه رویدادهای مالی',
+    content,
+    size: 'wide',
+    footer: `<button class="btn btn-outline" data-pdf type="button">${icon('pdf')} PDF (چندبرگه‌ای)</button><button class="btn btn-outline" data-excel type="button">${icon('excel')} اکسل</button><button class="btn btn-ghost" data-close type="button">بستن</button>`,
+  });
+  modal.foot.querySelector('[data-close]').addEventListener('click', modal.close);
+
+  modal.foot.querySelector('[data-excel]').addEventListener('click', async () => {
+    try {
+      const { exportTableExcel } = await import('../core/exporters.js');
+      exportTableExcel(`journal-${j.from}-${j.to}`, 'دفتر روزنامه', [
+        { key: 'idx', label: 'ردیف' },
+        { key: 'date', label: 'تاریخ' },
+        { key: 'time', label: 'ساعت' },
+        { key: 'kind', label: 'نوع' },
+        { key: 'description', label: 'شرح' },
+        { key: 'cashIn', label: 'ورودی (تومان)' },
+        { key: 'cashOut', label: 'خروجی (تومان)' },
+        { key: 'accrualType', label: 'اثر' },
+      ], j.rows.map((r) => ({ ...r, accrualType: r.accrual ? 'تعهدی' : 'نقدی' })));
+      toast('فایل اکسل ساخته شد');
+    } catch (e) { toast(e.message || 'خطا در ساخت اکسل', 'error'); }
+  });
+
+  modal.foot.querySelector('[data-pdf]').addEventListener('click', async () => {
+    try {
+      toast('در حال ساخت PDF…', 'info', 2500);
+      const { exportElementPdf } = await import('../core/exporters.js');
+      const el = buildJournalSheet(j);
+      document.body.appendChild(el);
+      try {
+        await exportElementPdf(el, `journal-${j.from}-${j.to}.pdf`, { landscape: true, fitPage: false, margin: 10 });
+        toast('PDF ساخته شد');
+      } finally { el.remove(); }
+    } catch (e) { toast(e.message || 'خطا در ساخت PDF', 'error'); }
+  });
+}
+
+/** برگه PDF چندبرگه‌ای دفتر روزنامه (خارج از صفحه ساخته می‌شود) */
+function buildJournalSheet(j) {
+  const t = j.totals;
+  const s = getSettings();
+  const el = document.createElement('div');
+  el.className = 'export-sheet';
+  el.style.cssText = "position:fixed;right:-10000px;top:0;width:1080px;background:#fff;color:#111;padding:24px;font-family:'Vazirmatn',Tahoma,sans-serif;font-size:12px";
+  el.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid #0f3d2e;padding-bottom:10px;margin-bottom:12px">
+      <div>
+        <h2 style="font-size:21px;color:#0f3d2e;margin:0">دفتر روزنامه — ${escapeHtml(fmtDate(j.from))} تا ${escapeHtml(fmtDate(j.to))}</h2>
+        <div style="font-size:12px;color:#555;margin-top:4px">${escapeHtml(s.restaurantName || '')} — همه رویدادهای مالی؛ ردیف‌های تعهدی بدون جابه‌جایی پول‌اند</div>
+      </div>
+      <div style="font-size:11px;color:#777;text-align:left">${escapeHtml(s.restaurantName || '')}<br/>تولید: ${toFa(new Date().toLocaleString('fa-IR'))}</div>
+    </div>
+    <table style="width:100%;border-collapse:collapse">
+      <thead><tr>${['#', 'تاریخ', 'نوع', 'شرح', 'ورودی (تومان)', 'خروجی (تومان)', 'اثر'].map((h, i) => `<th style="border:1px solid #d8d2c4;background:#efe8d8;padding:5px 7px;font-size:11.5px;text-align:${i >= 4 ? 'left' : 'right'}">${h}</th>`).join('')}</tr></thead>
+      <tbody>
+        ${j.rows.map((r) => `<tr>
+          <td style="border:1px solid #e2ddd0;padding:4px 7px;text-align:left">${toFa(r.idx)}</td>
+          <td style="border:1px solid #e2ddd0;padding:4px 7px;white-space:nowrap">${escapeHtml(fmtDate(r.date))}${r.time ? ` ${toFa(r.time)}` : ''}</td>
+          <td style="border:1px solid #e2ddd0;padding:4px 7px;white-space:nowrap">${escapeHtml(r.kind)}</td>
+          <td style="border:1px solid #e2ddd0;padding:4px 7px">${escapeHtml(r.description)}</td>
+          <td style="border:1px solid #e2ddd0;padding:4px 7px;text-align:left">${r.cashIn ? fmtMoney(r.cashIn) : ''}</td>
+          <td style="border:1px solid #e2ddd0;padding:4px 7px;text-align:left">${r.cashOut ? fmtMoney(r.cashOut) : ''}</td>
+          <td style="border:1px solid #e2ddd0;padding:4px 7px">${r.accrual ? 'تعهدی' : 'نقدی'}</td>
+        </tr>`).join('')}
+      </tbody>
+      <tfoot><tr style="background:#efe8d8;font-weight:800">
+        <td colspan="4" style="border:1px solid #d8d2c4;padding:6px 7px">جمع (${toFa(t.count)} ردیف)</td>
+        <td style="border:1px solid #d8d2c4;padding:6px 7px;text-align:left">${fmtMoney(t.in)}</td>
+        <td style="border:1px solid #d8d2c4;padding:6px 7px;text-align:left">${fmtMoney(t.out)}</td>
+        <td style="border:1px solid #d8d2c4;padding:6px 7px">خالص: ${fmtMoney(t.net)}</td>
+      </tr></tfoot>
+    </table>
+    <div style="margin-top:12px;font-size:10.5px;color:#777">میزینو | MIZINO — دفتر روزنامه؛ برای ثبت‌های رسمی حسابداری از همین فایل استفاده کنید.</div>`;
+  return el;
 }

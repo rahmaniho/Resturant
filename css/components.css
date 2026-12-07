@@ -1198,3 +1198,6 @@ html.phone-wide .table-toolbar .search-box { min-width: 100%; max-width: none; }
 @media (max-width: 992px) {
   .goal-vs { flex: 1 1 100%; border-inline-start: none; border-top: 1px dashed var(--border); padding-inline-start: 0; padding-top: 12px; }
 }
+
+/* ---------- دفتر روزنامه ---------- */
+.journal-accrual td { background: rgba(212,160,23,.07); }
