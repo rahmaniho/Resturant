@@ -22,6 +22,7 @@ import * as purchases from './pages/purchases.js';
 import * as cashbox from './pages/cashbox.js';
 import * as expenses from './pages/expenses.js';
 import * as profitloss from './pages/profitloss.js';
+import * as reports from './pages/reports.js';
 import * as daily from './pages/daily.js';
 import * as partners from './pages/partners.js';
 import * as personnel from './pages/personnel.js';
@@ -31,6 +32,7 @@ import * as settingsPage from './pages/settings.js';
 /** نقشه مسیرها — ترتیب نمایش در سایدبار */
 export const ROUTES = [
   { group: 'عمومی', modules: [dashboard, sales, invoices, customers] },
+  { group: 'گزارش‌ها', modules: [reports] },
   { group: 'منو و انبار', modules: [menu, ingredients, warehouse, recipes, purchases] },
   { group: 'مالی', modules: [cashbox, expenses, profitloss, daily, partners] },
   { group: 'سیستم', modules: [personnel, backupPage, settingsPage] },
@@ -347,6 +349,7 @@ function openGuide() {
     ['cashbox', 'دخل و صندوق', 'گردش نقدی صندوق: ورودی‌ها و خروجی‌ها با فیلتر تاریخ.'],
     ['expenses', 'هزینه‌ها', 'ثبت هزینه‌ها با دسته دلخواه؛ «هزینه‌های روتین ماهانه» (اجاره، شارژ و…) در روز تعیین‌شده خودکار ثبت می‌شوند + جدول سود هر پرس غذا و سود خالص.'],
     ['profitloss', 'گزارش سود و زیان', 'درآمد، بهای تمام‌شده، ضایعات، هزینه‌ها و سود خالص بازه دلخواه + خروجی اکسل و PDF + «دفتر روزنامه» (همه رویدادهای مالی با ردیف‌های تعهدی و PDF چندبرگه‌ای/اکسل برای حسابدار).'],
+    ['reports', 'مرکز گزارش و خروجی', 'گزارش‌های Excel حرفه‌ای با فرمول‌های زنده (جامع مدیریتی، فروش، سود و زیان، هزینه‌ها، صندوق، پرفروش‌ها، انبار، نسیه) + خروجی CSV؛ بازه و نوع گزارش دلخواه + خروجی سریع جدول‌ها با ستون‌های انتخابی.'],
     ['daily', 'گزارش روزانه', 'خلاصه کامل یک روز: فروش به تفکیک غذا، پرداخت‌ها، خرید و ضایعات.'],
     ['personnel', 'مدیریت پرسنل', 'پرسنل و حقوق ماهانه؛ پرداخت حقوق هر ماه فقط یک بار پذیرفته می‌شود.'],
     ['backup', 'پشتیبان‌گیری', 'دانلود JSON، بازیابی کامل یا ادغام، خروجی اکسل کامل و بررسی سلامت داده‌ها.'],

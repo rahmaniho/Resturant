@@ -119,17 +119,17 @@ export async function render(root) {
   root.querySelector('#btn-term-excel')?.addEventListener('click', async () => {
     const { exportTableExcel } = await import('../core/exporters.js');
     const month = currentMonth();
-    exportTableExcel(`card-terminals-${month.from}-${month.to}`, 'کارتخوان‌ها', [
+    try { await exportTableExcel(`card-terminals-${month.from}-${month.to}`, 'کارتخوان‌ها', [
       { key: 'name', label: 'دستگاه' },
       { key: 'amount', label: 'مبلغ (تومان)' },
       { key: 'count', label: 'تعداد فروش' },
     ], ctx.monthTerminals);
-    toast('فایل اکسل ساخته شد');
+    toast('فایل اکسل ساخته شد'); } catch (e) { toast(e.message || 'خطا در ساخت اکسل', 'error'); }
   });
   root.querySelector('#btn-excel').addEventListener('click', async () => {
     const { exportTableExcel } = await import('../core/exporters.js');
     const rows = await listCashEntries(filters);
-    exportTableExcel(`cashbox-${todayJalali()}`, 'صندوق', [
+    try { await exportTableExcel(`cashbox-${todayJalali()}`, 'صندوق', [
       { key: 'date', label: 'تاریخ' }, { key: 'time', label: 'ساعت' },
       { key: 'typeLabel', label: 'نوع' }, { key: 'category', label: 'دسته' },
       { key: 'methodLabel', label: 'روش دریافت' },
@@ -139,7 +139,7 @@ export async function render(root) {
       typeLabel: r.type === 'in' ? 'ورود' : 'خروج',
       methodLabel: r.category === 'دریافت نسیه' ? (r.methodLabel || 'نقدی') : '—',
     })));
-    toast('فایل اکسل ساخته شد');
+    toast('فایل اکسل ساخته شد'); } catch (e) { toast(e.message || 'خطا در ساخت اکسل', 'error'); }
   });
   root.querySelector('#f-apply').addEventListener('click', async () => {
     filters = {
@@ -377,7 +377,7 @@ function reportModal() {
         ...r.byDay,
         { date: 'مانده پایان دوره', in: r.inTotal, out: r.outTotal, net: r.closing },
       ];
-      exportTableExcel(`cash-report-${r.from}-${r.to}`, 'گزارش صندوق', [
+      await exportTableExcel(`cash-report-${r.from}-${r.to}`, 'گزارش صندوق', [
         { key: 'date', label: 'تاریخ' },
         { key: 'in', label: 'ورودی' },
         { key: 'out', label: 'خروجی' },

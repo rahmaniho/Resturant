@@ -811,7 +811,7 @@ const app = await import('../js/app.js');
 await test('initApp بدون خطا اجرا می‌شود و سایدبار را می‌سازد', async () => {
   await app.initApp();
   const items = document.querySelectorAll('.nav-item');
-  assert.equal(items.length, 17, `nav items = ${items.length}`);
+  assert.equal(items.length, 18, `nav items = ${items.length}`);
   assert.equal(document.getElementById('page-title').textContent, 'داشبورد');
   assert.ok(document.getElementById('page').innerHTML.length > 200);
 });
@@ -938,7 +938,7 @@ await test('راهنمای درون‌برنامه‌ای باز می‌شود �
   const modal = document.querySelector('.modal-backdrop');
   assert.ok(modal, 'مودال راهنما باز نشد');
   assert.ok(modal.textContent.includes('مسیر پیشنهادی راه‌اندازی'));
-  assert.equal(modal.querySelectorAll('[data-goto]').length, 16);
+  assert.equal(modal.querySelectorAll('[data-goto]').length, 17);
 
   modal.querySelector('[data-goto="warehouse"]').click();
   await new Promise((r) => setTimeout(r, 200));
@@ -3205,6 +3205,135 @@ await test('صفحه انبار: مودال ضایعات تب «غذای پخت�
 
   // پاک‌سازی: حذف سند ساخته‌شده در تست UI
   await inv.deleteFoodWaste(mv.id);
+});
+
+/* ============================================================ */
+section('گزارش‌های Excel — موتور گزارش‌گیری');
+
+const XLSXMod = await import('exceljs');
+const ExcelJS = XLSXMod.default || XLSXMod;
+const xl = await import('../js/core/excelReport.js');
+const svc = await import('../js/services/excelService.js');
+const rngSvc = await import('../js/core/utils.js');
+const mrange = rngSvc.currentJalaliMonth();
+
+await test('نام هوشمند فایل: نوع گزارش + بازه + زمان خروجی', () => {
+  const name = xl.smartFileName('فروش', '1405-09-01', '1405-09-30', 'xlsx');
+  assert.match(name, /^MIZINO-فروش-1405-09-01_1405-09-30-\d{8}-\d{4}\.xlsx$/);
+  assert.match(xl.smartFileName('x', '', '', 'csv'), /^MIZINO-x-\d{8}-\d{4}\.csv$/);
+});
+
+await test('CSV خام با BOM برای نمایش درست فارسی', () => {
+  const csv = xl.toCsv([{ label: 'عنوان', key: 'a' }], [{ a: '۱٬۰۰۰' }]);
+  assert.equal(csv.charCodeAt(0), 0xFEFF);
+  assert.ok(csv.includes('عنوان'));
+});
+
+await test('ساخت گزارش جامع از داده‌های واقعی با فرمول‌های زنده', async () => {
+  const { wb, filename } = await svc.buildReport('management', { from: mrange.from, to: mrange.to, charts: false });
+  assert.match(filename, /^MIZINO-.*\.xlsx$/);
+  const buf = await wb.xlsx.writeBuffer();
+  assert.ok(buf.byteLength > 4000, `فایل خیلی کوچک است: ${buf.byteLength}`);
+
+  const wb2 = new ExcelJS.Workbook();
+  await wb2.xlsx.load(buf);
+  const ws = wb2.getWorksheet('خلاصه مدیریتی');
+  assert.ok(ws, 'برگه «خلاصه مدیریتی» نیست');
+  assert.equal(ws.views[0].rightToLeft, true, 'راست‌چین نیست');
+  assert.equal(ws.pageSetup.paperSize, 9, 'کاغذ A4 نیست');
+  assert.ok(ws.pageSetup.printArea, 'محدوده چاپ تنظیم نشده');
+
+  const formulas = [];
+  ws.eachRow((row) => row.eachCell((cell) => {
+    if (cell.value && typeof cell.value === 'object' && cell.value.formula) formulas.push(cell.value.formula);
+  }));
+  assert.ok(formulas.some((f) => f.includes('$B$')), 'فرمول‌های سود/حاشیه پیدا نشد');
+
+  const detail = wb2.getWorksheet('ریز فروش');
+  assert.ok(detail, 'برگه «ریز فروش» نیست');
+  assert.ok(detail.views[0].ySplit >= 1, 'فریز ردیف عنوان لازم است');
+  let sumFormula = null;
+  detail.eachRow((row) => row.eachCell((cell) => {
+    if (cell.value && typeof cell.value === 'object' && cell.value.formula && cell.value.formula.startsWith('SUM(')) {
+      sumFormula = cell.value.formula;
+    }
+  }));
+  assert.ok(sumFormula, 'ردیف جمع با فرمول SUM نیست');
+});
+
+await test('همه انواع گزارش بدون خطا و با محتوا ساخته می‌شوند', async () => {
+  for (const t of svc.REPORT_TYPES) {
+    const { wb } = await svc.buildReport(t.id, { from: mrange.from, to: mrange.to, charts: false });
+    const buf = await wb.xlsx.writeBuffer();
+    assert.ok(buf.byteLength > 2000, `${t.id}: فایل خیلی کوچک است`);
+  }
+});
+
+await test('بازه خالی → پیام خطای فارسی (بدون ساخت فایل)', async () => {
+  await assert.rejects(
+    () => svc.buildReport('expenses', { from: '1400-01-01', to: '1400-01-02' }),
+    /هزینه‌ای ثبت نشده/,
+  );
+  await assert.rejects(
+    () => svc.buildReport('management', { from: '1400-01-01', to: '1400-01-02' }),
+    /هیچ داده‌ای/,
+  );
+});
+
+await test('اعتبارسنجی بازه: تاریخ نامعتبر و «از بعد از تا»', async () => {
+  await assert.rejects(
+    () => svc.buildReport('sales', { from: '1405-09-30', to: '1405-09-01' }),
+    /بعد از/,
+  );
+  await assert.rejects(
+    () => svc.buildReport('sales', { from: '2026/09/01', to: '1405-09-30' }),
+    /فرمت/,
+  );
+});
+
+await test('خروجی سریع جدول: ستون‌های عددی فرمول SUM می‌گیرند', async () => {
+  const wb = await xl.composeWorkbook();
+  xl.addTableSheet(wb, {
+    name: 'تست',
+    title: 'تست سریع',
+    subtitle: '۳ ردیف',
+    columns: [
+      { header: 'عنوان', key: 'a', width: 14 },
+      { header: 'مبلغ (تومان)', key: 'b', width: 16, numFmt: '#,##0" تومان"', total: true },
+    ],
+    rows: [{ a: 'الف', b: 1000 }, { a: 'ب', b: 2000 }, { a: 'ج', b: 3000 }],
+  });
+  const buf = await wb.xlsx.writeBuffer();
+  const wb2 = new ExcelJS.Workbook();
+  await wb2.xlsx.load(buf);
+  const ws = wb2.getWorksheet('تست');
+  let sumFormula = null;
+  ws.eachRow((row) => row.eachCell((cell) => {
+    if (cell.value && typeof cell.value === 'object' && cell.value.formula && cell.value.formula.startsWith('SUM(')) {
+      sumFormula = cell.value.formula;
+    }
+  }));
+  assert.ok(sumFormula, 'فرمول SUM در ردیف جمع یافت نشد');
+  assert.ok(ws.autoFilter, 'فیلتر ستون‌ها تنظیم نشده');
+});
+
+await test('buildTable: منوی «خروجی» با انتخاب ستون‌ها ساخته و باز می‌شود', async () => {
+  const { buildTable } = await import('../js/ui/components.js');
+  const el = buildTable({
+    columns: [
+      { key: 'a', label: 'ستون الف' },
+      { key: 'b', label: 'ستون ب' },
+    ],
+    rows: [{ a: '۱', b: '۲' }],
+    excel: { filename: 't', sheetName: 'تست' },
+  });
+  const pop = el.querySelector('[data-export-pop]');
+  assert.ok(pop, 'پاپ‌اور خروجی ساخته نشد');
+  assert.equal(pop.querySelectorAll('input[type="checkbox"]').length, 2);
+  assert.equal(pop.hidden, true);
+  el.querySelector('[data-excel-toggle]').dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.equal(pop.hidden, false, 'با کلیک روی «خروجی» باز نشد');
+  assert.ok(el.querySelector('[data-do-excel]') && el.querySelector('[data-do-csv]'));
 });
 
 /* ============================================================ */

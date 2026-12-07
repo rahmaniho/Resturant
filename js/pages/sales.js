@@ -137,8 +137,8 @@ export async function render(root) {
   });
 
   root.querySelector('#btn-excel').addEventListener('click', () => {
-    import('../core/exporters.js').then(({ exportTableExcel: ex }) => {
-      ex(`frosh-${state.listDate}`, 'فروش', [
+    import('../core/exporters.js').then(async ({ exportTableExcel: ex }) => { try {
+      await ex(`frosh-${state.listDate}`, 'فروش', [
         { key: 'time', label: 'ساعت' },
         { key: 'itemsText', label: 'اقلام' },
         { key: 'subtotal', label: 'جمع' },
@@ -157,7 +157,7 @@ export async function render(root) {
         cogs: s.cogs, customerName: s.customer?.name || '',
       })));
       toast('فایل اکسل ساخته شد');
-    });
+    } catch (e) { toast(e.message || 'خطا در ساخت اکسل', 'error'); } });
   });
 
   document.getElementById('btn-quick-sale')?.addEventListener('click', quickSaleModal);

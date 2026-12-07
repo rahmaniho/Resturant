@@ -280,9 +280,9 @@ function drawTrend(trend) {
 
 function exportExcel() {
   if (!lastData) return;
-  import('../core/exporters.js').then(({ exportTableExcel }) => {
+  import('../core/exporters.js').then(async ({ exportTableExcel }) => { try {
     const d = lastData;
-    exportTableExcel(`profit-loss-${d.from}-${d.to}`, 'سود و زیان', [
+    await exportTableExcel(`profit-loss-${d.from}-${d.to}`, 'سود و زیان', [
       { key: 'item', label: 'شرح' },
       { key: 'value', label: 'مبلغ (تومان)' },
     ], [
@@ -306,7 +306,7 @@ function exportExcel() {
       ] : []),
     ]);
     toast('فایل اکسل ساخته شد');
-  });
+    } catch (e) { toast(e.message || 'خطا در ساخت اکسل', 'error'); } });
 }
 
 async function exportPdf() {
@@ -429,7 +429,7 @@ async function journalModal(from, to) {
   modal.foot.querySelector('[data-excel]').addEventListener('click', async () => {
     try {
       const { exportTableExcel } = await import('../core/exporters.js');
-      exportTableExcel(`journal-${j.from}-${j.to}`, 'دفتر روزنامه', [
+      await exportTableExcel(`journal-${j.from}-${j.to}`, 'دفتر روزنامه', [
         { key: 'idx', label: 'ردیف' },
         { key: 'date', label: 'تاریخ' },
         { key: 'time', label: 'ساعت' },

@@ -223,7 +223,7 @@ function renderExpiry(el) {
 
   el.querySelector('#btn-flow-report').addEventListener('click', async () => {
     const movs = await listMovements();
-    exportTableExcel(`material-flow-${todayJalali()}`, 'گردش مواد', [
+    await exportTableExcel(`material-flow-${todayJalali()}`, 'گردش مواد', [
       { key: 'date', label: 'تاریخ' },
       { key: 'ingredientName', label: 'ماده' },
       { key: 'type', label: 'نوع' },
@@ -649,11 +649,11 @@ async function renderShortage(el) {
     finally { doc?.remove(); }
   });
 
-  el.querySelector('#sh-excel').addEventListener('click', () => {
+  el.querySelector('#sh-excel').addEventListener('click', async () => {
     const list = pickedRows();
     if (!list.length) { toast('حداقل یک قلم با مقدار خرید انتخاب کنید', 'warn'); return; }
     try {
-      exportTableExcel(`purchase-list-${todayJalali()}`, 'لیست خرید',
+      await exportTableExcel(`purchase-list-${todayJalali()}`, 'لیست خرید',
         [
           { key: 'idx', label: 'ردیف' },
           { key: 'name', label: 'ماده اولیه' },

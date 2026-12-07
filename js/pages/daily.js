@@ -182,9 +182,9 @@ async function load() {
 
 function exportExcel() {
   if (!lastData) return;
-  import('../core/exporters.js').then(({ exportTableExcel }) => {
+  import('../core/exporters.js').then(async ({ exportTableExcel }) => { try {
     const d = lastData;
-    exportTableExcel(`daily-${d.date}`, 'گزارش روزانه', [
+    await exportTableExcel(`daily-${d.date}`, 'گزارش روزانه', [
       { key: 'item', label: 'شرح' }, { key: 'value', label: 'مقدار' },
     ], [
       { item: 'درآمد فروش', value: d.revenue },
@@ -203,7 +203,7 @@ function exportExcel() {
       ...d.expenses.map((x) => ({ item: `هزینه — ${x.category || ''} ${x.description || ''}`.trim(), value: -num(x.amount, 0) })),
     ]);
     toast('فایل اکسل ساخته شد');
-  });
+    } catch (e) { toast(e.message || 'خطا در ساخت اکسل', 'error'); } });
 }
 
 async function exportPdf() {

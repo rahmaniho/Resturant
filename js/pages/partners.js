@@ -80,9 +80,9 @@ export async function render(root) {
       toast('نسخه چاپی آماده شد');
     } catch (e) { toast(e.message, 'error'); }
   });
-  root.querySelector('#btn-excel').addEventListener('click', () => {
+  root.querySelector('#btn-excel').addEventListener('click', async () => {
     try {
-      exportTableExcel(`partners-${todayJalali()}`, 'شرکا', [
+      await exportTableExcel(`partners-${todayJalali()}`, 'شرکا', [
         { key: 'name', label: 'شریک' },
         { key: 'sharePercent', label: 'درصد سهم سود' },
         { key: 'capital', label: 'آورده' },

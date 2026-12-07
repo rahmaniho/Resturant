@@ -1,31 +1,110 @@
 /* ============================================================
-   خروجی‌ها — اکسل (SheetJS) و PDF (jsPDF + html2canvas)
+   خروجی‌ها — اکسل حرفه‌ای (ExcelJS) و PDF (jsPDF + html2canvas)
    ============================================================ */
 
-import { downloadBlob, escapeHtml, toFa } from './utils.js';
+import { downloadBlob, escapeHtml, toFa, num } from './utils.js';
+
+const MONEY_HINT = /تومان|مبلغ|قیمت|هزینه|بهای|دریافتی|پرداختی|مانده/;
+
+/** تشخیص ستون «تمام‌عددی» از روی مقدارهای خام (ایمن: فقط اعداد و رشته‌های ارقام لاتین) */
+function numericProfile(rows, key) {
+  let seen = 0;
+  let numeric = 0;
+  let decimals = 0;
+  for (const r of rows) {
+    const v = r?.[key];
+    if (v == null || v === '') continue;
+    seen += 1;
+    if (typeof v === 'number' && Number.isFinite(v)) {
+      numeric += 1;
+      if (!Number.isInteger(v)) decimals += 1;
+      continue;
+    }
+    if (typeof v === 'string' && /^-?[\d,]+(\.\d+)?$/.test(v.trim())) {
+      numeric += 1;
+      if (v.includes('.')) decimals += 1;
+    }
+  }
+  return { all: seen > 0 && numeric === seen, seen, decimals };
+}
+
+const toNumberOrRaw = (v) => {
+  if (typeof v === 'number') return v;
+  if (typeof v === 'string') {
+    const t = v.trim();
+    if (/^-?[\d,]+(\.\d+)?$/.test(t)) return num(t.replace(/,/g, ''), 0);
+  }
+  return v == null ? '' : v;
+};
+
+const stripExt = (name) => String(name || 'export').replace(/\.(xlsx|csv)$/i, '');
+const estWidth = (label, rows, key) => {
+  const base = String(label || '').length + 4;
+  let widest = 0;
+  const n = Math.min(rows.length, 300);
+  for (let i = 0; i < n; i += 1) {
+    const len = String(rows[i]?.[key] ?? '').length + 2;
+    if (len > widest) widest = len;
+  }
+  return Math.max(10, Math.min(46, Math.max(base, widest)));
+};
 
 /**
- * خروجی اکسل از یک جدول
- * @param {string} filename
- * @param {string} sheetName
- * @param {Array<{key:string,label:string}>} columns
- * @param {Array<object>} rows
+ * ساخت شیت حرفه‌ای (هدر برند، خلاصه آماری، فیلتر، فریز، فرمول SUM برای ستون‌های عددی،
+ * صفحه‌آرایی A4 و چاپ) از «همان ردیف‌های نمایان جدول» — با احترام به فیلتر/جست‌وجو/ستون‌های انتخابی.
+ * @param {{filename:string, sheetName:string, columns:Array<{key:string,label:string}>, rows:Array<object>}} cfg
  */
-export function exportTableExcel(filename, sheetName, columns, rows) {
-  const XLSX = window.XLSX;
-  if (!XLSX) throw new Error('کتابخانه اکسل بارگذاری نشده است');
-  const data = rows.map((r) => {
+export async function exportTableExcel(filename, sheetName, columns, rows, cfg = {}) {
+  const {
+    composeWorkbook, addTableSheet, saveWorkbook, smartFileName, NUM_FMT,
+  } = await import('./excelReport.js');
+
+  const cols = columns.map((c) => {
+    const prof = numericProfile(rows, c.key);
+    const isMoney = prof.all && MONEY_HINT.test(c.label || '');
+    const col = {
+      header: c.label,
+      key: c.key,
+      width: estWidth(c.label, rows, c.key),
+      wrap: !prof.all && String(c.label || '').length < 24,
+    };
+    if (prof.all && rows.length) {
+      col.numFmt = isMoney ? NUM_FMT.money : (prof.decimals ? '#,##0.0' : NUM_FMT.int);
+      col.align = 'left';
+      const isIndexCol = /^(ردیف|idx|index|row)/i.test(String(c.key || '')) || /^(ردیف|#)$/.test(String(c.label || '').trim());
+      if (rows.length >= 3 && !isIndexCol) col.total = true;
+    }
+    return col;
+  });
+
+  const bakedRows = rows.map((r) => {
     const o = {};
-    for (const c of columns) o[c.label] = r[c.key] == null ? '' : r[c.key];
+    for (const c of cols) o[c.key] = toNumberOrRaw(r[c.key]);
     return o;
   });
-  const ws = data.length
-    ? XLSX.utils.json_to_sheet(data)
-    : XLSX.utils.aoa_to_sheet(columns.map((c) => [c.label]) .concat([columns.map(() => '')]));
-  ws['!cols'] = columns.map((c) => ({ wch: Math.max(12, Math.min(34, (c.label || '').length + 14)) }));
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, (sheetName || 'Sheet').slice(0, 28));
-  XLSX.writeFile(wb, filename.endsWith('.xlsx') ? filename : `${filename}.xlsx`);
+
+  const wb = await composeWorkbook();
+  addTableSheet(wb, {
+    name: String(sheetName || 'گزارش').slice(0, 28),
+    title: String(sheetName || 'گزارش'),
+    subtitle: cfg.subtitle || `${rows.length.toLocaleString('fa-IR')} ردیف`,
+    columns: cols,
+    rows: bakedRows,
+    summary: [{ label: 'تعداد ردیف‌ها', value: rows.length, numFmt: NUM_FMT.int }],
+  });
+  const safeBase = stripExt(filename).replace(/[\\/:*?"<>|]/g, '-').trim() || 'table';
+  const out = smartFileName(safeBase, '', '', 'xlsx');
+  await saveWorkbook(wb, out);
+  return { filename: out };
+}
+
+/** خروجی CSV خام (با BOM) از همان ستون‌ها/ردیف‌های نمایان */
+export async function exportTableCsv(filename, sheetName, columns, rows) {
+  const { downloadCsv, smartFileName } = await import('./excelReport.js');
+  const safeBase = stripExt(filename).replace(/[\\/:*?"<>|]/g, '-').trim() || 'table';
+  const out = smartFileName(safeBase, '', '', 'csv');
+  downloadCsv(out, columns.map((c) => ({ label: c.label, key: c.key })), rows);
+  return { filename: out };
 }
 
 /**
