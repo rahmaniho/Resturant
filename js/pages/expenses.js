@@ -40,6 +40,7 @@ export async function render(root) {
         <h2>هزینه‌ها</h2>
         <div class="spacer"></div>
         <button class="btn btn-outline" id="btn-tpl" type="button">${icon('refresh')} هزینه‌های روتین ماهانه</button>
+        <button class="btn btn-outline btn-sm" id="btn-gen" type="button">ایجاد هزینه‌های دوره جاری</button>
         <button class="btn btn-primary" id="btn-new" type="button">${icon('plus')} هزینه جدید</button>
       </div>
 
@@ -49,9 +50,6 @@ export async function render(root) {
         <div class="kpi gold"><div class="kpi-label">${icon('refresh')} روتین ماهانه فعال</div><div class="kpi-value">${toFa(ctx.templates.filter((t) => t.active !== false).length)}</div></div>
       </div>
 
-      <div class="alert info mb-16">${icon('info')}<div>هزینه‌های روتین ماهانه (اجاره، شارژ، قبوض ثابت و…) با «روز» تعیین‌شده، <b>در همان روز هر ماه به‌صورت خودکار</b> ثبت می‌شوند و قابل ویرایش‌اند؛ کلید یکتا مانع دوباره‌شماری می‌شود.
-        <button class="btn btn-outline btn-sm mr-8" id="btn-gen" type="button" style="margin-right:8px">ایجاد هزینه‌های دوره جاری</button>
-      </div></div>
 
       <div class="tabs">
         <button class="tab ${tab === 'list' ? 'active' : ''}" data-tab="list" type="button">${icon('expense')} اسناد هزینه</button>

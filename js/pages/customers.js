@@ -37,8 +37,6 @@ export async function render(root) {
         <div class="kpi ${activeSubs ? 'good' : ''}"><div class="kpi-label">${icon('calendar')} اشتراک فعال</div><div class="kpi-value">${toFa(activeSubs)}</div></div>
       </div>
 
-      <div class="alert info mb-16">${icon('info')}<div>مشتری را می‌توانید <b>دستی اضافه کنید</b> یا با اولین فروش (نام/تلفن‌دار) خودکار بسازید. با «اشتراک» برای مشتری طرح و تاریخ پایان تعریف کنید؛ با «تسویه حساب» طلب‌های قدیمی‌تر تسویه و حساب صفر می‌شود.</div></div>
-
       <div class="card" id="customers-body"></div>
     </div>`;
   root.querySelector('#add-customer').addEventListener('click', addModal);

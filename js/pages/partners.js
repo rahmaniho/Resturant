@@ -56,10 +56,6 @@ export async function render(root) {
 
       ${shareWarn}
 
-      <div class="alert info mb-16">${icon('info')}<div>
-        <b>آورده</b> مانده حساب شریک را زیاد می‌کند و به صندوق اضافه می‌شود؛ <b>برداشت</b> مانده را کم و از صندوق کسر می‌کند.
-        <b>سهم سود</b> فقط تعهد است و تا وقتی پرداخت نشود از صندوق کم نمی‌شود. <b>وام شریک</b> بدهی کسب‌وکار است، نه سرمایه.
-      </div></div>
 
       <div class="card" id="list"></div>
       <div class="card mt-16" id="dist-card"></div>

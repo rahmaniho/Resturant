@@ -2548,8 +2548,6 @@ await test('UI دخل و صندوق: فروش نقدی و کارت‌خوان د
   const bodyText = page.querySelector('#list').textContent;
   assert.ok(bodyText.includes('فروش کارت‌خوان'), 'ردیف فروش کارت‌خوان در گردش صندوق نیست');
   assert.ok(bodyText.includes('فروش نقدی') || bodyText.includes('دریافت نسیه'), 'حرکات نقدی در جدول نیست');
-  const alertText = page.querySelector('.alert.info').textContent;
-  assert.ok(alertText.includes('هزینه'), 'توضیح کسر هزینه‌ها از صندوق نیست');
 });
 
 section('مشتری روی فاکتور فروش (POS)');

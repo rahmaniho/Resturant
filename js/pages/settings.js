@@ -149,9 +149,6 @@ export async function render(root) {
           <button class="btn btn-outline" id="btn-history" type="button">${icon('eye')} تاریخچه تغییرات (${toFa(ctx.history.length)})</button>
           <button class="btn btn-danger-outline btn-outline" id="btn-reset-settings" type="button">بازنشانی تنظیمات</button>
         </div>
-        <div class="alert info mt-16">${icon('info')}<div>
-          ذخیره‌سازی داده‌ها: <b>IndexedDB</b> • تنظیمات: <b>LocalStorage</b> • اجرا: وب‌اپلیکیشن استاتیک (قابل انتشار روی GitHub Pages)
-        </div></div>
       </div>
 
       <div class="card mt-16" id="history-card">

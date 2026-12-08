@@ -51,10 +51,6 @@ export async function render(root) {
         <div class="kpi"><div class="kpi-label">${icon('wallet')} فروش کارت‌خوان ماه</div><div class="kpi-value">${fmtMoney(ctx.monthCard)}<span class="unit">تومان</span></div><div class="kpi-sub">در گردش صندوق</div></div>
       </div>
 
-      <div class="alert info mb-16">${icon('info')}<div>
-        <b>هر فروش به صندوق اضافه و هر هزینه از صندوق کسر می‌شود:</b> فروش نقدی و <b>فروش کارت‌خوان</b> بلافاصله وارد صندوق می‌شوند و هر هزینه‌ای که ثبت شود — چه از صندوق و چه از حساب بانکی — مستقیماً از مانده صندوق کم می‌شود. تنها استثنا <b>فروش نسیه</b> است که هنگام دریافت طلب از مشتری وارد صندوق می‌شود (دسته «دریافت نسیه»).
-        ${getSettings().initialCash > 0 ? '' : 'موجودی ابتدای صندوق را از بخش تنظیمات تعیین کنید.'}
-      </div></div>
 
       <div class="card mb-16" id="credit-in-card">
         <div class="card-title">${icon('wallet')} دریافت نسیه ماه جاری — به تفکیک روش دریافت</div>

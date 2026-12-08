@@ -7,22 +7,9 @@ import { icon, toast, datePickerHTML, setDateValue } from '../ui/components.js';
 import {
   todayJalali, currentJalaliMonth, lastMonths, jalaliMonthRange, toEn, escapeHtml,
 } from '../core/utils.js';
-import { getSettings } from '../core/settings.js';
-
 export const path = 'reports';
 export const title = 'گزارش و خروجی';
 export const iconKey = 'chart';
-
-const SHEETS_OF = {
-  management: ['خلاصه مدیریتی', 'روند روزانه/ماهانه', 'پرفروش‌ترین‌ها', 'ریز فروش'],
-  sales: ['فروش'],
-  profitloss: ['سود و زیان'],
-  expenses: ['تفکیک دسته', 'ریز هزینه‌ها'],
-  cashbox: ['خلاصه صندوق', 'گردش روزانه', 'ورودی‌ها', 'خروجی‌ها', 'کارت‌خوان‌ها'],
-  topfoods: ['پرفروش‌ترین‌ها'],
-  inventory: ['انبار'],
-  debtors: ['بدهکاران'],
-};
 
 let selectedType = 'management';
 const month = currentJalaliMonth();
@@ -38,7 +25,7 @@ export async function render(root) {
         <span class="text-sm text-muted">خروجی از داده‌های واقعی برنامه — بدون هیچ داده آزمایشی</span>
       </div>
 
-      <div class="grid-2" style="align-items:start">
+      <div style="max-width:880px">
         <div class="card">
           <div class="card-title">${icon('calendar')} ۱) بازه زمانی گزارش</div>
           <div class="chip-row" id="rp-presets" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
@@ -80,38 +67,14 @@ export async function render(root) {
             <button class="btn btn-gold btn-lg" id="rp-excel" type="button">${icon('excel')} دانلود فایل Excel</button>
             <button class="btn btn-outline btn-lg" id="rp-csv" type="button">دانلود CSV خام</button>
           </div>
-          <div class="calc-note">${icon('info')}<span><b>قابل بازبینی حسابدار:</b> سلول‌های محاسباتی (سود، حاشیه، سهم از درآمد، ارزش انبار و جمع‌ها) با <b>فرمول واقعی Excel</b> نوشته می‌شوند؛ فریز سرستون، فیلتر هر ستون، قالب‌بندی RTL/فارسی، مبالغ تومانی و صفحه‌آرایی چاپ A4 با تکرار سرستون‌ها در هر صفحه — همه رعایت شده‌اند.</span></div>
         </div>
-
-        <div class="card" id="rp-detail" aria-live="polite"></div>
       </div>
     </div>`;
 
-  const detailEl = root.querySelector('#rp-detail');
   const chartsRow = root.querySelector('#rp-charts-row');
-
-  const renderDetail = () => {
+  const syncChartsRow = () => {
     const t = REPORT_TYPES.find((x) => x.id === selectedType);
-    chartsRow.style.visibility = t.charts ? 'visible' : 'hidden';
-    detailEl.innerHTML = `
-      <div class="card-title">${icon('excel')} ${escapeHtml(t.label)}</div>
-      <p class="text-sm" style="line-height:2;color:var(--text-soft)">${escapeHtml(t.desc)}</p>
-      <div style="margin:10px 0 2px;font-size:12px;color:var(--muted)">شیت‌های داخل فایل:</div>
-      <div>${(SHEETS_OF[t.id] || []).map((s) => `<span class="sheet-badge">${escapeHtml(s)}</span>`).join('')}</div>
-      <hr style="border:none;border-top:1px solid var(--border);margin:14px 0" />
-      <div class="card-title" style="margin-bottom:8px">${icon('check')} چه چیزهایی داخل فایل است؟</div>
-      <ul class="text-sm" style="line-height:2.1;padding-right:18px;color:var(--text-soft);list-style:disc">
-        <li>سربرگ برند «${escapeHtml(getBrand())}» + عنوان گزارش + تاریخ تولید</li>
-        <li>بخش «خلاصه آماری» با شاخص‌های کلیدی همان گزارش</li>
-        <li>جدول داده با فیلتر ستون‌ها، فریز سطر عنوان و راه‌راه خوانا</li>
-        <li>ردیف جمع با فرمول <b>SUM</b> واقعی Excel</li>
-        <li>مبالغ به تومان با جداکننده هزارگان و درصد با ٪ فارسی</li>
-        <li>چاپ A4: محدوده چاپ، تکرار سرستون‌ها در صفحات و شماره صفحه</li>
-        <li>نام فایل هوشمند: نوع گزارش + بازه + تاریخ و ساعت خروجی</li>
-      </ul>
-      <hr style="border:none;border-top:1px solid var(--border);margin:14px 0" />
-      <div class="card-title" style="margin-bottom:8px">${icon('refresh')} خروجی سریع از جدول‌های برنامه</div>
-      <p class="text-sm" style="line-height:2;color:var(--text-soft)">در همه جدول‌های برنامه (فروش، هزینه‌ها، مشتریان، موجودی و…) دکمهٔ «خروجی» بالای هر جدول، <b>همان ردیف‌های نمایان</b> — با فیلتر و جست‌وجوی فعال و ستون‌های انتخابی شما — را به Excel یا CSV می‌دهد.</p>`;
+    chartsRow.style.visibility = t?.charts ? 'visible' : 'hidden';
   };
 
   const syncPresetChips = (preset) => {
@@ -144,7 +107,7 @@ export async function render(root) {
         b.classList.toggle('active', on);
         b.setAttribute('aria-checked', String(on));
       });
-      renderDetail();
+      syncChartsRow();
     });
   });
 
@@ -207,13 +170,6 @@ export async function render(root) {
     }
   });
 
-  renderDetail();
+  syncChartsRow();
 }
 
-function getBrand() {
-  try {
-    return getSettings().restaurantName || 'میزینو | MIZINO';
-  } catch {
-    return 'میزینو | MIZINO';
-  }
-}
