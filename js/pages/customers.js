@@ -4,9 +4,9 @@
 
 import { settleCustomer, CREDIT_RECEIPT_METHODS } from '../services/salesService.js';
 import {
-  listMergedCustomers, addCustomer, setSubscription, clearSubscription, countActiveSubs,
+  listMergedCustomers, addCustomer, setSubscription, clearSubscription, countActiveSubs, deleteCustomer,
 } from '../services/customerService.js';
-import { icon, toast, buildTable, emptyState, openModal, fieldNum, fieldText, fieldSelect } from '../ui/components.js';
+import { icon, toast, buildTable, emptyState, openModal, confirmDialog, fieldNum, fieldText, fieldSelect } from '../ui/components.js';
 import { fmtMoney, fmtDate, toFa, num, escapeHtml, todayJalali, addDaysJalali } from '../core/utils.js';
 
 export const path = 'customers';
@@ -77,6 +77,7 @@ function renderTable() {
         ${r.credit > 0 ? `<button class="btn btn-gold btn-sm" data-settle="${escapeHtml(r.key)}" type="button">تسویه حساب</button>` : ''}
         <button class="btn btn-outline btn-sm" data-sub="${escapeHtml(r.key)}" type="button">${icon('calendar')} اشتراک</button>
         <button class="btn btn-ghost btn-sm" data-view="${escapeHtml(r.key)}" type="button" title="سوابق">${icon('eye')}</button>
+        <button class="btn btn-ghost btn-sm" data-del="${escapeHtml(r.key)}" type="button" title="حذف از دفترچه مشتریان" aria-label="حذف مشتری">${icon('trash')}</button>
       </div>`,
   });
 
@@ -96,6 +97,13 @@ function renderTable() {
     b.addEventListener('click', () => {
       const c = customers.find((x) => x.key === b.dataset.sub);
       if (c) subModal(c);
+    });
+  });
+
+  table.querySelectorAll('[data-del]').forEach((b) => {
+    b.addEventListener('click', async () => {
+      const c = customers.find((x) => x.key === b.dataset.del);
+      if (c) await deleteModal(c);
     });
   });
 
@@ -248,6 +256,30 @@ function settleModal(c) {
     if (num(v, 0) <= 0) { toast('مبلغ را وارد کنید', 'warn'); return; }
     submit(v);
   });
+}
+
+/** مودال حذف مشتری از دفترچه (اسناد فروش هرگز حذف نمی‌شوند) */
+async function deleteModal(c) {
+  const name = c.name || c.phone || 'مشتری';
+  if (!c.registryId) {
+    toast('این مشتری رکورد دفترچه ندارد — فقط روی اسناد فروش ثبت شده است. برای حذف، اسناد فروش او را از صفحه «فروش» حذف کنید.', 'info', 4500);
+    return;
+  }
+  const details = c.salesCount > 0
+    ? `${toFa(c.salesCount)} سند فروش به مبلغ ${fmtMoney(c.total)} تومان${c.credit > 0 ? ` با طلب باقی‌ماندهٔ ${fmtMoney(c.credit)} تومان` : ''} حذف نمی‌شود.`
+    : 'این مشتری هنوز خریدی ثبت نکرده و کاملاً حذف می‌شود.';
+  const ok = await confirmDialog(
+    `رکورد «${name}» از دفترچهٔ مشتریان (نام، تلفن، نشانی، کد ملی و اشتراک) حذف شود؟ ${details}`,
+    { title: 'حذف مشتری', danger: true, confirmText: 'حذف مشتری' },
+  );
+  if (!ok) return;
+  try {
+    await deleteCustomer(c.registryId);
+    toast(`مشتری «${name}» از دفترچه حذف شد`, 'success');
+    await render(document.getElementById('page'));
+  } catch (e) {
+    toast(e.message || 'خطا در حذف مشتری', 'error');
+  }
 }
 
 /** مودال سوابق خرید مشتری */

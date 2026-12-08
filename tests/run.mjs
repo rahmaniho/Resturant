@@ -3335,6 +3335,65 @@ await test('buildTable: منوی «خروجی» با انتخاب ستون‌ه�
 });
 
 /* ============================================================ */
+section('حذف مشتری از دفترچه');
+
+await test('افزودن رکورد مشتری و حذف آن (+ خطای حذف مجدد)', async () => {
+  const svc = await import('../js/services/customerService.js');
+  const rec = await svc.addCustomer({ name: 'مشتری حذفی تست', phone: '09123334455' });
+  assert.ok((await svc.listRegistry()).some((c) => c.id === rec.id), 'رکورد ذخیره نشد');
+  const out = await svc.deleteCustomer(rec.id);
+  assert.equal(out.name, 'مشتری حذفی تست');
+  assert.ok(!(await svc.listRegistry()).some((c) => c.id === rec.id), 'رکورد حذف نشد');
+  await assert.rejects(() => svc.deleteCustomer(rec.id), /یافت نشد/);
+});
+
+await test('حذف رکورد دفترچه، اسناد فروش و طلب نسیه را پاک نمی‌کند', async () => {
+  const svc = await import('../js/services/customerService.js');
+  const salesMod = await import('../js/services/salesService.js');
+  const rec = await svc.addCustomer({ name: 'نسیه حذف دفترچه', phone: '09127778800' });
+  const { sale } = await salesMod.createSale({
+    items: [{ foodId: foodOmelette.id, qty: 1 }],
+    payments: { credit: 120000 },
+    customer: { id: rec.id, name: 'نسیه حذف دفترچه', phone: '09127778800' },
+  });
+  let merged = await svc.listMergedCustomers();
+  const before = merged.find((c) => c.registryId === rec.id);
+  assert.ok(before, 'قبل از حذف در فهرست نیست');
+  assert.equal(before.credit, 120000);
+
+  await svc.deleteCustomer(rec.id);
+
+  // سند فروش و طلب دست‌نخورده باقی می‌مانند
+  const afterSale = (await salesMod.listSales({})).find((x) => x.id === sale.id);
+  assert.ok(afterSale, 'سند فروش حذف شد!');
+  assert.equal(afterSale.creditRemaining, 120000, 'طلب نسیه تغییر کرد');
+  // مشتری همچنان از روی اسناد فروش دیده می‌شود ولی بدون پیوند دفترچه
+  merged = await svc.listMergedCustomers();
+  const after = merged.find((c) => c.phone === '09127778800');
+  assert.ok(after, 'پس از حذف دفترچه، مشتری باید از روی فروش دیده شود');
+  assert.equal(after.credit, 120000);
+  assert.equal(after.registryId, null, 'پیوند دفترچه باید null شود');
+});
+
+await test('UI مشتریان: دکمهٔ حذف دفترچه + تأیید با مودال → حذف از فهرست', async () => {
+  const svc = await import('../js/services/customerService.js');
+  await svc.addCustomer({ name: 'حذفی رابط تست', phone: '09120000111' });
+  await app.navigate('customers');
+  await new Promise((r) => setTimeout(r, 250));
+  const page = document.getElementById('page');
+  const row = [...page.querySelectorAll('tbody tr')].find((tr) => tr.textContent.includes('حذفی رابط تست'));
+  assert.ok(row, 'ردیف مشتری در جدول نیست');
+  row.querySelector('[data-del]').click();
+  const modal = document.querySelector('.modal-backdrop');
+  assert.ok(modal, 'مودال تأیید باز نشد');
+  assert.ok(modal.textContent.includes('حذف مشتری'), 'عنوان مودال نیست');
+  modal.querySelector('[data-yes]').click();
+  await new Promise((r) => setTimeout(r, 300));
+  assert.ok(!document.getElementById('page').textContent.includes('حذفی رابط تست'), 'مشتری از فهرست حذف نشد');
+  assert.ok(!(await svc.listRegistry()).some((c) => c.name === 'حذفی رابط تست'), 'رکورد دفترچه هنوز هست');
+});
+
+/* ============================================================ */
 console.log('\n════════════════════════════════');
 console.log(`نتیجه: ${passed} موفق | ${failed} ناموفق`);
 if (failed) {
