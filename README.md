@@ -107,7 +107,7 @@ python3 -m http.server 8080
 ├── vendor/                 # Chart.js, SheetJS, ExcelJS, jsPDF, html-to-image, html2canvas + LICENSE
 ├── fonts/                  # Vazirmatn + LICENSE
 ├── icons/                  # آیکون‌های PWA
-└── tests/run.mjs           # تست‌های جامع (۱۹۵ تست)
+└── tests/run.mjs           # تست‌های جامع (۱۹۷ تست)
 ```
 
 ---

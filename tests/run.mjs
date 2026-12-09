@@ -371,6 +371,19 @@ await test('پرداخت بدهی و کاهش آن', async () => {
 await test('پرداخت بیش از بدهی رد می‌شود', async () => {
   await assert.rejects(() => pur.paySupplier({ supplierId: supplier.id, amount: 99999999 }), /بیشتر است/);
 });
+await test('گزارش روزانه: خریدها با تأمین‌کننده و ریز اقلام دیده می‌شوند', async () => {
+  const rep = await import('../js/services/reportService.js');
+  const d = await rep.dailyReport(U.todayJalali());
+  const dp = d.purchases.find((x) => x.supplierName === 'عمده‌فروشی مرکزی');
+  assert.ok(dp, 'سند خرید امروز در گزارش روزانه نیست');
+  assert.equal(dp.remaining, 724000);
+  const cheeseLine = (dp.lines || []).find((l) => l.ingredientName === 'پنیر');
+  assert.ok(cheeseLine, 'خط پنیر در سند خرید نیست');
+  assert.equal(cheeseLine.qty, 5);
+  assert.equal(cheeseLine.unit, 'کیلوگرم');
+  assert.ok((dp.lines || []).some((l) => l.ingredientName === 'تخم‌مرغ'), 'خط تخم‌مرغ نیست');
+});
+
 await test('حذف سند خرید انبار را بازمی‌گرداند', async () => {
   const purchases = await pur.listPurchases();
   const p = purchases[0];
@@ -824,6 +837,18 @@ await test('ناوبری به همه صفحات بدون خطا', async () => {
     assert.ok(page.innerHTML.length > 100, `${route.path} خالی است`);
     assert.equal(document.getElementById('page-title').textContent, route.title);
   }
+});
+
+await test('UI گزارش روزانه: خریدها با تأمین‌کننده و ریز اقلام در جدول دیده می‌شوند', async () => {
+  await app.navigate('daily');
+  await new Promise((r) => setTimeout(r, 300));
+  const page = document.getElementById('page');
+  const purchasesCard = [...page.querySelectorAll('.card')].find((c) => c.textContent.includes('ریز اقلام'));
+  assert.ok(purchasesCard, 'کارت ریز خریدهای روز در گزارش نیست');
+  assert.ok(purchasesCard.textContent.includes('عمده‌فروشی مرکزی'), 'تأمین‌کننده در گزارش نیست');
+  assert.ok(purchasesCard.textContent.includes('پنیر'), 'مادهٔ خریداری‌شده در گزارش نیست');
+  assert.ok(purchasesCard.textContent.includes('کیلوگرم'), 'واحد خریداری‌شده نیست');
+  assert.ok(purchasesCard.textContent.includes('بدهی باقی‌مانده'), 'سطر بدهی نیست');
 });
 
 await test('داشبورد: رینگ هدف روزانه و حالت بدون هدف', async () => {

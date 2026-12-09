@@ -70,6 +70,9 @@ async function load() {
   lastData = d;
   const p = d.profit;
   const revDelta = d.vsPrev.revenueDelta;
+  const purchasedQty = d.purchases.reduce((a, pu) => a + (pu.lines || []).reduce((x, l) => x + num(l.qty, 0), 0), 0);
+  const purchasesPaid = d.purchases.reduce((a, pu) => a + num(pu.paid, 0), 0);
+  const purchasesOwed = d.purchases.reduce((a, pu) => a + num(pu.remaining, 0), 0);
 
   area.innerHTML = `
     <div class="export-sheet" id="daily-sheet">
@@ -107,7 +110,7 @@ async function load() {
         <div class="card">
           <div class="card-title">عملیات انبار و خرید</div>
           <div class="summary-rows">
-            <div class="s-row"><span class="label">خریدهای روز</span><span class="mono-num">${toFa(d.purchases.length)} سند — ${fmtMoney(d.purchaseTotal)} تومان</span></div>
+            <div class="s-row"><span class="label">خریدهای روز</span><span class="mono-num">${toFa(d.purchases.length)} سند — ${toFa(purchasedQty)} قلم — ${fmtMoney(d.purchaseTotal)} تومان</span></div>
             <div class="s-row"><span class="label">ضایعات ثبت‌شده</span><span class="mono-num">${toFa(d.wasteMovs.length)} مورد</span></div>
             <div class="s-row"><span class="label">شمارش موجودی</span><span class="mono-num">${toFa(d.countsToday.length)} سند</span></div>
             <div class="s-row"><span class="label">کمبود موجودی فعلی</span><span class="mono-num ${d.lowStock.length ? 'text-danger' : 'text-success'}">${toFa(d.lowStock.length)} مورد</span></div>
@@ -164,20 +167,43 @@ async function load() {
 
       ${d.purchases.length ? `
       <div class="card mt-16">
-        <div class="card-title">خریدهای روز</div>
-        <div class="tbl-scroll"><table class="data" style="min-width:440px">
-          <thead><tr><th>تأمین‌کننده</th><th class="num">مبلغ</th><th class="num">پرداخت</th><th class="num">بدهی</th></tr></thead>
-          <tbody>${d.purchases.map((pu) => `
+        <div class="card-title">خریدهای روز — ریز اقلام</div>
+        <div class="tbl-scroll"><table class="data" style="min-width:640px">
+          <thead><tr><th>تأمین‌کننده</th><th>اقلام خریداری‌شده</th><th class="num">مقدار</th><th>واحد</th><th class="num">قیمت واحد (تومان)</th><th class="num">مبلغ ردیف (تومان)</th></tr></thead>
+          <tbody>${d.purchases.flatMap((pu) => (pu.lines || []).map((l) => `
             <tr>
-              <td>${escapeHtml(pu.supplierName)}</td>
-              <td class="num">${fmtMoney(pu.total)}</td>
-              <td class="num">${fmtMoney(pu.paid)}</td>
-              <td class="num">${fmtMoney(pu.remaining)}</td>
-            </tr>`).join('')}
+              <td>${escapeHtml(pu.supplierName || '—')}</td>
+              <td>${escapeHtml(l.ingredientName || '—')}</td>
+              <td class="num">${fmtQty(l.qty)}</td>
+              <td>${escapeHtml(l.unit || '')}</td>
+              <td class="num">${fmtMoney(l.unitPrice)}</td>
+              <td class="num">${fmtMoney(l.total)}</td>
+            </tr>`)).join('')}
+            <tr style="background:var(--surface-2,#f7f4ec);font-weight:800">
+              <td colspan="5">جمع خریدهای روز — ${toFa(d.purchases.length)} سند خرید، ${toFa(purchasedQty)} قلم</td>
+              <td class="num">${fmtMoney(d.purchaseTotal)}</td>
+            </tr>
+            <tr>
+              <td colspan="5">پرداخت‌شده</td>
+              <td class="num">${fmtMoney(purchasesPaid)}</td>
+            </tr>
+            <tr>
+              <td colspan="5">بدهی باقی‌مانده به تأمین‌کنندگان</td>
+              <td class="num ${purchasesOwed > 0 ? 'text-danger' : ''}">${fmtMoney(purchasesOwed)}</td>
+            </tr>
           </tbody>
         </table></div>
       </div>` : ''}
     </div>`;
+}
+
+/** جمع پرداخت خریدهای روز (از lastData) */
+function purchasesPaidOf(d) {
+  return (d.purchases || []).reduce((a, pu) => a + num(pu.paid, 0), 0);
+}
+/** جمع بدهی خریدهای روز (از lastData) */
+function purchasesOwedOf(d) {
+  return (d.purchases || []).reduce((a, pu) => a + num(pu.remaining, 0), 0);
 }
 
 function exportExcel() {
@@ -199,6 +225,12 @@ function exportExcel() {
       { item: 'نسیه', value: d.payments.credit },
       { item: 'ورودی صندوق', value: d.cashflow.in },
       { item: 'خروجی صندوق', value: d.cashflow.out },
+      ...d.purchases.flatMap((pu) => (pu.lines || []).map((l) => ({ item: `خرید — ${pu.supplierName || '—'} — ${l.ingredientName} ×${l.qty} ${l.unit || ''}`.replace(/\s+/g, ' ').trim(), value: -num(l.total, 0) }))),
+      ...(d.purchases.length ? [
+        { item: `جمع خریدهای روز (${d.purchases.length} سند)`, value: -d.purchaseTotal },
+        { item: 'پرداخت‌شدهٔ خریدها', value: -purchasesPaidOf(d) },
+        { item: 'بدهی تأمین‌کنندگان', value: -purchasesOwedOf(d) },
+      ] : []),
       ...d.topFoods.map((f) => ({ item: `فروش ${f.name} ×${f.qty}`, value: f.revenue })),
       ...d.expenses.map((x) => ({ item: `هزینه — ${x.category || ''} ${x.description || ''}`.trim(), value: -num(x.amount, 0) })),
     ]);
@@ -255,10 +287,17 @@ async function exportPdf() {
           ? d.expenses.map((x) => [x.category || '—', x.description || `هزینه ${x.category || ''}`.trim(), x.source === 'card' ? 'کارت / بانک' : 'نقد (صندوق)', money(x.amount)])
           : [['—', 'هزینه‌ای در این روز ثبت نشده', '—', '—']],
         totals: [`جمع هزینه‌های روز (${toFa(d.expenses.length)} مورد)`, '', '', money(d.expensesTotal)] },
-      ...(d.purchases.length ? [{ type: 'table', title: 'خریدهای روز', columns: [
-        { label: 'تأمین‌کننده' }, { label: 'مبلغ', align: 'num' }, { label: 'پرداخت', align: 'num' }, { label: 'بدهی', align: 'num' },
+      ...(d.purchases.length ? [{ type: 'table', title: 'خریدهای روز — ریز اقلام', columns: [
+        { label: 'تأمین‌کننده' }, { label: 'اقلام خریداری‌شده' }, { label: 'مقدار', align: 'num' }, { label: 'واحد' }, { label: 'مبلغ ردیف (تومان)', align: 'num' },
       ],
-        rows: d.purchases.map((pu) => [pu.supplierName || '—', money(pu.total), money(pu.paid), money(pu.remaining)]) }] : []),
+        rows: [
+          ...d.purchases.flatMap((pu) => (pu.lines || []).map((l) => [
+            pu.supplierName || '—', l.ingredientName || '—', toFa(l.qty), l.unit || '', money(l.total),
+          ])),
+          ['پرداخت‌شدهٔ خریدها', '', '', '', money(purchasesPaidOf(d))],
+          ['بدهی باقی‌مانده به تأمین‌کنندگان', '', '', '', money(purchasesOwedOf(d))],
+        ],
+        totals: [`جمع خریدهای روز (${toFa(d.purchases.length)} سند)`, '', '', '', money(d.purchaseTotal)] }] : []),
       { type: 'table', title: 'گردش نقدی روز', columns: [{ label: 'ردیف' }, { label: 'مبلغ (تومان)', align: 'num' }],
         rows: [
           ['ورودی صندوق', money(d.cashflow.in)],
