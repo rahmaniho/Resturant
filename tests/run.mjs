@@ -371,6 +371,19 @@ await test('پرداخت بدهی و کاهش آن', async () => {
 await test('پرداخت بیش از بدهی رد می‌شود', async () => {
   await assert.rejects(() => pur.paySupplier({ supplierId: supplier.id, amount: 99999999 }), /بیشتر است/);
 });
+await test('گزارش روزانه: خریدها با تأمین‌کننده و ریز اقلام دیده می‌شوند', async () => {
+  const rep = await import('../js/services/reportService.js');
+  const d = await rep.dailyReport(U.todayJalali());
+  const dp = d.purchases.find((x) => x.supplierName === 'عمده‌فروشی مرکزی');
+  assert.ok(dp, 'سند خرید امروز در گزارش روزانه نیست');
+  assert.equal(dp.remaining, 724000);
+  const cheeseLine = (dp.lines || []).find((l) => l.ingredientName === 'پنیر');
+  assert.ok(cheeseLine, 'خط پنیر در سند خرید نیست');
+  assert.equal(cheeseLine.qty, 5);
+  assert.equal(cheeseLine.unit, 'کیلوگرم');
+  assert.ok((dp.lines || []).some((l) => l.ingredientName === 'تخم‌مرغ'), 'خط تخم‌مرغ نیست');
+});
+
 await test('حذف سند خرید انبار را بازمی‌گرداند', async () => {
   const purchases = await pur.listPurchases();
   const p = purchases[0];
@@ -436,7 +449,8 @@ await test('فروش ترکیبی (نقدی/کارت/نسیه) و صندوق', a
   });
   assert.equal(sale.payments.credit, 40000);
   const after = await cash.cashBalance();
-  assert.equal(after - before, 40000); // فقط نقدی وارد صندوق می‌شود
+  // نقد + کارت وارد صندوق می‌شوند؛ بخش نسیه تا دریافت طلب وارد نمی‌شود
+  assert.equal(after - before, 80000);
 });
 
 await test('فروش با تخفیف و اعتبارسنجی پرداخت', async () => {
@@ -465,7 +479,7 @@ await test('حذف فروش، انبار و صندوق را بازمی‌گرد�
   const eggAfter = (await inv.listIngredients()).find((i) => i.id === ingEgg.id).stock;
   assert.equal(eggAfter - eggBefore, 3);
   const balanceAfter = await cash.cashBalance();
-  assert.equal(balanceBefore - balanceAfter, target.payments.cash);
+  assert.equal(balanceBefore - balanceAfter, (target.payments.cash || 0) + (target.payments.card || 0));
   assert.ok(!(await sales.listSales({})).some((s) => s.id === target.id));
 });
 
@@ -620,6 +634,56 @@ await test('گزارش مقایسه‌ای — بازه فعلی در برابر
   assert.equal(cmp.curr.net, pnl.profit.net);
 });
 
+await test('داشبورد: مقایسه با دیروزِ همین ساعت و سن نسیه سازگارند', async () => {
+  const d = await rep.dashboardData();
+  const a = d.creditAging;
+  assert.equal(a.fresh + a.mid + a.old, a.total, 'کلاس‌های سن نسیه جمع نمی‌شوند');
+  assert.equal(a.total, d.creditReceivable, 'مجموع سن نسیه باید برابر طلب نسیه کل باشد');
+  assert.ok(a.count >= 0 && a.fresh >= 0 && a.mid >= 0 && a.old >= 0);
+  assert.equal(typeof d.vsYesterday.deltaPct, 'number');
+  assert.ok(d.vsYesterday.yesterdayPartial >= 0);
+  assert.ok(d.latestSaleAt === null || (d.latestSaleAt.ts || 0) >= 0);
+});
+
+await test('ساعت‌های پرفروش: ماتریس روز × ساعت، فروش بدون ts (قدیمی) و پیک', async () => {
+  const dbMod = await import('../js/core/db.js');
+  const D = '1406-02-01';
+  const mk = (id, date, hour, minute, total, withTs = true) => {
+    const d = U.jalaliToDate(date);
+    d.setHours(hour, minute, 0, 0);
+    const doc = { id, date, time: `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`, total, items: [], payments: { cash: total }, cogs: 0 };
+    if (withTs) doc.ts = d.getTime();
+    return doc;
+  };
+  const seeds = [
+    mk('heat-t1', D, 7, 10, 1000),
+    mk('heat-t2', D, 7, 40, 3000),
+    mk('heat-t3', '1406-02-02', 21, 5, 5000),
+    mk('heat-t4', D, 12, 30, 0, false), // بدون ts — مسیر قدیمی
+  ];
+  for (const doc of seeds) await dbMod.put('sales', doc);
+
+  const hd = await rep.hourlyHeatmap('1406-02-01', '1406-02-02');
+  const DAY_IDX = [6, 0, 1, 2, 3, 4, 5];
+  const di = DAY_IDX.indexOf(U.jalaliToDate(D).getDay());
+  const hi7 = hd.hours.indexOf(7);
+  assert.ok(hi7 >= 0, 'ساعت ۷ در بازه خروجی نیست');
+  assert.equal(hd.cells[hi7][di].count, 2);
+  assert.equal(hd.cells[hi7][di].revenue, 4000);
+  const hi21 = hd.hours.indexOf(21);
+  const di2 = DAY_IDX.indexOf(U.jalaliToDate('1406-02-02').getDay());
+  assert.equal(hd.cells[hi21][di2].count, 1);
+  const hi12 = hd.hours.indexOf(12);
+  assert.equal(hd.cells[hi12][di].count, 1, 'فروش بدون ts شمرده نشد');
+  assert.equal(hd.totalCount, 4);
+  assert.equal(hd.totalRevenue, 9000);
+  assert.equal(hd.peak.hour, 7);
+  assert.equal(hd.peak.count, 2);
+  assert.ok(hd.hours[0] <= 7 && hd.hours[hd.hours.length - 1] >= 21, 'بازه ساعت‌ها داده‌ها را پوشش نمی‌دهد');
+
+  for (const doc of seeds) await dbMod.del('sales', doc.id);
+});
+
 /* ============================================================ */
 section('پشتیبان‌گیری و بازیابی');
 
@@ -653,6 +717,25 @@ await test('ادغام پشتیبان', async () => {
   const before = await db.count('foods');
   await bk.restoreBackup(backup, 'merge');
   assert.equal(await db.count('foods'), before);
+});
+await test('پشتیبان هفتگی: تعیین زمان رسیدگی', async () => {
+  const now = Date.now();
+  assert.equal(bk.weeklyBackupDue(now, null), true);
+  assert.equal(bk.weeklyBackupDue(now, new Date(now - 8 * 86400000).toISOString()), true);
+  assert.equal(bk.weeklyBackupDue(now, new Date(now - 2 * 86400000).toISOString()), false);
+  assert.equal(bk.weeklyBackupDue(now, 'not-a-date'), true);
+});
+await test('پشتیبان خودکار هفتگی: غیرفعال و پشتیبان تازه کاری نمی‌کنند', async () => {
+  const setMod = await import('../js/core/settings.js');
+  const orig = setMod.getSettings();
+  try {
+    setMod.saveSettings({ backupAutoWeekly: false });
+    assert.equal((await bk.maybeAutoWeeklyBackup()).reason, 'disabled');
+    setMod.saveSettings({ backupAutoWeekly: true, lastBackupAt: new Date().toISOString() });
+    assert.equal((await bk.maybeAutoWeeklyBackup()).reason, 'fresh');
+  } finally {
+    setMod.saveSettings({ backupAutoWeekly: orig.backupAutoWeekly, lastBackupAt: orig.lastBackupAt });
+  }
 });
 
 /* ============================================================ */
@@ -741,12 +824,12 @@ const app = await import('../js/app.js');
 await test('initApp بدون خطا اجرا می‌شود و سایدبار را می‌سازد', async () => {
   await app.initApp();
   const items = document.querySelectorAll('.nav-item');
-  assert.equal(items.length, 16, `nav items = ${items.length}`);
+  assert.equal(items.length, 18, `nav items = ${items.length}`);
   assert.equal(document.getElementById('page-title').textContent, 'داشبورد');
   assert.ok(document.getElementById('page').innerHTML.length > 200);
 });
 
-await test('ناوبری به هر ۱۴ صفحه بدون خطا', async () => {
+await test('ناوبری به همه صفحات بدون خطا', async () => {
   for (const route of app.ROUTES.flatMap((g) => g.modules)) {
     await app.navigate(route.path);
     const page = document.getElementById('page');
@@ -754,6 +837,54 @@ await test('ناوبری به هر ۱۴ صفحه بدون خطا', async () => {
     assert.ok(page.innerHTML.length > 100, `${route.path} خالی است`);
     assert.equal(document.getElementById('page-title').textContent, route.title);
   }
+});
+
+await test('UI گزارش روزانه: خریدها با تأمین‌کننده و ریز اقلام در جدول دیده می‌شوند', async () => {
+  await app.navigate('daily');
+  await new Promise((r) => setTimeout(r, 300));
+  const page = document.getElementById('page');
+  const purchasesCard = [...page.querySelectorAll('.card')].find((c) => c.textContent.includes('ریز اقلام'));
+  assert.ok(purchasesCard, 'کارت ریز خریدهای روز در گزارش نیست');
+  assert.ok(purchasesCard.textContent.includes('عمده‌فروشی مرکزی'), 'تأمین‌کننده در گزارش نیست');
+  assert.ok(purchasesCard.textContent.includes('پنیر'), 'مادهٔ خریداری‌شده در گزارش نیست');
+  assert.ok(purchasesCard.textContent.includes('کیلوگرم'), 'واحد خریداری‌شده نیست');
+  assert.ok(purchasesCard.textContent.includes('بدهی باقی‌مانده'), 'سطر بدهی نیست');
+});
+
+await test('داشبورد: رینگ هدف روزانه و حالت بدون هدف', async () => {
+  const setMod = await import('../js/core/settings.js');
+  const orig = setMod.getSettings().dailySalesGoal;
+  try {
+    setMod.saveSettings({ dailySalesGoal: 50000000 });
+    await app.navigate('dashboard');
+    await new Promise((r) => setTimeout(r, 350));
+    assert.ok(document.querySelector('.goal-ring'), 'رینگ هدف در داشبورد نیست');
+    assert.ok((document.querySelector('.goal-pct')?.textContent || '').length > 0, 'درصد رینگ خالی است');
+    setMod.saveSettings({ dailySalesGoal: 0 });
+    await app.navigate('dashboard');
+    await new Promise((r) => setTimeout(r, 350));
+    assert.ok(document.querySelector('#btn-set-goal'), 'حالت بدون هدف با دکمه تنظیم نمایش داده نشد');
+  } finally {
+    setMod.saveSettings({ dailySalesGoal: orig });
+    await app.navigate('dashboard');
+    await new Promise((r) => setTimeout(r, 200));
+  }
+});
+
+await test('داشبورد: کارت ساعت‌های پرفروش و تغییر بازه ۳۰/۹۰ روز', async () => {
+  await app.navigate('dashboard');
+  await new Promise((r) => setTimeout(r, 350));
+  const wrap = document.getElementById('heat-wrap');
+  assert.ok(wrap, 'بخش نقشه‌گرما در داشبورد نیست');
+  const b30 = document.querySelector('[data-heat="30"]');
+  const b90 = document.querySelector('[data-heat="90"]');
+  assert.ok(b30 && b90, 'دکمه‌های ۳۰/۹۰ روز نیستند');
+  assert.ok(b30.classList.contains('active'), 'بازه ۳۰ روز پیش‌فرض فعال نیست');
+  assert.ok(wrap.innerHTML.length > 20, 'نقشه‌گرما محتوا ندارد');
+  b90.click();
+  await new Promise((r) => setTimeout(r, 300));
+  assert.ok(b90.classList.contains('active') && !b30.classList.contains('active'), 'بازه ۹۰ روز فعال نشد');
+  assert.ok(document.getElementById('heat-wrap').innerHTML.length > 20);
 });
 
 await test('تعامل کامل صفحه فروش (POS): انتخاب غذا → سبد → پرداخت → ثبت', async () => {
@@ -832,7 +963,7 @@ await test('راهنمای درون‌برنامه‌ای باز می‌شود �
   const modal = document.querySelector('.modal-backdrop');
   assert.ok(modal, 'مودال راهنما باز نشد');
   assert.ok(modal.textContent.includes('مسیر پیشنهادی راه‌اندازی'));
-  assert.equal(modal.querySelectorAll('[data-goto]').length, 16);
+  assert.equal(modal.querySelectorAll('[data-goto]').length, 17);
 
   modal.querySelector('[data-goto="warehouse"]').click();
   await new Promise((r) => setTimeout(r, 200));
@@ -1219,9 +1350,8 @@ await test('کارتخوان: اسنپ‌شات دستگاه روی فروش + �
     });
     assert.ok(sale.cardTerminal, 'sale.cardTerminal ثبت نشد');
     assert.equal(sale.cardTerminal.name, 'کارتخوان جلوی میز');
-    const entries = await cash.listCashEntries({ includeExcluded: true });
+    const entries = await cash.listCashEntries({});
     const hit = entries.find((e) => e.refId === sale.id && e.refType === 'saleCard');
-    assert.ok(!(await cash.listCashEntries({})).some((e) => e.refId === sale.id), 'کارت‌خوان نباید در گردش صندوق باشد');
     assert.ok(hit, 'ورودی صندوق فروش کارت یافت نشد');
     assert.ok(hit.description.includes('کارتخوان جلوی میز'), `شرح صندوق: ${hit.description}`);
   } finally {
@@ -1327,7 +1457,7 @@ await test('DOM: دکمه فروش دلخواه در POS و ثبت آن در س�
   assert.equal(last.total, 166000, `total=${last.total}`);
 });
 
-await test('DOM: انتخاب کارتخوان هنگام پرداخت کارت', async () => {
+await test('DOM: تفکیک مبلغ کارت‌خوان بین دستگاه‌ها در POS', async () => {
   const { saveSettings } = await import('../js/core/settings.js');
   saveSettings({ cardTerminals: [{ id: 't-pos-1', name: 'کارتخوان پیشخوان' }] });
   try {
@@ -1342,10 +1472,12 @@ await test('DOM: انتخاب کارتخوان هنگام پرداخت کارت'
     cardInput.value = '40000';
     cardInput.dispatchEvent(new window.Event('input', { bubbles: true }));
 
-    const sel = page.querySelector('#pay-terminal');
-    assert.ok(sel, 'انتخاب‌گر کارتخوان بعد از پرداخت کارت ظاهر نشد');
-    assert.equal(sel.options.length, 1);
-    assert.equal(sel.options[0].textContent, 'کارتخوان پیشخوان');
+    const rows = page.querySelectorAll('#term-split .term-row');
+    assert.equal(rows.length, 1, 'ردیف دستگاه کارت‌خوان ساخته نشد');
+    assert.ok(rows[0].textContent.includes('کارتخوان پیشخوان'), `نام دستگاه: ${rows[0].textContent}`);
+    const amt = rows[0].querySelector('.term-amt');
+    assert.equal(U.num(amt.value, 0), 40000, `مبلغ پیش‌فرض دستگاه=${amt.value}`);
+    assert.ok(page.querySelector('#term-hint').textContent.includes('کامل'), `راهنما: ${page.querySelector('#term-hint').textContent}`);
 
     const salesMod = await import('../js/services/salesService.js');
     page.querySelector('#btn-submit-sale').click();
@@ -1353,9 +1485,159 @@ await test('DOM: انتخاب کارتخوان هنگام پرداخت کارت'
     const last = (await salesMod.listSales({ date: U.todayJalali() }))[0];
     assert.ok(last.cardTerminal && last.cardTerminal.name === 'کارتخوان پیشخوان',
       `cardTerminal=${JSON.stringify(last.cardTerminal)}`);
+    assert.equal(last.cardSplits.length, 1);
+    assert.equal(last.cardSplits[0].amount, 40000);
   } finally {
     saveSettings({ cardTerminals: [] });
   }
+});
+
+section('کارت‌خوان: تفکیک مبلغ هر دستگاه');
+
+await test('createSale: تفکیک مبلغ کارت‌خوان بین دو دستگاه روی سند ثبت می‌شود', async () => {
+  const cash = await import('../js/services/cashService.js');
+  const { sale } = await sales.createSale({
+    items: [{ custom: true, customName: 'سفارش دونفره', qty: 1, unitPrice: 100000 }],
+    payments: { cash: 20000, card: 80000 },
+    cardSplits: [
+      { id: 'dev-1', name: 'صندوق ۱', amount: 50000 },
+      { id: 'dev-2', name: 'بیرون‌بر', amount: 30000 },
+    ],
+  });
+  assert.equal(sale.payments.card, 80000, `card=${sale.payments.card}`);
+  assert.equal(sale.cardSplits.length, 2, `splits=${JSON.stringify(sale.cardSplits)}`);
+  assert.deepEqual(sale.cardSplits.map((x) => [x.name, x.amount]), [['صندوق ۱', 50000], ['بیرون‌بر', 30000]]);
+  assert.equal(sale.cardTerminal.name, 'چند کارتخوان', `cardTerminal=${JSON.stringify(sale.cardTerminal)}`);
+
+  const entry = (await cash.listCashEntries({})).find((e) => e.refId === sale.id && e.refType === 'saleCard');
+  assert.ok(entry, 'سند صندوق کارت‌خوان ثبت نشد');
+  assert.equal(entry.amount, 80000, `amount=${entry.amount}`);
+  assert.ok(entry.description.includes('صندوق ۱') && entry.description.includes('بیرون‌بر'), entry.description);
+});
+
+await test('createSale: جمع تفکیک نابرابر با مبلغ کارت‌خوان رد می‌شود', async () => {
+  await assert.rejects(() => sales.createSale({
+    items: [{ custom: true, customName: 'سفارش نامعتبر', qty: 1, unitPrice: 100000 }],
+    payments: { card: 100000 },
+    cardSplits: [
+      { id: 'dev-1', name: 'صندوق ۱', amount: 60000 },
+      { id: 'dev-2', name: 'بیرون‌بر', amount: 30000 },
+    ],
+  }), /برابر نیست/);
+});
+
+await test('createSale: یک دستگاه = رفتار قبلی (cardTerminal همان دستگاه)', async () => {
+  const { sale } = await sales.createSale({
+    items: [{ custom: true, customName: 'تک‌دستگاه', qty: 1, unitPrice: 60000 }],
+    payments: { card: 60000 },
+    cardSplits: [{ id: 'dev-1', name: 'صندوق ۱', amount: 60000 }],
+  });
+  assert.equal(sale.cardTerminal.id, 'dev-1');
+  assert.equal(sale.cardTerminal.name, 'صندوق ۱');
+  assert.equal(sale.cardSplits.length, 1);
+});
+
+await test('cardTerminalsFlow: جمع هر دستگاه با تفکیک فروش‌ها = کل کارت‌خوان', async () => {
+  const cash = await import('../js/services/cashService.js');
+  const today = U.todayJalali();
+  const before = await cash.cardTerminalsFlow(today, today);
+  const sumOf = (rows) => rows.reduce((a, r) => a + r.amount, 0);
+
+  await sales.createSale({
+    items: [{ custom: true, customName: 'تفکیک A', qty: 1, unitPrice: 90000 }],
+    payments: { card: 90000 },
+    cardSplits: [
+      { id: 'dev-1', name: 'صندوق ۱', amount: 40000 },
+      { id: 'dev-2', name: 'بیرون‌بر', amount: 50000 },
+    ],
+  });
+  await sales.createSale({
+    items: [{ custom: true, customName: 'تفکیک B', qty: 1, unitPrice: 25000 }],
+    payments: { card: 25000 },
+    cardTerminal: { id: 'dev-2', name: 'بیرون‌بر' },
+  });
+
+  const after = await cash.cardTerminalsFlow(today, today);
+  const delta = (rows, id) => (rows.find((r) => r.id === id)?.amount || 0) - (before.find((r) => r.id === id)?.amount || 0);
+  assert.equal(delta(after, 'dev-1'), 40000, 'سهم صندوق ۱');
+  assert.equal(delta(after, 'dev-2'), 75000, 'سهم بیرون‌بر (۵۰٬۰۰۰ + ۲۵٬۰۰۰)');
+  assert.equal(sumOf(after) - sumOf(before), 115000, 'جمع تفکیک باید با مبلغ کارت‌خوان برابر باشد');
+  assert.equal(sumOf(after), await cash.cardSalesFlow(today, today), 'جمع دستگاه‌ها = کل فروش کارت‌خوان');
+});
+
+await test('گزارش روزانه: ریز کارت‌خوان به تفکیک دستگاه', async () => {
+  const d = await rep.dailyReport(U.todayJalali());
+  assert.ok(Array.isArray(d.payments.cardByTerminal), 'cardByTerminal برگردانده نشد');
+  const sum = d.payments.cardByTerminal.reduce((a, t) => a + t.amount, 0);
+  assert.equal(sum, d.payments.card, `جمع تفکیک=${sum} کل کارت‌خوان=${d.payments.card}`);
+  assert.ok(d.payments.cardByTerminal.some((t) => t.name === 'بیرون‌بر'), 'دستگاه «بیرون‌بر» در گزارش نیست');
+});
+
+await test('cashReport: مانده ابتدا/پایان، تفکیک دسته‌ها و گردش روزانه', async () => {
+  const cash = await import('../js/services/cashService.js');
+  const today = U.todayJalali();
+  const r = await cash.cashReport('1300-01-01', today);
+  const bal = await cash.cashBalance();
+
+  assert.equal(r.opening, 0, `opening=${r.opening}`);
+  assert.equal(r.closing, bal, `closing=${r.closing} balance=${bal}`);
+  assert.equal(r.inTotal - r.outTotal, r.net, 'net باید ورودی − خروجی باشد');
+  assert.equal(r.byCategoryIn.reduce((a, x) => a + x.amount, 0), r.inTotal, 'جمع دسته‌های ورودی');
+  assert.equal(r.byCategoryOut.reduce((a, x) => a + x.amount, 0), r.outTotal, 'جمع دسته‌های خروجی');
+  assert.equal(r.byDay.reduce((a, d) => a + d.in, 0), r.inTotal, 'جمع روزانه ورودی');
+  assert.equal(r.byDay.reduce((a, d) => a + d.out, 0), r.outTotal, 'جمع روزانه خروجی');
+  assert.ok(r.byCategoryIn.some((x) => x.name === 'فروش نقدی'), 'دسته «فروش نقدی» در گزارش نیست');
+  assert.ok(r.byCategoryIn.some((x) => x.name === 'فروش کارت‌خوان'), 'دسته «فروش کارت‌خوان» در گزارش نیست');
+
+  const terms = await cash.cardTerminalsFlow('1300-01-01', today);
+  assert.deepEqual(r.terminals.map((t) => [t.name, t.amount]), terms.map((t) => [t.name, t.amount]), 'تفکیک کارت‌خوان‌ها');
+});
+
+await test('cashReport: بازه یک‌روزه، مانده ابتدای همان روز را درست می‌سازد', async () => {
+  const cash = await import('../js/services/cashService.js');
+  const today = U.todayJalali();
+  const r = await cash.cashReport(today, today);
+  const bal = await cash.cashBalance();
+  assert.equal(r.closing, bal, `closing=${r.closing} balance=${bal}`);
+  const flow = await cash.cashFlow(today, today);
+  assert.equal(r.opening, bal - flow.net, `opening=${r.opening}`);
+  assert.equal(r.byDay.length <= 1, true, `روزها=${r.byDay.length}`);
+});
+
+await test('UI صندوق: مودال گزارش صندوق با بازه، میان‌بر امروز و خروجی‌ها', async () => {
+  await app.navigate('cashbox');
+  await new Promise((r) => setTimeout(r, 320));
+  const page = document.getElementById('page');
+  const btn = page.querySelector('#btn-report');
+  assert.ok(btn, 'دکمه «گزارش صندوق» در نوار ابزار نیست');
+  btn.click();
+  await new Promise((r) => setTimeout(r, 320));
+
+  const body = document.querySelector('#cr-body');
+  assert.ok(body, 'بدنه گزارش باز نشد');
+  assert.ok(body.textContent.includes('مانده ابتدای دوره'), `KPI گزارش: ${body.textContent.slice(0, 120)}`);
+  assert.ok(body.textContent.includes('ورودی‌ها به تفکیک دسته'), 'جدول دسته‌های ورودی نیست');
+  assert.ok(body.textContent.includes('خروجی‌ها به تفکیک دسته'), 'جدول دسته‌های خروجی نیست');
+  assert.ok(document.querySelector('.modal [data-pdf]'), 'دکمه PDF نیست');
+  assert.ok(document.querySelector('.modal [data-print]'), 'دکمه چاپ نیست');
+  assert.ok(document.querySelector('.modal [data-excel]'), 'دکمه اکسل نیست');
+
+  document.querySelector('.modal [data-quick="today"]').click();
+  await new Promise((r) => setTimeout(r, 320));
+  assert.equal(document.querySelector('#cr-from').value, U.todayJalali(), `from=${document.querySelector('#cr-from').value}`);
+
+  document.querySelector('.modal [data-cancel]').click();
+  document.querySelectorAll('.modal-backdrop').forEach((el) => el.remove());
+  assert.ok(!document.querySelector('.modal-backdrop'), 'مودال بسته نشد');
+});
+
+await test('صفحه دخل و صندوق: کارت تفکیک کارت‌خوان‌ها با مبلغ هر دستگاه', async () => {
+  await app.navigate('cashbox');
+  await new Promise((r) => setTimeout(r, 350));
+  const card = document.getElementById('card-term-card');
+  assert.ok(card, 'کارت تفکیک کارت‌خوان‌ها در صندوق نیست');
+  assert.ok(card.textContent.includes('بیرون‌بر'), `نام دستگاه در جدول نیست: ${card.textContent.slice(0, 120)}`);
+  assert.ok(card.querySelector('#btn-term-excel'), 'دکمه اکسل تفکیک کارت‌خوان‌ها نیست');
 });
 
 await test('DOM: ویرایش حرکت انبار از جدول گردش', async () => {
@@ -1368,6 +1650,433 @@ await test('DOM: ویرایش حرکت انبار از جدول گردش', async
   assert.ok(qty, 'مودال ویرایش حرکت باز نشد');
   document.querySelector('.modal [data-cancel]').click();
   assert.ok(!document.querySelector('.modal-backdrop'), 'مودال بسته نشد');
+});
+
+section('کسورات مواد اولیه و لیست خرید');
+
+await test('shortageList: کسور، مقدار پیشنهادی و مبلغ تقریبی', async () => {
+  const ing = await inv.addIngredient({ name: 'آرد تست کسور', baseUnit: 'کیلوگرم', minStock: 50 });
+  let row = (await inv.shortageList()).find((x) => x.id === ing.id);
+  assert.ok(row, 'ماده زیر حد بحرانی در فهرست کسورات نیست');
+  assert.equal(row.deficit, 50, `deficit=${row.deficit}`);
+  assert.equal(row.suggested, 50, `suggested=${row.suggested}`);
+  assert.equal(row.below, true);
+
+  // ۲۰ کیلو با بهای کل ۱٬۰۰۰٬۰۰۰ → میانگین ۵۰٬۰۰۰
+  await inv.manualIn({ ingredientId: ing.id, qty: 20, unit: 'کیلوگرم', unitCost: 1000000, date: U.todayJalali() });
+  row = (await inv.shortageList()).find((x) => x.id === ing.id);
+  assert.equal(row.deficit, 30, `deficit پس از ورود=${row.deficit}`);
+  assert.equal(row.wac, 50000, `wac=${row.wac}`);
+  assert.equal(row.estimated, 30 * 50000, `estimated=${row.estimated}`);
+
+  // رسیدن به بالای حد بحرانی → خروج از کسورات، ولی در حالت includeAll دیده می‌شود
+  await inv.manualIn({ ingredientId: ing.id, qty: 40, unit: 'کیلوگرم', unitCost: 2000000, date: U.todayJalali() });
+  assert.ok(!(await inv.shortageList()).some((x) => x.id === ing.id), 'ماده بالای حد بحرانی نباید در کسورات بیاید');
+  const all = (await inv.shortageList({ includeAll: true })).find((x) => x.id === ing.id);
+  assert.ok(all, 'حالت includeAll همه مواد را برنمی‌گرداند');
+  assert.equal(all.below, false);
+  assert.equal(all.deficit, 0);
+});
+
+await test('shortageList: مصرف بیش از موجودی، موجودی را روی صفر نگه می‌دارد', async () => {
+  const ing = await inv.addIngredient({ name: 'خامه تست منفی', baseUnit: 'عدد', minStock: 0 });
+  const r = await inv.manualOut({ ingredientId: ing.id, qty: 4, unit: 'عدد', date: U.todayJalali(), note: 'مصرف آزمایشی' });
+  assert.equal(r.ingredient.stock, 0, 'موجودی نباید منفی شود');
+  assert.ok(!('deficit' in r.ingredient), 'کسری انبار نباید ثبت شود');
+  assert.ok(r.warn && r.warn.includes('صفر'), `هشدار نگه‌داشتن روی صفر نیامد: ${r.warn}`);
+  assert.ok(!(await inv.shortageList()).some((x) => x.id === ing.id), 'بدون حد بحرانی نباید در کسورات باشد');
+
+  // با حد بحرانی، کمبود فقط همان فاصله تا حد بحرانی است
+  await db.put('ingredients', { ...(await db.get('ingredients', ing.id)), minStock: 4 });
+  const row = (await inv.shortageList()).find((x) => x.id === ing.id);
+  assert.ok(row, 'کمبود نسبت به حد بحرانی در کسورات نیست');
+  assert.equal(row.stock, 0);
+  assert.equal(row.deficit, 4);
+  assert.equal(row.suggested, 4);
+});
+
+await test('UI انبار: تب «کسورات و لیست خرید» با جدول، انتخاب و جمع مبلغ', async () => {
+  await app.navigate('warehouse');
+  await new Promise((r) => setTimeout(r, 250));
+  const page = document.getElementById('page');
+  const tabBtn = page.querySelector('[data-tab="shortage"]');
+  assert.ok(tabBtn, 'تب کسورات در مدیریت انبار نیست');
+  tabBtn.click();
+  await new Promise((r) => setTimeout(r, 300));
+  const table = page.querySelector('#sh-table');
+  assert.ok(table, 'جدول کسورات رندر نشد');
+  assert.ok(page.querySelector('#sh-pdf'), 'دکمه PDF لیست خرید نیست');
+  assert.ok(page.querySelector('#sh-print'), 'دکمه چاپ لیست خرید نیست');
+  assert.ok(page.querySelector('#sh-excel'), 'دکمه اکسل لیست خرید نیست');
+  assert.ok(page.querySelector('#sh-copy'), 'دکمه کپی متن نیست');
+  assert.ok(table.querySelector('tbody tr[data-id]'), 'ردیفی در جدول کسورات نیست');
+
+  page.querySelector('#sh-pick-none').click();
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(page.querySelector('#sh-count').textContent, U.toFa(0), '«هیچ‌کدام» کار نکرد');
+
+  const row = table.querySelector('tbody tr[data-id]');
+  const pick = row.querySelector('.pick');
+  pick.checked = true;
+  pick.dispatchEvent(new window.Event('change', { bubbles: true }));
+  const qty = row.querySelector('.qty');
+  qty.value = '7';
+  qty.dispatchEvent(new window.Event('input', { bubbles: true }));
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(page.querySelector('#sh-count').textContent, U.toFa(1), 'شمارش اقلام انتخاب‌شده به‌روز نشد');
+  assert.notEqual(page.querySelector('#sh-total').textContent, '۰', 'جمع مبلغ به‌روز نشد');
+
+  page.querySelector('#sh-pick-all').click();
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(page.querySelector('#sh-count').textContent, U.toFa(table.querySelectorAll('.pick:checked').length), '«انتخاب همه» کار نکرد');
+});
+
+await test('سند لیست خرید: قالب یکسان گزارش با اقلام و جمع', async () => {
+  const w = await import('../js/pages/warehouse.js');
+  const { buildReportDocument } = await import('../js/core/exporters.js');
+  const doc = buildReportDocument(w.purchaseDocCfg([
+    { name: 'آرد تست کسور', unit: 'کیلوگرم', qty: 30, wac: 50000 },
+    { name: 'خامه تست منفی', unit: 'عدد', qty: 4, wac: 25000 },
+  ]));
+  const text = doc.textContent;
+  assert.ok(doc.classList.contains('report-doc'), 'قالب گزارش اعمال نشد');
+  assert.ok(text.includes('لیست خرید مواد اولیه'), 'عنوان سند نیست');
+  assert.ok(text.includes('آرد تست کسور') && text.includes('خامه تست منفی'), 'اقلام در سند نیست');
+  // ۳۰×۵۰٬۰۰۰ + ۴×۲۵٬۰۰۰ = ۱٬۶۰۰٬۰۰۰
+  assert.ok(text.includes(U.fmtMoney(1600000)), 'جمع مبلغ در سند نیست');
+});
+
+section('شرکا و تقسیم سود');
+
+const prt = await import('../js/services/partnerService.js');
+const cashSvc = await import('../js/services/cashService.js');
+
+await test('شرکا: اعتبارسنجی نام و درصد سهم', async () => {
+  const a = await prt.addPartner({ name: 'شریک الف', sharePercent: 60, role: 'شریک فعال' });
+  assert.equal(a.sharePercent, 60);
+  assert.equal(a.active, true);
+  await assert.rejects(() => prt.addPartner({ name: '   ' }), /نام شریک الزامی/);
+  await assert.rejects(() => prt.addPartner({ name: 'شریک الف', sharePercent: 10 }), /وجود دارد/);
+  await assert.rejects(() => prt.addPartner({ name: 'شریک ج', sharePercent: 50 }), /بیشتر می‌شود/);
+  const b = await prt.addPartner({ name: 'شریک ب', sharePercent: 30 });
+  assert.equal(await prt.shareTotal(), 90);
+  await prt.updatePartner(b.id, { sharePercent: 40 });
+  assert.equal(await prt.shareTotal(), 100);
+  await assert.rejects(() => prt.updatePartner(b.id, { sharePercent: 45 }), /بیشتر می‌شود/);
+});
+
+await test('حساب شریک: آورده، برداشت، وام و اثر هرکدام روی صندوق', async () => {
+  const a = (await prt.listPartners()).find((p) => p.name === 'شریک الف');
+  const bal0 = await cashSvc.cashBalance();
+  const d = U.todayJalali();
+
+  await prt.addPartnerEntry({ partnerId: a.id, type: 'capital', amount: 5000000, date: d });
+  assert.equal((await cashSvc.cashBalance()) - bal0, 5000000, 'آورده باید به صندوق اضافه شود');
+
+  await prt.addPartnerEntry({ partnerId: a.id, type: 'withdraw', amount: 1200000, date: d });
+  assert.equal((await cashSvc.cashBalance()) - bal0, 3800000, 'برداشت باید از صندوق کسر شود');
+
+  await prt.addPartnerEntry({ partnerId: a.id, type: 'loan', amount: 800000, date: d });
+  assert.equal((await cashSvc.cashBalance()) - bal0, 4600000, 'وام شریک باید به صندوق اضافه شود');
+
+  let s = await prt.partnerSummary(a.id);
+  assert.equal(s.capital, 5000000);
+  assert.equal(s.withdraw, 1200000);
+  assert.equal(s.loanBalance, 800000, 'وام نباید در سرمایه بیاید');
+  assert.equal(s.equity, 3800000, `equity=${s.equity}`);
+
+  await prt.addPartnerEntry({ partnerId: a.id, type: 'loanRepay', amount: 300000, date: d });
+  await prt.addPartnerEntry({ partnerId: a.id, type: 'profit', amount: 1000000, date: d });
+  s = await prt.partnerSummary(a.id);
+  assert.equal(s.loanBalance, 500000);
+  assert.equal(s.equity, 4800000, `equity بعد از سود=${s.equity}`);
+  assert.equal((await cashSvc.cashBalance()) - bal0, 4300000, 'سهم سود نباید تا زمان پرداخت از صندوق کم شود');
+
+  await prt.addPartnerEntry({ partnerId: a.id, type: 'adjust', amount: -500000, date: d, note: 'اصلاح تستی مانده حساب' });
+  s = await prt.partnerSummary(a.id);
+  assert.equal(s.equity, 4300000, 'اصلاح منفی باید مانده را کم کند');
+});
+
+await test('وضعیت کلی شرکا: جمع‌ها و درصد تخصیص‌یافته', async () => {
+  const ov = await prt.partnersOverview();
+  assert.equal(ov.rows.length, 2);
+  assert.equal(ov.activeCount, 2);
+  assert.equal(ov.shareTotal, 100);
+  const a = ov.rows.find((r) => r.name === 'شریک الف');
+  assert.equal(ov.totals.capital, a.capital, 'جمع آورده با تنها شریک دارای آورده برابر نیست');
+  assert.equal(ov.totals.equity, ov.rows.reduce((s, r) => s + r.equity, 0));
+});
+
+await test('تقسیم سود: پیش‌نمایش درصدی، مالیات/اندوخته و ثبت بدون تکرار', async () => {
+  const range = { from: '1404-02-01', to: '1404-02-29' };
+  await sales.createSale({
+    items: [{ custom: true, customName: 'فروش تست شرکا', qty: 1, unitPrice: 3000000 }],
+    payments: { cash: 3000000 },
+    date: range.from,
+  });
+
+  const pv = await prt.previewDistribution({ ...range, basis: 'percent' });
+  assert.equal(pv.net, 3000000, `net=${pv.net}`);
+  assert.equal(pv.pool, 3000000);
+  const sum = pv.rows.reduce((s, r) => s + r.amount, 0);
+  assert.equal(sum, pv.allocatedPool, 'جمع سهم‌ها با سود تخصیص‌یافته برابر نیست');
+  assert.equal(pv.unallocated, 0);
+  const aShare = pv.rows.find((r) => r.name === 'شریک الف');
+  assert.equal(aShare.amount, 1800000, `سهم ۶۰٪ = ${aShare.amount}`);
+
+  const withTax = await prt.previewDistribution({ ...range, basis: 'percent', taxPercent: 10, reservePercent: 5 });
+  assert.equal(withTax.tax, 300000);
+  assert.equal(withTax.reserve, 150000);
+  assert.equal(withTax.pool, 2550000);
+  assert.equal(withTax.rows.reduce((s, r) => s + r.amount, 0), 2550000);
+
+  const res = await prt.commitDistribution({ ...range, basis: 'percent', date: range.to });
+  assert.equal(res.created.length, 2, `created=${res.created.length}`);
+  const again = await prt.commitDistribution({ ...range, basis: 'percent', date: range.to });
+  assert.equal(again.created.length, 0, 'تقسیم سود تکراری ثبت شد');
+  assert.equal(again.skipped.length, 2);
+
+  const hist = await prt.distributionHistory();
+  assert.ok(hist.some((h) => h.from === range.from && h.to === range.to), 'تاریخچه تقسیم سود ثبت نشد');
+  const a = (await prt.listPartners()).find((p) => p.name === 'شریک الف');
+  const s = await prt.partnerSummary(a.id);
+  assert.equal(s.profit, 2800000, `جمع سهم سود=${s.profit}`);
+});
+
+await test('تقسیم سود بر مبنای سرمایه (آورده)', async () => {
+  const b = (await prt.listPartners()).find((p) => p.name === 'شریک ب');
+  await prt.addPartnerEntry({ partnerId: b.id, type: 'capital', amount: 3000000, date: U.todayJalali() });
+  const range = { from: '1404-03-01', to: '1404-03-31' };
+  await sales.createSale({
+    items: [{ custom: true, customName: 'فروش تست سرمایه', qty: 1, unitPrice: 800000 }],
+    payments: { cash: 800000 },
+    date: range.from,
+  });
+  const pv = await prt.previewDistribution({ ...range, basis: 'capital' });
+  assert.equal(pv.net, 800000);
+  const a = pv.rows.find((r) => r.name === 'شریک الف');
+  const bb = pv.rows.find((r) => r.name === 'شریک ب');
+  // آورده الف ۵٬۰۰۰٬۰۰۰ و ب ۳٬۰۰۰٬۰۰۰ → ۵/۸ و ۳/۸
+  assert.equal(a.weight, 5000000);
+  assert.equal(bb.weight, 3000000);
+  assert.equal(a.amount, 500000, `سهم الف=${a.amount}`);
+  assert.equal(bb.amount, 300000, `سهم ب=${bb.amount}`);
+  assert.equal(pv.allocatedPool, 800000, 'در مبنای سرمایه همه سود تقسیم می‌شود');
+});
+
+await test('تقسیم سود: سند رسمی (مالیات/اندوخته) ذخیره و در تاریخچه دیده می‌شود', async () => {
+  const range = { from: '1404-06-01', to: '1404-06-30' };
+  await sales.createSale({
+    items: [{ custom: true, customName: 'فروش تست سند تقسیم', qty: 1, unitPrice: 2000000 }],
+    payments: { cash: 2000000 },
+    date: range.from,
+  });
+
+  const res = await prt.commitDistribution({ ...range, basis: 'percent', taxPercent: 10, reservePercent: 5, date: range.to });
+  assert.equal(res.created.length, 2, `created=${res.created.length}`);
+
+  const hist = await prt.distributionHistory();
+  const h = hist.find((x) => x.from === range.from && x.to === range.to);
+  assert.ok(h, 'تاریخچه تقسیم سود پیدا نشد');
+  assert.equal(h.tax, 200000);
+  assert.equal(h.reserve, 100000);
+  assert.equal(h.count, 2);
+
+  const dbMod = await import('../js/core/db.js');
+  const dists = await dbMod.getAll('distributions');
+  const d = dists.find((x) => x.from === range.from && x.to === range.to);
+  assert.ok(d, 'سند رسمی distributions ذخیره نشد');
+  assert.equal(d.tax, 200000);
+  assert.equal(d.reserve, 100000);
+  assert.equal(d.rows.length, 2);
+  assert.equal(d.rows.reduce((sum, r) => sum + r.amount, 0), 1700000, 'جمع سهم‌ها باید ۱٬۷۰۰٬۰۰۰ باشد');
+});
+
+await test('دفتر روزنامه: جمع ورودی/خروجی برابر اسناد صندوق و شامل ردیف‌های تعهدی', async () => {
+  const jsvc = await import('../js/services/journalService.js');
+  const dbMod = await import('../js/core/db.js');
+  assert.ok(dbMod.STORE_NAMES.includes('distributions'), 'استور distributions در STORE_NAMES نیست');
+
+  const cash = await dbMod.getAll('cashEntries');
+  const sum = (t) => Math.round(cash.filter((e) => e.type === t).reduce((a, e) => a + e.amount, 0));
+
+  const j = await jsvc.buildJournal({});
+  assert.equal(j.totals.in, sum('in'), 'ورودی دفتر روزنامه با اسناد صندوق برابر نیست');
+  assert.equal(j.totals.out, sum('out'), 'خروجی دفتر روزنامه با اسناد صندوق برابر نیست');
+  assert.equal(j.totals.net, sum('in') - sum('out'));
+  assert.equal(j.totals.count, j.rows.length);
+  assert.ok(j.rows.some((r) => r.accrual), 'ردیف تعهدی در دفتر روزنامه نیست');
+  const dates = j.rows.map((r) => r.date);
+  assert.deepEqual(dates, [...dates].sort(), 'ردیف‌های دفتر روزنامه مرتب نیستند');
+
+  const range = { from: '1404-06-01', to: '1404-06-30' };
+  const jr = await jsvc.buildJournal(range);
+  const inRangeCash = cash.filter((e) => e.date >= range.from && e.date <= range.to);
+  assert.equal(jr.totals.in, Math.round(inRangeCash.filter((e) => e.type === 'in').reduce((a, e) => a + e.amount, 0)));
+  assert.equal(jr.totals.cashCount, inRangeCash.length);
+});
+
+await test('اصلاح حساب شریک بدون شرح ثبت نمی‌شود (UI و سرویس)', async () => {
+  const b = (await prt.listPartners()).find((p) => p.name === 'شریک ب');
+  assert.ok(b, 'شریک ب یافت نشد');
+  await assert.rejects(() => prt.addPartnerEntry({ partnerId: b.id, type: 'adjust', amount: 5000, note: '   ' }), /شرح/);
+  const entry = await prt.addPartnerEntry({ partnerId: b.id, type: 'adjust', amount: 5000, note: 'اصلاح تستی دفتر روزنامه' });
+  assert.ok(entry.id);
+});
+
+await test('UI شرکا: جدول، KPI و دکمه‌های عملیات', async () => {
+  await app.navigate('partners');
+  await new Promise((r) => setTimeout(r, 300));
+  const page = document.getElementById('page');
+  assert.equal(document.getElementById('page-title').textContent, 'شرکا');
+  const table = page.querySelector('#partners-table');
+  assert.ok(table, 'جدول شرکا رندر نشد');
+  assert.ok(table.textContent.includes('شریک الف'), 'نام شریک در جدول نیست');
+  assert.ok(page.querySelector('#btn-new'), 'دکمه شریک جدید نیست');
+  assert.ok(page.querySelector('#btn-dist'), 'دکمه تقسیم سود نیست');
+  assert.ok(page.querySelector('#btn-pdf'), 'دکمه PDF نیست');
+  assert.ok(page.querySelector('[data-move]'), 'دکمه ثبت حرکت نیست');
+  assert.ok(page.querySelector('#dist-card').textContent.length > 10, 'کارت تقسیم سودهای ثبت‌شده خالی است');
+});
+
+await test('خرید شریکی (آورده): ورود کالا بدون خروج پول از صندوق', async () => {
+  const pur = await import('../js/services/purchaseService.js');
+  const ing = await inv.addIngredient({ name: 'شکر تست خرید شریک', baseUnit: 'کیلوگرم' });
+  const partner = (await prt.listPartners()).find((p) => p.name === 'شریک ب');
+  const cash0 = await cashSvc.cashBalance();
+  const eq0 = (await prt.partnerSummary(partner.id)).equity;
+
+  const p = await pur.createPurchase({
+    date: U.todayJalali(),
+    items: [{ ingredientId: ing.id, qty: 10, unit: 'کیلوگرم', unitPrice: 60000 }],
+    paymentSource: 'partner-capital',
+    partnerId: partner.id,
+  });
+  assert.equal(p.total, 600000);
+  assert.equal(p.paid, 600000, 'خرید شریکی باید تسویه‌شده ثبت شود');
+  assert.equal(p.remaining, 0, 'بدهی به تأمین‌کننده نباید ثبت شود');
+  assert.equal(p.partnerName, partner.name);
+  assert.equal(await cashSvc.cashBalance(), cash0, 'پولی نباید از صندوق خارج شود');
+
+  const s1 = await prt.partnerSummary(partner.id);
+  assert.equal(s1.equity - eq0, 600000, 'آورده شریک باید به اندازه خرید افزایش یابد');
+
+  const ingAfter = (await inv.listIngredients()).find((i) => i.id === ing.id);
+  assert.equal(ingAfter.stock, 10, 'کالا باید وارد انبار شود');
+  assert.equal(ingAfter.wac, 60000, 'بهای میانگین از خرید شریکی حساب شود');
+  const mv = (await inv.listMovements()).find((m) => m.refType === 'purchase' && m.refId === p.id);
+  assert.ok(mv, 'حرکت انبار خرید ثبت نشد');
+
+  // حذف سند: انبار، میانگین و حساب شریک برگردد
+  await pur.deletePurchase(p.id);
+  const s2 = await prt.partnerSummary(partner.id);
+  assert.equal(s2.equity, eq0, 'با حذف سند، آورده شریک باید برگردد');
+  const ingDel = (await inv.listIngredients()).find((i) => i.id === ing.id);
+  assert.equal(ingDel.stock, 0);
+  assert.equal(await cashSvc.cashBalance(), cash0);
+});
+
+await test('خرید شریکی (بدهی): سرمایه ثابت، بدهی به شریک افزایش', async () => {
+  const pur = await import('../js/services/purchaseService.js');
+  const ing = await inv.addIngredient({ name: 'روغن تست خرید شریک', baseUnit: 'لیتر' });
+  const partner = (await prt.listPartners()).find((p) => p.name === 'شریک الف');
+  const cash0 = await cashSvc.cashBalance();
+  const s0 = await prt.partnerSummary(partner.id);
+
+  const p = await pur.createPurchase({
+    items: [{ ingredientId: ing.id, qty: 4, unit: 'لیتر', unitPrice: 250000 }],
+    paymentSource: 'partner-loan',
+    partnerId: partner.id,
+  });
+  assert.equal(p.total, 1000000);
+  const s1 = await prt.partnerSummary(partner.id);
+  assert.equal(s1.equity, s0.equity, 'وام شریک نباید سرمایه را تغییر دهد');
+  assert.equal(s1.loanBalance - s0.loanBalance, 1000000, 'بدهی کسب‌وکار به شریک باید افزایش یابد');
+  assert.equal(await cashSvc.cashBalance(), cash0);
+
+  await assert.rejects(
+    () => pur.createPurchase({
+      items: [{ ingredientId: ing.id, qty: 1, unitPrice: 1000 }],
+      paymentSource: 'personal-capital',
+    }),
+    /سرمایه‌گذاری که مبلغ/,
+  );
+});
+
+await test('خرید با خریدار مشخص و پرداخت از حساب شخصی → افزایش سرمایه سرمایه‌گذار', async () => {
+  const pur = await import('../js/services/purchaseService.js');
+  const stf = await import('../js/services/personnelService.js');
+  const ing = await inv.addIngredient({ name: 'نان تست خریدار', baseUnit: 'عدد' });
+  let staffList = await stf.listStaff();
+  if (!staffList.length) staffList = [await stf.addStaff({ name: 'کارپرداز تست', role: 'خریدار' })];
+  const staff = staffList[0];
+  const investor = (await prt.listPartners()).find((p) => p.name === 'شریک ب');
+  const eq0 = (await prt.partnerSummary(investor.id)).equity;
+  const cash0 = await cashSvc.cashBalance();
+
+  const p = await pur.createPurchase({
+    items: [{ ingredientId: ing.id, qty: 100, unit: 'عدد', unitPrice: 5000 }],
+    paymentSource: 'personal-capital',
+    partnerId: investor.id,
+    buyer: { type: 'staff', id: staff.id, name: staff.name },
+  });
+  assert.equal(p.total, 500000);
+  assert.equal(p.buyer.name, staff.name, 'خریدار ذخیره نشد');
+  assert.equal(p.buyer.type, 'staff');
+  assert.equal(p.paymentSource, 'personal-capital');
+  const eq1 = (await prt.partnerSummary(investor.id)).equity;
+  assert.equal(eq1 - eq0, 500000, 'مبلغ باید به سرمایه سرمایه‌گذار اضافه شود');
+  assert.equal(await cashSvc.cashBalance(), cash0, 'پرداخت شخصی نباید از صندوق کم کند');
+
+  // سازگاری با مقادیر قدیمی منبع پرداخت
+  const p2 = await pur.createPurchase({
+    items: [{ ingredientId: ing.id, qty: 10, unitPrice: 1000 }],
+    paymentSource: 'partner-loan',
+    partnerId: investor.id,
+  });
+  assert.equal(p2.paymentSource, 'personal-loan', 'مقدار قدیمی باید به personal-loan نگاشت شود');
+  assert.equal(p2.buyer, null, 'خریدار پیش‌فرض نباید ساخته شود');
+});
+
+await test('UI خرید: انتخاب «منبع پرداخت: شریک» و نمایش ستون منبع', async () => {
+  await app.navigate('purchases');
+  await new Promise((r) => setTimeout(r, 300));
+  const page = document.getElementById('page');
+  assert.ok(page.textContent.includes('منبع پرداخت'), 'ستون منبع پرداخت در جدول نیست');
+  page.querySelector('#btn-new-pur').click();
+  await new Promise((r) => setTimeout(r, 250));
+  const src = document.querySelector('#pu-src');
+  assert.ok(src, 'فیلد منبع پرداخت در مودال خرید نیست');
+  assert.ok([...src.options].some((o) => o.value === 'personal-capital'), 'گزینه پرداخت از حساب شخصی نیست');
+  const buyer = document.querySelector('#pu-buyer');
+  assert.ok(buyer, 'فیلد خریدار در مودال خرید نیست');
+  assert.ok([...buyer.options].some((o) => o.value === 'other'), 'گزینه «سایر» برای خریدار نیست');
+  const buyerName = document.querySelector('#pu-buyer-name');
+  assert.ok(buyerName, 'فیلد نام خریدار نیست');
+  assert.equal(buyerName.closest('.field').style.display, '', 'فیلد نام خریدار باید در حالت سایر نمایش داده شود');
+  const partnerField = document.querySelector('#pu-partner');
+  assert.ok(partnerField && partnerField.options.length > 1, 'لیست شرکا در مودال نیست');
+  assert.equal(partnerField.closest('.field').style.display, 'none', 'فیلد شریک باید ابتدا پنهان باشد');
+  src.value = 'personal-capital';
+  src.dispatchEvent(new window.Event('change', { bubbles: true }));
+  await new Promise((r) => setTimeout(r, 80));
+  assert.notEqual(partnerField.closest('.field').style.display, 'none', 'فیلد شریک نمایش داده نشد');
+  assert.equal(document.querySelector('#pu-paid').closest('.field').style.display, 'none', 'فیلد پرداخت نقدی باید پنهان شود');
+  document.querySelector('.modal [data-cancel]').click();
+  assert.ok(!document.querySelector('.modal-backdrop'), 'مودال بسته نشد');
+});
+
+await test('سند صورت وضعیت شرکا: نام‌ها و جمع‌ها', async () => {
+  const pg = await import('../js/pages/partners.js');
+  const { buildReportDocument } = await import('../js/core/exporters.js');
+  const ov = await prt.partnersOverview();
+  const doc = buildReportDocument(pg.partnersDocCfg(ov));
+  const text = doc.textContent;
+  assert.ok(doc.classList.contains('report-doc'), 'قالب گزارش اعمال نشد');
+  assert.ok(text.includes('صورت وضعیت شرکا'), 'عنوان سند نیست');
+  assert.ok(text.includes('شریک الف') && text.includes('شریک ب'), 'نام شرکا در سند نیست');
+  assert.ok(text.includes(U.fmtMoney(ov.totals.capital)), 'جمع آورده در سند نیست');
+  assert.ok(text.includes(U.fmtMoney(ov.totals.equity)), 'مانده کل در سند نیست');
 });
 
 await test('DOM: تنظیمات — کارت کارتخوان‌ها و افزودن/حذف', async () => {
@@ -1549,9 +2258,12 @@ const dbMod = await import('../js/core/db.js');
 const custSvc = await import('../js/services/customerService.js');
 const settingsMod = await import('../js/core/settings.js');
 
-await test('پایگاه داده: فروشگاه customers و نسخه ۳', () => {
-  assert.equal(dbMod.DB_VERSION, 3, 'نسخه دیتابیس باید ۳ باشد');
+await test('پایگاه داده: استورهای پایه و نسخه ۵', () => {
+  assert.equal(dbMod.DB_VERSION, 5, 'نسخه دیتابیس باید ۵ باشد');
+  assert.ok(dbMod.STORE_NAMES.includes('distributions'), 'استور distributions در SCHEMA نیست');
   assert.ok(dbMod.STORE_NAMES.includes('customers'), 'استور customers در SCHEMA نیست');
+  assert.ok(dbMod.STORE_NAMES.includes('partners'), 'استور partners در SCHEMA نیست');
+  assert.ok(dbMod.STORE_NAMES.includes('partnerEntries'), 'استور partnerEntries در SCHEMA نیست');
 });
 
 await test('افزودن مشتری دستی + جلوگیری از تلفن تکراری', async () => {
@@ -1763,9 +2475,9 @@ await test('UI فاکتورها: دکمه رسمی و پیش‌نمایش فاک
   assert.ok(!document.querySelector('.modal-backdrop'), 'مودال بسته نشد');
 });
 
-section('صندوق: فقط پول نقد');
+section('صندوق: هر فروش وارد، هر هزینه خارج');
 
-await test('فروش نقدی/کارت‌خوان/نسیه — فقط نقد وارد صندوق می‌شود', async () => {
+await test('فروش نقدی و کارت‌خوان بلافاصله وارد صندوق می‌شوند، نسیه نه', async () => {
   const cashMod = await import('../js/services/cashService.js');
   const settingsMod3 = await import('../js/core/settings.js');
   settingsMod3.saveSettings({ initialCash: 0 });
@@ -1784,7 +2496,7 @@ await test('فروش نقدی/کارت‌خوان/نسیه — فقط نقد و�
     cardTerminal: { id: 't-cash-1', name: 'کارتخوان تست' },
   });
   const bal2 = await cashMod.cashBalance();
-  assert.equal(bal2, bal1, 'فروش کارت‌خوان نباید مانده صندوق را تغییر دهد');
+  assert.equal(bal2 - bal1, 220000, 'فروش کارت‌خوان باید وارد صندوق شود');
 
   await sales.createSale({
     items: [{ custom: true, customName: 'قلم نسیه صندوق', qty: 1, unitPrice: 330000 }],
@@ -1792,18 +2504,28 @@ await test('فروش نقدی/کارت‌خوان/نسیه — فقط نقد و�
     customer: { name: 'مشتری نسیه صندوق', phone: '09125550000' },
   });
   const bal3 = await cashMod.cashBalance();
-  assert.equal(bal3, bal2, 'فروش نسیه نباید وارد صندوق شود');
+  assert.equal(bal3, bal2, 'فروش نسیه تا دریافت طلب نباید وارد صندوق شود');
 
-  // گردش صندوق: هیچ ردیف کارت‌خوان یا نسیه‌ای دیده نمی‌شود
+  // گردش صندوق: ردیف نقدی و کارت‌خوان دیده می‌شود، نسیه نه
   const rows = await cashMod.listCashEntries({});
-  assert.ok(!rows.some((e) => String(e.category).includes('کارت')), 'ردیف کارت‌خوان در گردش صندوق مانده');
-  assert.ok(!rows.some((e) => e.category === 'فروش نسیه'), 'ردیف فروش نسیه در گردش صندوق مانده');
-  assert.ok(!rows.some((e) => e.excludeFromCashbox), 'ردیف خارج از صندوق در گردش صندوق مانده');
   assert.ok(rows.some((e) => e.category === 'فروش نقدی'), 'فروش نقدی در گردش صندوق نیست');
+  assert.ok(rows.some((e) => e.category === 'فروش کارت‌خوان'), 'فروش کارت‌خوان در گردش صندوق نیست');
+  assert.ok(!rows.some((e) => e.excludeFromCashbox), 'ردیف خارج از صندوق در گردش صندوق مانده');
+  assert.ok(!rows.some((e) => e.category === 'فروش نسیه'), 'ردیف فروش نسیه در گردش صندوق مانده');
+});
 
-  // اما رکورد کارت‌خوان برای گزارش‌گیری حذف نشده است
-  const all = await cashMod.listCashEntries({ includeExcluded: true });
-  assert.ok(all.some((e) => e.refType === 'saleCard' && e.excludeFromCashbox), 'رکورد کارت‌خوان نگه داشته نشد');
+await test('هر هزینه — حتی با منبع بانکی — از صندوق کسر می‌شود', async () => {
+  const cashMod = await import('../js/services/cashService.js');
+  const expMod = await import('../js/services/expenseService.js');
+  const bal0 = await cashMod.cashBalance();
+  const e = await expMod.addExpense({ category: 'تعمیرات صندوق', amount: 180000, description: 'تعمیر بانکی', source: 'card' });
+  const bal1 = await cashMod.cashBalance();
+  assert.equal(bal0 - bal1, 180000, 'هزینه بانکی هم باید از صندوق کسر شود');
+  await expMod.updateExpense(e.id, { amount: 250000 });
+  const bal2 = await cashMod.cashBalance();
+  assert.equal(bal0 - bal2, 250000, 'ویرایش هزینه، سند صندوق را هم‌گام نکرد');
+  await expMod.deleteExpense(e.id);
+  assert.equal(await cashMod.cashBalance(), bal0, 'حذف هزینه باید مبلغ را به صندوق برگرداند');
 });
 
 await test('دریافت طلب نسیه تنها راه ورود نسیه به صندوق است', async () => {
@@ -1837,11 +2559,11 @@ await test('KPI کارت‌خوان: مجموع فروش کارت‌خوان ج�
     items: [{ custom: true, customName: 'قلم KPI نقد', qty: 1, unitPrice: 60000 }],
     payments: { cash: 60000 },
   });
-  assert.equal((await cashMod.cashBalance()) - bal0, 60000, 'فقط بخش نقدی وارد صندوق می‌شود');
-  assert.ok(!(await cashMod.listCashEntries({})).some((e) => e.category === 'فروش کارت‌خوان'), 'کارت‌خوان در صندوق است');
+  assert.equal((await cashMod.cashBalance()) - bal0, 60000, 'فروش نقدی باید وارد صندوق شود');
+  assert.ok((await cashMod.listCashEntries({})).some((e) => e.category === 'فروش کارت‌خوان'), 'کارت‌خوان باید در صندوق باشد');
 });
 
-await test('UI دخل و صندوق: فقط نقد در جدول، KPI کارت‌خوان موجود', async () => {
+await test('UI دخل و صندوق: فروش نقدی و کارت‌خوان در جدول، هیچ ردیف نسیه‌ای', async () => {
   await app.navigate('cashbox');
   await new Promise((r) => setTimeout(r, 250));
   const page = document.getElementById('page');
@@ -1849,9 +2571,8 @@ await test('UI دخل و صندوق: فقط نقد در جدول، KPI کارت�
   const kpis = [...page.querySelectorAll('.kpi-label')].map((x) => x.textContent.trim());
   assert.ok(kpis.some((k) => k.includes('کارت‌خوان')), 'KPI فروش کارت‌خوان نیست');
   const bodyText = page.querySelector('#list').textContent;
-  assert.ok(!bodyText.includes('فروش کارت‌خوان'), 'ردیف فروش کارت‌خوان در گردش صندوق دیده می‌شود');
+  assert.ok(bodyText.includes('فروش کارت‌خوان'), 'ردیف فروش کارت‌خوان در گردش صندوق نیست');
   assert.ok(bodyText.includes('فروش نقدی') || bodyText.includes('دریافت نسیه'), 'حرکات نقدی در جدول نیست');
-  assert.ok(page.querySelector('.alert.info').textContent.includes('نقد'), 'توضیح رفتار صندوق نیست');
 });
 
 section('مشتری روی فاکتور فروش (POS)');
@@ -1964,6 +2685,846 @@ await test('صفحه مشتریان: جدول اقلام در سوابق مشت�
   assert.ok(modal.textContent.includes('کباب کوبیده'), 'قلم خریداری‌شده در جدول نیست');
   assert.ok(modal.textContent.includes('تعداد اقلام خریداری‌شده'), 'خلاصه تعداد اقلام نیست');
   modal.querySelector('[data-close]').click();
+});
+
+/* ============================================================ */
+section('دریافت نسیه: روش دریافت پول (نقدی / کارتخوان / انتقال به حساب)');
+
+await test('receiveCredit: روش دریافت روی سند صندوق، فروش و گزارش روزانه ثبت می‌شود', async () => {
+  const cash = await import('../js/services/cashService.js');
+  const { sale } = await sales.createSale({
+    items: [{ foodId: foodOmelette.id, qty: 1 }],
+    payments: { credit: 120000 },
+    customer: { name: 'مشتری روش دریافت', phone: '09121112233' },
+  });
+  const bal0 = await cash.cashBalance();
+
+  // کارتخوان
+  const r1 = await sales.receiveCredit({ saleId: sale.id, amount: 40000, method: 'card', note: 'کارت کشیده شد' });
+  assert.equal(r1.entry.method, 'card');
+  assert.equal(r1.entry.methodLabel, 'کارتخوان');
+  assert.equal(r1.receipt.method, 'card');
+  assert.equal(r1.sale.creditReceipts.length, 1);
+  assert.equal(r1.sale.creditReceipts[0].amount, 40000);
+  assert.equal(await cash.cashBalance(), bal0 + 40000, 'کارتخوان باید وارد صندوق شود');
+
+  // بدون روش (سازگاری با اسناد قدیمی) → نقدی
+  const r2 = await sales.receiveCredit({ saleId: sale.id, amount: 50000 });
+  assert.equal(r2.entry.method, 'cash');
+  assert.equal(r2.entry.methodLabel, 'نقدی');
+  assert.equal(r2.sale.creditReceipts.length, 2);
+
+  // روش نامعتبر → نقدی (بدون خطا)
+  const r3 = await sales.receiveCredit({ saleId: sale.id, amount: 1, method: 'bitcoin' });
+  assert.equal(r3.entry.method, 'cash');
+
+  const b = await sales.creditReceiptsBreakdown(U.todayJalali(), U.todayJalali());
+  assert.ok(b.card >= 40000, `card=${b.card}`);
+  assert.ok(b.cash >= 50001, `cash=${b.cash}`);
+  assert.equal(b.total, b.cash + b.card + b.transfer);
+
+  const daily = await rep.dailyReport(U.todayJalali());
+  assert.ok(daily.creditReceived.card >= 40000, `daily.card=${daily.creditReceived.card}`);
+  assert.equal(daily.creditReceived.total, daily.creditReceived.cash + daily.creditReceived.card + daily.creditReceived.transfer);
+});
+
+await test('settleCustomer: روش «انتقال به حساب» برای همه اسناد تسویه ثبت می‌شود', async () => {
+  const cash = await import('../js/services/cashService.js');
+  await sales.createSale({
+    items: [{ foodId: foodOmelette.id, qty: 1 }],
+    payments: { credit: 120000 },
+    customer: { name: 'مشتری روش دریافت', phone: '09121112233' },
+  });
+  const c = (await sales.listCustomers()).find((x) => x.phone === '09121112233');
+  assert.ok(c && c.credit > 0, 'مشتری بدهکار یافت نشد');
+  const bal0 = await cash.cashBalance();
+
+  const r = await sales.settleCustomer({
+    key: c.key, amount: c.credit, method: 'transfer', note: 'واریز به حساب فروشگاه',
+  });
+  assert.equal(r.cleared, true);
+  assert.equal(r.methodLabel, 'انتقال به حساب');
+  assert.ok(r.receipts.length >= 1, 'رسید تسویه ساخته نشد');
+  assert.ok(r.receipts.every((x) => x.method === 'transfer'), 'روش همه رسیدها باید انتقال باشد');
+  assert.equal(await cash.cashBalance(), bal0 + r.paid, 'انتقال هم باید وارد صندوق شود');
+
+  const entries = (await db.getAll('cashEntries')).filter((e) => e.refType === 'creditPayment' && r.receipts.some((x) => x.cashEntryId === e.id));
+  assert.equal(entries.length, r.receipts.length, 'سند صندوق هر دریافت ثبت نشد');
+  assert.ok(entries.every((e) => e.methodLabel === 'انتقال به حساب'));
+
+  const after = (await sales.listCustomers()).find((x) => x.key === c.key);
+  assert.equal(after.credit, 0, 'حساب صفر نشد');
+});
+
+await test('UI: انتخاب روش دریافت در تسویه مشتری، دریافت طلب فروش و صندوق', async () => {
+  // مودال تسویه (صفحه مشتریان)
+  await app.navigate('customers');
+  await new Promise((r) => setTimeout(r, 250));
+  let page = document.getElementById('page');
+  const settleBtn = page.querySelector('[data-settle]');
+  assert.ok(settleBtn, 'مشتری بدهکار برای مودال تسویه نیست');
+  settleBtn.click();
+  await new Promise((r) => setTimeout(r, 150));
+  const sel = document.querySelector('#settle-method');
+  assert.ok(sel, 'انتخاب روش دریافت در مودال تسویه نیست');
+  const opts = [...sel.options].map((o) => o.textContent.trim());
+  assert.deepEqual(opts, ['نقدی', 'کارتخوان', 'انتقال به حساب'], `options=${opts.join('|')}`);
+  document.querySelector('.modal [data-cancel]').click();
+
+  // مودال دریافت طلب (صفحه ثبت فروش) — از طریق نوار طلبات
+  await sales.createSale({
+    items: [{ foodId: foodOmelette.id, qty: 1 }],
+    payments: { credit: 120000 },
+    customer: { name: 'مشتری روش دریافت UI', phone: '09121112244' },
+  });
+  await app.navigate('sales');
+  await new Promise((r) => setTimeout(r, 350));
+  page = document.getElementById('page');
+  page.querySelector('#btn-show-credit')?.click();
+  await new Promise((r) => setTimeout(r, 300));
+  const recv = document.querySelector('[data-receive]');
+  assert.ok(recv, 'دکمه دریافت طلب در طلبات نسیه نیست');
+  recv.click();
+  await new Promise((r) => setTimeout(r, 250));
+  const rcSel = document.querySelector('#rc-method');
+  assert.ok(rcSel, 'انتخاب روش دریافت در مودال دریافت طلب نیست');
+  assert.deepEqual([...rcSel.options].map((o) => o.textContent.trim()), ['نقدی', 'کارتخوان', 'انتقال به حساب']);
+  // بستن همه مودال‌های باز (فهرست طلبات + دریافت طلب)
+  for (const bd of [...document.querySelectorAll('.modal-backdrop')]) {
+    (bd.querySelector('[data-cancel]') || bd.querySelector('[data-close]'))?.click();
+    await new Promise((r) => setTimeout(r, 120));
+  }
+  assert.ok(!document.querySelector('.modal-backdrop'), 'مودال‌های صفحه فروش بسته نشدند');
+
+  // صندوق: ستون روش دریافت + کارت تفکیک
+  await app.navigate('cashbox');
+  await new Promise((r) => setTimeout(r, 350));
+  page = document.getElementById('page');
+  assert.ok(page.querySelector('#credit-in-card'), 'کارت تفکیک دریافت نسیه در صندوق نیست');
+  assert.ok(page.textContent.includes('انتقال به حساب'), 'روش انتقال در صندوق دیده نمی‌شود');
+  assert.ok(page.textContent.includes('روش دریافت'), 'ستون روش دریافت در جدول صندوق نیست');
+  assert.ok(page.querySelector('#list table').textContent.includes('کارتخوان'), 'برچسب روش در جدول صندوق نیست');
+});
+
+/* ============================================================ */
+section('فیش حقوق پرسنل: پاداش، کارانه، عیدی و کسورات');
+
+await test('computeSalary: مبلغ نهایی = حقوق + مزایا − کسورات', async () => {
+  const stf = await import('../js/services/personnelService.js');
+  const p = stf.computeSalary({
+    base: 10000000, bonus: 500000, commission: 200000, eidi: 1000000,
+    insurance: 700000, advance: 300000,
+  });
+  assert.equal(p.gross, 11700000, `gross=${p.gross}`);
+  assert.equal(p.deductions, 1000000, `deductions=${p.deductions}`);
+  assert.equal(p.net, 10700000, `net=${p.net}`);
+  assert.equal(stf.computeSalary({ base: 5000000 }).net, 5000000);
+  assert.throws(() => stf.computeSalary({ base: -1 }), /منفی/);
+  assert.throws(() => stf.computeSalary({ base: 1000000, insurance: -5 }), /منفی/);
+});
+
+await test('paySalary: مبلغ خالص محاسبه و از صندوق کسر می‌شود', async () => {
+  const stf = await import('../js/services/personnelService.js');
+  const { cashBalance } = await import('../js/services/cashService.js');
+  const worker = await stf.addStaff({ name: 'حسن فیش‌بررسی', role: 'آشپز', salary: 12000000 });
+  const bal0 = await cashBalance();
+
+  const rec = await stf.paySalary({
+    staffId: worker.id, month: '1405-07', date: '1405-07-05',
+    base: 12000000, bonus: 800000, commission: 300000, eidi: 1500000,
+    insurance: 900000, advance: 400000, note: 'فیش مهر',
+  });
+  assert.equal(rec.gross, 14600000, `gross=${rec.gross}`);
+  assert.equal(rec.deductions, 1300000, `deductions=${rec.deductions}`);
+  assert.equal(rec.amount, 13300000, `net=${rec.amount}`);
+  assert.equal(rec.month, '1405-07');
+  assert.equal(rec.salaryParts.bonus, 800000);
+  assert.equal(rec.salaryParts.insurance, 900000);
+  assert.ok(rec.description.includes('پاداش'), rec.description);
+  assert.ok(rec.description.includes('بیمه'), rec.description);
+  assert.equal(await cashBalance(), bal0 - 13300000, 'مبلغ خالص از صندوق کسر نشد');
+
+  const entries = (await db.getAll('cashEntries')).filter((c) => c.expenseId === rec.id);
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].amount, 13300000);
+
+  // همان ماه دوباره پرداخت نمی‌شود، ماه دیگر مجاز است
+  await assert.rejects(() => stf.paySalary({ staffId: worker.id, month: '1405-07', date: '1405-07-20' }), /قبلاً پرداخت/);
+  await stf.paySalary({ staffId: worker.id, month: '1405-06', date: '1405-06-10', amount: 5000000 });
+});
+
+await test('سند حقوق از صفحه هزینه‌ها ویرایش نمی‌شود (نگه‌داشتن ماه یکتا و اجزای فیش)', async () => {
+  const expMod = await import('../js/services/expenseService.js');
+  const stf = await import('../js/services/personnelService.js');
+  const staff = await stf.listStaff();
+  const worker = staff.find((x) => x.name === 'حسن فیش‌بررسی');
+  const pay = (await stf.staffPayments(worker.id))[0];
+  const all = await expMod.listExpenses({});
+  assert.ok(all.some((x) => x.id === pay.id), 'سند حقوق در هزینه‌ها نیست');
+  await assert.rejects(() => expMod.updateExpense(pay.id, { amount: 1 }), /صفحه «پرسنل»/);
+  const again = (await expMod.listExpenses({})).find((x) => x.id === pay.id);
+  assert.equal(again.amount, pay.amount, 'مبلغ سند حقوق تغییر کرد');
+  assert.equal(again.uniqueKey, pay.uniqueKey, 'کلید یکتای ماه حقوق از بین رفت');
+});
+
+await test('paySalary: کسورات بیشتر از جمع حقوق رد می‌شود', async () => {
+  const stf = await import('../js/services/personnelService.js');
+  const worker = await stf.addStaff({ name: 'کارمند کسورات زیاد', salary: 3000000 });
+  await assert.rejects(() => stf.paySalary({
+    staffId: worker.id, month: '1405-05', base: 3000000, insurance: 2500000, advance: 1000000,
+  }), /بزرگ‌تر از صفر/);
+});
+
+await test('UI: مودال پرداخت حقوق فیلدهای مزایا/کسورات و محاسبه زنده دارد', async () => {
+  const stf = await import('../js/services/personnelService.js');
+  const { cashBalance } = await import('../js/services/cashService.js');
+  const worker = await stf.addStaff({ name: 'کارمند مودال حقوق تست', role: 'صندوق‌دار', salary: 10000000 });
+
+  await app.navigate('personnel');
+  await new Promise((r) => setTimeout(r, 300));
+  const page = document.getElementById('page');
+  const row = [...page.querySelectorAll('tbody tr')].find((tr) => tr.textContent.includes('کارمند مودال حقوق تست'));
+  assert.ok(row, 'ردیف پرسنل در جدول نیست');
+  row.querySelector('[data-pay]').click();
+  await new Promise((r) => setTimeout(r, 200));
+
+  for (const id of ['sp-base', 'sp-bonus', 'sp-commission', 'sp-eidi', 'sp-insurance', 'sp-advance', 'sp-other', 'sp-month', 'sp-date']) {
+    assert.ok(document.querySelector(`#${id}`), `فیلد ${id} در مودال نیست`);
+  }
+  assert.ok(document.querySelector('#sp-net'), 'خلاصه مبلغ نهایی نمایش داده نشد');
+  const monthOpts = [...document.querySelector('#sp-month').options].map((o) => o.value);
+  assert.ok(monthOpts.includes(U.monthKey(U.todayJalali())), `گزینه ماه جاری نیست: ${monthOpts.join(',')}`);
+
+  const setVal = (id, v) => {
+    const el = document.querySelector(`#${id}`);
+    el.value = v;
+    el.dispatchEvent(new window.Event('input', { bubbles: true }));
+  };
+  setVal('sp-bonus', '500000');
+  setVal('sp-commission', '250000');
+  setVal('sp-eidi', '1000000');
+  setVal('sp-insurance', '750000');
+  setVal('sp-advance', '500000');
+  await new Promise((r) => setTimeout(r, 60));
+
+  const netText = document.querySelector('#sp-net').textContent.replace(/\s+/g, ' ').trim();
+  assert.ok(netText.includes(U.fmtMoney(10500000)), `مبلغ نهایی زنده اشتباه است: ${netText}`);
+  assert.ok(document.querySelector('#sp-gross').textContent.includes(U.fmtMoney(11750000)), 'جمع مزایا اشتباه است');
+  assert.ok(document.querySelector('#sp-ded').textContent.includes(U.fmtMoney(1250000)), 'جمع کسورات اشتباه است');
+
+  const bal0 = await cashBalance();
+  document.querySelector('.modal [data-save]').click();
+  await new Promise((r) => setTimeout(r, 500));
+  assert.ok(!document.querySelector('.modal-backdrop'), 'مودال پس از ثبت بسته نشد');
+  assert.equal(await cashBalance(), bal0 - 10500000, 'خالص از صندوق کسر نشد');
+
+  const pays = await stf.staffPayments(worker.id);
+  assert.equal(pays.length, 1);
+  assert.equal(pays[0].amount, 10500000);
+  assert.equal(pays[0].salaryParts.eidi, 1000000);
+  assert.equal(pays[0].month, U.monthKey(U.todayJalali()));
+
+  // تاریخچه پرداخت‌ها: ستون‌های تفکیکی
+  row.querySelector('[data-hist]')?.click();
+  await new Promise((r) => setTimeout(r, 250));
+  const hist = document.querySelector('.modal');
+  if (hist) {
+    for (const label of ['پاداش', 'کارانه', 'عیدی', 'کسورات', 'خالص پرداختی']) {
+      assert.ok(hist.textContent.includes(label), `ستون «${label}» در تاریخچه نیست`);
+    }
+    hist.querySelector('[data-close]')?.click();
+    await new Promise((r) => setTimeout(r, 120));
+  }
+});
+
+/* ============================================================ */
+section('انبار: موجودی هرگز منفی نمی‌شود (روی صفر می‌ماند)');
+
+const moneyMod = await import('../js/core/money.js');
+const integMod = await import('../js/services/integrityService.js');
+
+await test('money: خروج بیش از موجودی میانگین را تغییر نمی‌دهد و ورود کامل اضافه می‌شود', () => {
+  const o = moneyMod.wacOut({ stock: 2, wac: 1000 }, 5);
+  assert.equal(o.stock, -3, 'خروج خام منفی است و لایه سرویس آن را صفر می‌کند');
+  assert.equal(o.wac, 1000, 'میانگین نباید تغییر کند');
+  assert.equal(o.value, 5000, 'ارزش مصرف بر مبنای مقدار درخواستی محاسبه می‌شود');
+
+  const i1 = moneyMod.wacIn({ stock: 0, wac: 1000 }, 8, 8000);
+  assert.equal(i1.stock, 8, 'ورود پس از صفر شدن کامل اضافه می‌شود');
+  assert.equal(i1.wac, 1000, `wac=${i1.wac}`);
+});
+
+await test('فروش بیشتر از موجودی: موجودی صفر می‌ماند و هیچ کسری ثبت نمی‌شود', async () => {
+  const ing = await inv.addIngredient({ name: 'کره تست صفر', baseUnit: 'عدد', minStock: 0 });
+  await inv.manualIn({ ingredientId: ing.id, qty: 2, unit: 'عدد', unitCost: 20000 });
+  const cats = await menu.listCategories();
+  const food = await menu.addFood({ categoryId: cats[0].id, name: 'غذای تست صفر', price: 100000 });
+  await rec.saveRecipe(food.id, [{ ingredientId: ing.id, qty: 5, unit: 'عدد' }]);
+
+  const { warnings } = await sales.createSale({ items: [{ foodId: food.id, qty: 1 }], payments: { cash: 100000 } });
+  const stored = await db.get('ingredients', ing.id);
+  assert.equal(stored.stock, 0, `stock=${stored.stock}`);
+  assert.ok(!('deficit' in stored), 'فیلد کسری انبار نباید ساخته شود');
+  assert.ok(warnings.some((w) => w.includes('صفر')), `warnings=${warnings.join(' | ')}`);
+
+  const mv = (await inv.listMovements({ ingredientId: ing.id })).find((m) => m.refType === 'sale');
+  assert.equal(mv.stockAfter, 0);
+  assert.equal(mv.clampedQty, 3, `clampedQty=${mv.clampedQty}`);
+  assert.ok(!('deficitAfter' in mv) && !('deficitAdded' in mv), 'حرکت انبار نباید فیلد کسری داشته باشد');
+});
+
+await test('خرید بعدی: کل مقدار وارد انبار می‌شود (بدون کسر قبلی)', async () => {
+  const { cashBalance } = await import('../js/services/cashService.js');
+  const ing = (await inv.listIngredients()).find((i) => i.name === 'کره تست صفر');
+  const bal0 = await cashBalance();
+
+  const purchase = await pur.createPurchase({
+    items: [{ ingredientId: ing.id, qty: 10, unit: 'عدد', unitPrice: 12000 }],
+    paid: 120000,
+  });
+  const after = (await inv.listIngredients()).find((i) => i.id === ing.id);
+  assert.equal(after.stock, 10, `stock=${after.stock}`);
+  assert.equal(after.wac, 12000, `wac=${after.wac}`);
+  assert.ok(!('deficitSettled' in purchase.lines[0]), 'قلم خرید نباید پوشش کسری داشته باشد');
+  assert.ok(!('qtyAdded' in purchase.lines[0]), 'کل مقدار خرید باید وارد شود');
+  assert.equal(await cashBalance(), bal0 - 120000, 'کل مبلغ خرید از صندوق کسر می‌شود');
+
+  const mv = (await inv.listMovements({ ingredientId: ing.id })).find((m) => m.refType === 'purchase');
+  assert.equal(mv.qty, 10);
+  assert.equal(mv.stockAfter, 10);
+  assert.ok(!mv.note.includes('کسری'), mv.note);
+
+  await pur.createPurchase({ items: [{ ingredientId: ing.id, qty: 3, unit: 'عدد', unitPrice: 12000 }], paid: 36000 });
+  const last = (await inv.listIngredients()).find((i) => i.id === ing.id);
+  assert.equal(last.stock, 13, `stock=${last.stock}`);
+});
+
+await test('ورود دستی پس از صفر شدن: کل مقدار اضافه می‌شود', async () => {
+  const ing = await inv.addIngredient({ name: 'شکر تست صفر', baseUnit: 'عدد', minStock: 0 });
+  const out = await inv.manualOut({ ingredientId: ing.id, qty: 6, unit: 'عدد' });
+  let stored = await db.get('ingredients', ing.id);
+  assert.equal(stored.stock, 0, `stock=${stored.stock}`);
+  assert.ok(out.warn && out.warn.includes('صفر'), `warn=${out.warn}`);
+
+  const r = await inv.manualIn({ ingredientId: ing.id, qty: 4, unit: 'عدد', unitCost: 5000 });
+  stored = await db.get('ingredients', ing.id);
+  assert.equal(stored.stock, 4, `stock=${stored.stock}`);
+  assert.ok(!r.warn, `بی‌دلیل هشدار داد: ${r.warn}`);
+  const outMv = (await inv.listMovements({ ingredientId: ing.id, type: 'out' }))[0];
+  assert.equal(outMv.clampedQty, 6, `clampedQty=${outMv.clampedQty}`);
+});
+
+await test('ضایعات بیش از موجودی: موجودی صفر می‌ماند و ارزش کامل ضایعات ثبت می‌شود', async () => {
+  const ing = await inv.addIngredient({ name: 'نان تست ضایعات صفر', baseUnit: 'عدد', minStock: 0 });
+  await inv.manualIn({ ingredientId: ing.id, qty: 1, unit: 'عدد', unitCost: 3000 });
+  const r = await inv.recordWaste({ ingredientId: ing.id, qty: 4, unit: 'عدد', reason: 'سوختن' });
+  const stored = await db.get('ingredients', ing.id);
+  assert.equal(stored.stock, 0, `stock=${stored.stock}`);
+  assert.ok(!('deficit' in stored), 'فیلد کسری نباید ساخته شود');
+  assert.ok(r.warn && r.warn.includes('صفر'), `warn=${r.warn}`);
+  assert.equal(r.movement.value, 12000); // ارزش ضایعات ۴ × ۳۰۰۰
+  assert.equal(r.movement.clampedQty, 3);
+});
+
+await test('شمارش واقعی از موجودی صفر: فقط اختلاف ثبت می‌شود', async () => {
+  const ing = await inv.addIngredient({ name: 'برنج تست شمارش صفر', baseUnit: 'عدد', minStock: 0 });
+  await inv.manualOut({ ingredientId: ing.id, qty: 2, unit: 'عدد' });
+  const res = await inv.applyCount({ items: [{ ingredientId: ing.id, countQty: 5 }] });
+  const row = (await inv.listIngredients()).find((i) => i.id === ing.id);
+  assert.equal(row.stock, 5, `stock=${row.stock}`);
+  assert.equal(res.results[0].movement.qty, 5, `qty=${res.results[0].movement.qty}`);
+  assert.equal(res.count.diffs[0].sys, 0, `sys=${res.count.diffs[0].sys}`);
+});
+
+await test('حذف خرید پس از فروش کامل: موجودی منفی نمی‌شود و گردش هماهنگ می‌ماند', async () => {
+  const ing = await inv.addIngredient({ name: 'ماده انصراف خرید', baseUnit: 'عدد', minStock: 0 });
+  const p = await pur.createPurchase({ items: [{ ingredientId: ing.id, qty: 5, unit: 'عدد', unitPrice: 10000 }], paid: 50000 });
+  await inv.manualOut({ ingredientId: ing.id, qty: 5, unit: 'عدد' });
+  await pur.deletePurchase(p.id);
+  const stored = await db.get('ingredients', ing.id);
+  assert.equal(stored.stock, 0, `stock=${stored.stock}`);
+  const res = await integMod.runIntegrityCheck();
+  const issue = res.issues.filter((i) => i.category === 'stock' && i.label.includes('ماده انصراف خرید'));
+  assert.deepEqual(issue, [], 'گردش و موجودی باید هماهنگ باشند');
+});
+
+await test('ensureNoNegativeStock: منفی‌های قدیمی روی صفر متوقف می‌شوند', async () => {
+  const ing = await inv.addIngredient({ name: 'ماده منفی قدیمی', baseUnit: 'عدد', minStock: 0 });
+  await inv.manualOut({ ingredientId: ing.id, qty: 7, unit: 'عدد' });
+  // شبیه‌سازی داده قدیمی: موجودی منفی + فیلد کسری بازمانده از نسخه قبل
+  await db.put('ingredients', { ...(await db.get('ingredients', ing.id)), stock: -7, deficit: 0 });
+
+  const fixed = await inv.ensureNoNegativeStock();
+  assert.ok(fixed >= 1, `fixed=${fixed}`);
+  const row = await db.get('ingredients', ing.id);
+  assert.equal(row.stock, 0, `stock=${row.stock}`);
+  assert.ok(!('deficit' in row), 'فیلد کسری باید حذف شود');
+
+  const res = await integMod.runIntegrityCheck();
+  const stockIssue = res.issues.filter((i) => i.category === 'stock' && i.label.includes('ماده منفی قدیمی'));
+  assert.deepEqual(stockIssue, [], 'بررسی سلامت نباید برای این ماده ایراد بگیرد');
+
+  const all = await inv.listIngredients();
+  assert.ok(all.every((i) => U.num(i.stock, 0) >= 0), 'هیچ موجودی منفی نباید بماند');
+});
+
+await test('حرکت‌های پشت‌سرهم: زمان یکتا و بررسی سلامت بدون خطا', async () => {
+  const ing = await inv.addIngredient({ name: 'ماده زمان یکتا', baseUnit: 'عدد', minStock: 0 });
+  await inv.manualIn({ ingredientId: ing.id, qty: 5, unit: 'عدد' });
+  await inv.manualOut({ ingredientId: ing.id, qty: 7, unit: 'عدد' }); // موجودی روی صفر می‌ماند
+  await inv.manualIn({ ingredientId: ing.id, qty: 3, unit: 'عدد' });
+
+  const mvs = await inv.listMovements({ ingredientId: ing.id });
+  assert.equal(new Set(mvs.map((m) => m.ts)).size, mvs.length, 'زمان حرکت‌ها باید یکتا (صعودی) باشد');
+  const stored = await db.get('ingredients', ing.id);
+  assert.equal(stored.stock, 3, `stock=${stored.stock}`);
+
+  const res = await integMod.runIntegrityCheck();
+  const issue = res.issues.filter((i) => i.category === 'stock' && i.label.includes('ماده زمان یکتا'));
+  assert.deepEqual(issue, [], 'بررسی سلامت نباید خطا بدهد');
+});
+
+await test('UI: موجودی صفر بدون برچسب کسری و کمبود فقط نسبت به حد بحرانی', async () => {
+  const ing = await inv.addIngredient({ name: 'UI موجودی صفر', baseUnit: 'عدد', minStock: 3 });
+  await inv.manualOut({ ingredientId: ing.id, qty: 2, unit: 'عدد' });
+
+  await app.navigate('ingredients');
+  await new Promise((r) => setTimeout(r, 300));
+  let page = document.getElementById('page');
+  let row = [...page.querySelectorAll('tbody tr')].find((tr) => tr.textContent.includes('UI موجودی صفر'));
+  assert.ok(row, 'ردیف ماده در صفحه مواد اولیه نیست');
+  assert.ok(!row.textContent.includes('کسری'), `برچسب کسری نباید باشد: ${row.textContent}`);
+  assert.ok(!row.textContent.includes('-'), 'موجودی نباید منفی نمایش داده شود');
+  assert.ok(row.textContent.includes('۰'), `موجودی صفر نمایش داده نشد: ${row.textContent}`);
+
+  await app.navigate('warehouse');
+  await new Promise((r) => setTimeout(r, 300));
+  page = document.getElementById('page');
+  page.querySelector('[data-tab="shortage"]').click();
+  await new Promise((r) => setTimeout(r, 350));
+  const srow = [...document.querySelectorAll('#sh-table tbody tr')].find((tr) => tr.textContent.includes('UI موجودی صفر'));
+  assert.ok(srow, 'ردیف ماده زیر حد بحرانی در تب کسورات نیست');
+  const qtyInput = srow.querySelector('.qty');
+  assert.equal(Number(qtyInput.value), 3, `مقدار پیشنهادی خرید=${qtyInput.value}`);
+  const shText = document.getElementById('sh-table').textContent;
+  assert.ok(!shText.includes('-'), 'مقدار منفی نباید در جدول کسورات دیده شود');
+});
+
+/* ============================================================ */
+section('ضایعات غذای پخته‌شده (غیرقابل فروش)');
+
+await test('recordFoodWaste: ارزش از بهای رسپی و ثبت در گردش انبار', async () => {
+  const cost = await rec.foodCost(foodOmelette.id);
+  const before = await rep.wasteValueBetween(U.todayJalali(), U.todayJalali());
+  const eggBefore = (await inv.listIngredients()).find((i) => i.id === ingEgg.id).stock;
+
+  const r = await inv.recordFoodWaste({
+    foodId: foodOmelette.id, qty: 2, reason: 'برگشت مشتری', date: U.todayJalali(),
+  });
+  assert.equal(r.perPortion, cost.cost, `perPortion=${r.perPortion} cost=${cost.cost}`);
+  assert.equal(r.total, cost.cost * 2, `total=${r.total}`);
+  assert.equal(r.movement.type, 'waste');
+  assert.equal(r.movement.kind, 'food');
+  assert.equal(r.movement.foodId, foodOmelette.id);
+  assert.equal(r.movement.qty, -2);
+  assert.equal(r.movement.value, -(cost.cost * 2));
+
+  // مواد اولیه به‌صورت پیش‌فرض دست نمی‌خورند
+  const eggAfter = (await inv.listIngredients()).find((i) => i.id === ingEgg.id).stock;
+  assert.equal(eggBefore, eggAfter, 'موجودی مواد اولیه نباید تغییر کند');
+
+  const movs = await inv.listMovements();
+  const saved = movs.find((m) => m.id === r.movement.id);
+  assert.ok(saved, 'سند ضایعات غذا در گردش انبار ثبت نشد');
+  assert.equal(saved.ingredientName, foodOmelette.name, `ingredientName=${saved.ingredientName}`);
+  assert.equal(saved.baseUnit, 'پرس');
+
+  const after = await rep.wasteValueBetween(U.todayJalali(), U.todayJalali());
+  assert.equal(after - before, cost.cost * 2, `waste delta=${after - before}`);
+
+  const daily = await rep.dailyReport(U.todayJalali());
+  assert.ok(daily.wasteMovs.some((m) => m.id === r.movement.id), 'سند ضایعات غذا در گزارش روزانه نیست');
+  assert.equal(daily.wasteValue, after, `wasteValue=${daily.wasteValue}`);
+});
+
+await test('recordFoodWaste: کسر اختیاری مواد اولیه همان تعداد پرس', async () => {
+  const eggBefore = (await inv.listIngredients()).find((i) => i.id === ingEgg.id).stock;
+  const cheeseBefore = (await inv.listIngredients()).find((i) => i.id === ingCheese.id).stock;
+
+  const r = await inv.recordFoodWaste({
+    foodId: foodOmelette.id, qty: 1, reason: 'سوختن', date: U.todayJalali(), deductIngredients: true,
+  });
+
+  const eggAfter = (await inv.listIngredients()).find((i) => i.id === ingEgg.id).stock;
+  const cheeseAfter = (await inv.listIngredients()).find((i) => i.id === ingCheese.id).stock;
+  assert.equal(eggBefore - eggAfter, 3, `egg delta=${eggBefore - eggAfter}`);
+  assert.equal(cheeseBefore - cheeseAfter, 100, `cheese delta=${cheeseBefore - cheeseAfter}`);
+
+  const children = (await inv.listMovements()).filter((m) => m.refType === 'foodWaste' && m.refId === r.movement.id);
+  assert.equal(children.length, 2, `children=${children.length}`);
+  assert.ok(children.every((m) => m.type === 'out' && m.qty < 0), 'حرکت‌های کسر مواد باید خروجی باشند');
+
+  // حذف سند، مواد را برمی‌گرداند و ارزش را از ضایعات خارج می‌کند
+  const wasteBefore = await rep.wasteValueBetween(U.todayJalali(), U.todayJalali());
+  await inv.deleteFoodWaste(r.movement.id);
+  const eggBack = (await inv.listIngredients()).find((i) => i.id === ingEgg.id).stock;
+  assert.equal(eggBack, eggBefore, `egg back=${eggBack}`);
+  const wasteAfter = await rep.wasteValueBetween(U.todayJalali(), U.todayJalali());
+  assert.equal(wasteBefore - wasteAfter, r.total, `waste delta after delete=${wasteBefore - wasteAfter}`);
+  assert.ok(!(await inv.listMovements()).some((m) => m.refId === r.movement.id), 'حرکت‌های فرزند پاک نشدند');
+});
+
+await test('recordFoodWaste: اعتبارسنجی ورودی‌ها', async () => {
+  await assert.rejects(() => inv.recordFoodWaste({ foodId: 'nope', qty: 1 }), /غذا یافت نشد/);
+  await assert.rejects(() => inv.recordFoodWaste({ foodId: foodOmelette.id, qty: 0 }), /بزرگ‌تر از صفر/);
+});
+
+await test('صفحه انبار: مودال ضایعات تب «غذای پخته‌شده» دارد و ثبت می‌کند', async () => {
+  await app.navigate('warehouse');
+  await new Promise((r) => setTimeout(r, 300));
+  const page = document.getElementById('page');
+  page.querySelector('#btn-waste').click();
+  await new Promise((r) => setTimeout(r, 120));
+
+  const kind = document.querySelector('#w-kind');
+  assert.ok(kind, 'انتخاب نوع ضایعات در مودال نیست');
+  const labels = [...kind.options].map((o) => o.textContent);
+  assert.ok(labels.some((t) => t.includes('مواد اولیه')), `options=${labels.join('|')}`);
+  assert.ok(labels.some((t) => t.includes('غذای پخته')), `options=${labels.join('|')}`);
+
+  kind.value = 'food';
+  kind.dispatchEvent(new window.Event('change', { bubbles: true }));
+  await new Promise((r) => setTimeout(r, 300));
+
+  assert.ok(document.querySelector('#w-food'), 'انتخاب غذا نمایش داده نشد');
+  assert.ok(document.querySelector('#w-portions'), 'تعداد پرس نمایش داده نشد');
+  assert.ok(document.querySelector('#w-price'), 'بهای هر پرس نمایش داده نشد');
+  assert.ok(document.querySelector('#w-deduct'), 'گزینه کسر مواد اولیه نمایش داده نشد');
+  const hint = document.querySelector('#w-hint').textContent;
+  assert.ok(hint.includes('رسپی'), `راهنمای بهای رسپی نیست: ${hint}`);
+
+  const foodSel = document.querySelector('#w-food');
+  foodSel.value = foodOmelette.id;
+  foodSel.dispatchEvent(new window.Event('change', { bubbles: true }));
+  await new Promise((r) => setTimeout(r, 300));
+  const portions = document.querySelector('#w-portions');
+  portions.value = '3';
+  portions.dispatchEvent(new window.Event('input', { bubbles: true }));
+  document.querySelector('#w-reason').value = 'ماندن تا فردا';
+
+  document.querySelector('.modal [data-save]').click();
+  await new Promise((r) => setTimeout(r, 500));
+  assert.ok(!document.querySelector('.modal-backdrop'), 'مودال پس از ثبت بسته نشد');
+
+  const mv = (await inv.listMovements()).find((m) => m.kind === 'food' && m.qty === -3);
+  assert.ok(mv, 'سند ضایعات ۳ پرس ثبت نشد');
+  assert.equal(mv.note, 'ماندن تا فردا');
+
+  // تب گردش مواد ممکن است از تست‌های قبلی روی تب دیگری مانده باشد
+  page.querySelector('[data-tab="movements"]').click();
+  await new Promise((r) => setTimeout(r, 250));
+  assert.ok(page.textContent.includes('پرس'), 'واحد «پرس» در جدول گردش دیده نمی‌شود');
+  assert.ok(page.querySelector('[data-del-fw]'), 'دکمه حذف سند ضایعات غذا در جدول نیست');
+
+  // پاک‌سازی: حذف سند ساخته‌شده در تست UI
+  await inv.deleteFoodWaste(mv.id);
+});
+
+/* ============================================================ */
+section('گزارش‌های Excel — موتور گزارش‌گیری');
+
+const XLSXMod = await import('exceljs');
+const ExcelJS = XLSXMod.default || XLSXMod;
+const xl = await import('../js/core/excelReport.js');
+const svc = await import('../js/services/excelService.js');
+const rngSvc = await import('../js/core/utils.js');
+const mrange = rngSvc.currentJalaliMonth();
+
+await test('نام هوشمند فایل: نوع گزارش + بازه + زمان خروجی', () => {
+  const name = xl.smartFileName('فروش', '1405-09-01', '1405-09-30', 'xlsx');
+  assert.match(name, /^MIZINO-فروش-1405-09-01_1405-09-30-\d{8}-\d{4}\.xlsx$/);
+  assert.match(xl.smartFileName('x', '', '', 'csv'), /^MIZINO-x-\d{8}-\d{4}\.csv$/);
+});
+
+await test('CSV خام با BOM برای نمایش درست فارسی', () => {
+  const csv = xl.toCsv([{ label: 'عنوان', key: 'a' }], [{ a: '۱٬۰۰۰' }]);
+  assert.equal(csv.charCodeAt(0), 0xFEFF);
+  assert.ok(csv.includes('عنوان'));
+});
+
+await test('ساخت گزارش جامع از داده‌های واقعی با فرمول‌های زنده', async () => {
+  const { wb, filename } = await svc.buildReport('management', { from: mrange.from, to: mrange.to, charts: false });
+  assert.match(filename, /^MIZINO-.*\.xlsx$/);
+  const buf = await wb.xlsx.writeBuffer();
+  assert.ok(buf.byteLength > 4000, `فایل خیلی کوچک است: ${buf.byteLength}`);
+
+  const wb2 = new ExcelJS.Workbook();
+  await wb2.xlsx.load(buf);
+  const ws = wb2.getWorksheet('خلاصه مدیریتی');
+  assert.ok(ws, 'برگه «خلاصه مدیریتی» نیست');
+  assert.equal(ws.views[0].rightToLeft, true, 'راست‌چین نیست');
+  assert.equal(ws.pageSetup.paperSize, 9, 'کاغذ A4 نیست');
+  assert.ok(ws.pageSetup.printArea, 'محدوده چاپ تنظیم نشده');
+
+  const formulas = [];
+  ws.eachRow((row) => row.eachCell((cell) => {
+    if (cell.value && typeof cell.value === 'object' && cell.value.formula) formulas.push(cell.value.formula);
+  }));
+  assert.ok(formulas.some((f) => f.includes('$B$')), 'فرمول‌های سود/حاشیه پیدا نشد');
+
+  const detail = wb2.getWorksheet('ریز فروش');
+  assert.ok(detail, 'برگه «ریز فروش» نیست');
+  assert.ok(detail.views[0].ySplit >= 1, 'فریز ردیف عنوان لازم است');
+  let sumFormula = null;
+  detail.eachRow((row) => row.eachCell((cell) => {
+    if (cell.value && typeof cell.value === 'object' && cell.value.formula && cell.value.formula.startsWith('SUM(')) {
+      sumFormula = cell.value.formula;
+    }
+  }));
+  assert.ok(sumFormula, 'ردیف جمع با فرمول SUM نیست');
+});
+
+await test('همه انواع گزارش بدون خطا و با محتوا ساخته می‌شوند', async () => {
+  for (const t of svc.REPORT_TYPES) {
+    const { wb } = await svc.buildReport(t.id, { from: mrange.from, to: mrange.to, charts: false });
+    const buf = await wb.xlsx.writeBuffer();
+    assert.ok(buf.byteLength > 2000, `${t.id}: فایل خیلی کوچک است`);
+  }
+});
+
+await test('بازه خالی → پیام خطای فارسی (بدون ساخت فایل)', async () => {
+  await assert.rejects(
+    () => svc.buildReport('expenses', { from: '1400-01-01', to: '1400-01-02' }),
+    /هزینه‌ای ثبت نشده/,
+  );
+  await assert.rejects(
+    () => svc.buildReport('management', { from: '1400-01-01', to: '1400-01-02' }),
+    /هیچ داده‌ای/,
+  );
+});
+
+await test('اعتبارسنجی بازه: تاریخ نامعتبر و «از بعد از تا»', async () => {
+  await assert.rejects(
+    () => svc.buildReport('sales', { from: '1405-09-30', to: '1405-09-01' }),
+    /بعد از/,
+  );
+  await assert.rejects(
+    () => svc.buildReport('sales', { from: '2026/09/01', to: '1405-09-30' }),
+    /فرمت/,
+  );
+});
+
+await test('خروجی سریع جدول: ستون‌های عددی فرمول SUM می‌گیرند', async () => {
+  const wb = await xl.composeWorkbook();
+  xl.addTableSheet(wb, {
+    name: 'تست',
+    title: 'تست سریع',
+    subtitle: '۳ ردیف',
+    columns: [
+      { header: 'عنوان', key: 'a', width: 14 },
+      { header: 'مبلغ (تومان)', key: 'b', width: 16, numFmt: '#,##0" تومان"', total: true },
+    ],
+    rows: [{ a: 'الف', b: 1000 }, { a: 'ب', b: 2000 }, { a: 'ج', b: 3000 }],
+  });
+  const buf = await wb.xlsx.writeBuffer();
+  const wb2 = new ExcelJS.Workbook();
+  await wb2.xlsx.load(buf);
+  const ws = wb2.getWorksheet('تست');
+  let sumFormula = null;
+  ws.eachRow((row) => row.eachCell((cell) => {
+    if (cell.value && typeof cell.value === 'object' && cell.value.formula && cell.value.formula.startsWith('SUM(')) {
+      sumFormula = cell.value.formula;
+    }
+  }));
+  assert.ok(sumFormula, 'فرمول SUM در ردیف جمع یافت نشد');
+  assert.ok(ws.autoFilter, 'فیلتر ستون‌ها تنظیم نشده');
+});
+
+await test('buildTable: منوی «خروجی» با انتخاب ستون‌ها ساخته و باز می‌شود', async () => {
+  const { buildTable } = await import('../js/ui/components.js');
+  const el = buildTable({
+    columns: [
+      { key: 'a', label: 'ستون الف' },
+      { key: 'b', label: 'ستون ب' },
+    ],
+    rows: [{ a: '۱', b: '۲' }],
+    excel: { filename: 't', sheetName: 'تست' },
+  });
+  const pop = el.querySelector('[data-export-pop]');
+  assert.ok(pop, 'پاپ‌اور خروجی ساخته نشد');
+  assert.equal(pop.querySelectorAll('input[type="checkbox"]').length, 2);
+  assert.equal(pop.hidden, true);
+  el.querySelector('[data-excel-toggle]').dispatchEvent(new window.Event('click', { bubbles: true }));
+  assert.equal(pop.hidden, false, 'با کلیک روی «خروجی» باز نشد');
+  assert.ok(el.querySelector('[data-do-excel]') && el.querySelector('[data-do-csv]'));
+});
+
+/* ============================================================ */
+section('برداشت مصرف شخصی شریک از انبار');
+
+const wdSvc = await import('../js/services/withdrawalService.js');
+
+await test('مصرف شخصی: موجودی و حساب شریک با بهای میانگین کسر می‌شود، صندوق دست‌نمی‌خورد', async () => {
+  const partner = (await prt.listPartners()).find((p) => p.name === 'شریک الف');
+  const eggBefore = (await inv.listIngredients()).find((i) => i.id === ingEgg.id);
+  const stock0 = eggBefore.stock;
+  const wac = U.num(eggBefore.wac, 0);
+  assert.ok(wac > 0, 'تخم‌مرغ بهای میانگین دارد (از خرید قبلی)');
+  const bal0 = await cashSvc.cashBalance();
+  const eq0 = (await prt.partnerSummary(partner.id)).equity;
+  const wdBefore = (await prt.partnerSummary(partner.id)).withdraw;
+
+  const r = await wdSvc.recordPersonalWithdrawal({
+    ingredientId: ingEgg.id, partnerId: partner.id, qty: 2, unit: 'عدد', date: U.todayJalali(), note: 'برای منزل',
+  });
+  assert.equal(r.amount, Math.round(2 * wac));
+  assert.equal(r.entry.type, 'withdraw');
+  assert.equal(r.entry.weekday, U.weekdayOf(U.todayJalali()));
+
+  const eggAfter = (await inv.listIngredients()).find((i) => i.id === ingEgg.id);
+  assert.equal(eggAfter.stock, stock0 - 2, 'موجودی کم نشد');
+  assert.equal(await cashSvc.cashBalance(), bal0, 'صندوق نباید تغییر کند');
+
+  const sum = await prt.partnerSummary(partner.id);
+  assert.equal(sum.withdraw, wdBefore + r.amount, 'برداشت شریک در دفتر ثبت نشد');
+  assert.equal(sum.equity, eq0 - r.amount, 'از مانده حساب شریک کسر نشد');
+
+  const movs = await inv.listMovements({ ingredientId: ingEgg.id });
+  const mv = movs.find((m) => m.id === r.movement.id);
+  assert.ok(mv, 'سند خروج انبار ثبت نشد');
+  assert.equal(mv.refType, 'partnerWithdraw');
+  assert.ok(mv.weekday, 'روز هفته روی سند ذخیره نشد');
+  assert.equal(mv.partnerId, partner.id);
+  assert.equal(mv.partnerName, 'شریک الف');
+  assert.ok(String(mv.note).includes('مصرف شخصی'), 'شرح مصرف شخصی روی سند نیست');
+});
+
+await test('حذف حرکت برداشت مصرف شخصی، موجودی و ماندهٔ شریک را برمی‌گرداند', async () => {
+  const partner = (await prt.listPartners()).find((p) => p.name === 'شریک الف');
+  const before = (await inv.listIngredients()).find((i) => i.id === ingCheese.id).stock;
+  const eq0 = (await prt.partnerSummary(partner.id)).equity;
+
+  const r = await wdSvc.recordPersonalWithdrawal({
+    ingredientId: ingCheese.id, partnerId: partner.id, qty: 500, unit: 'گرم', date: U.todayJalali(),
+  });
+  assert.equal((await inv.listIngredients()).find((i) => i.id === ingCheese.id).stock, before - 500);
+
+  await prt.deletePartnerEntry(r.entry.id);
+  assert.equal((await inv.listIngredients()).find((i) => i.id === ingCheese.id).stock, before, 'موجودی برنگشت');
+  assert.equal((await prt.partnerSummary(partner.id)).equity, eq0, 'مانده شریک برنگشت');
+  const movs = await inv.listMovements({ ingredientId: ingCheese.id });
+  assert.ok(!movs.some((m) => m.id === r.movement.id), 'سند خروج انبار برگردانده/حذف نشد');
+});
+
+await test('مصرف شخصی بیشتر از موجودی ثبت نمی‌شود', async () => {
+  const partner = (await prt.listPartners()).find((p) => p.name === 'شریک الف');
+  await assert.rejects(
+    () => wdSvc.recordPersonalWithdrawal({ ingredientId: ingEgg.id, partnerId: partner.id, qty: 10 ** 9, unit: 'عدد' }),
+    /کافی نیست/,
+  );
+});
+
+await test('مادهٔ بدون بهای ثبت‌شده قابل برداشت نیست (مبلغ قابل محاسبه نیست)', async () => {
+  const partner = (await prt.listPartners()).find((p) => p.name === 'شریک الف');
+  const freeIng = await inv.addIngredient({ name: 'ماده بدون بها تست', baseUnit: 'گرم', minStock: 0 });
+  await inv.manualIn({ ingredientId: freeIng.id, qty: 100, unit: 'گرم', note: 'ورود بدون بها' }); // wac=0
+  await assert.rejects(
+    () => wdSvc.recordPersonalWithdrawal({ ingredientId: freeIng.id, partnerId: partner.id, qty: 10, unit: 'گرم' }),
+    /بهای ثبت‌شده/,
+  );
+});
+
+await test('گزارش روزانه: مصرف شخصی شرکا با شریک، ماده و روز دیده می‌شود', async () => {
+  const rep = await import('../js/services/reportService.js');
+  const d = await rep.dailyReport(U.todayJalali());
+  const w = d.personalWithdrawals.find((x) => x.partnerName === 'شریک الف' && x.ingredientName === 'تخم‌مرغ');
+  assert.ok(w, 'برداشت مصرف شخصی امروز در گزارش روزانه نیست');
+  assert.ok(w.weekday, 'روز برداشت ذخیره نشده');
+  assert.equal(w.qtyBase, 2);
+  assert.ok(d.personalWithdrawalTotal >= w.value);
+  assert.ok(w.value > 0);
+});
+
+await test('UI انبار: دکمه «مصرف شخصی شریک» از مودال ثبت می‌کند', async () => {
+  await app.navigate('warehouse');
+  await new Promise((r) => setTimeout(r, 200));
+  const page = document.getElementById('page');
+  page.querySelector('#btn-partner-wd').click();
+  await new Promise((r) => setTimeout(r, 80));
+  const modal = document.querySelector('.modal-backdrop');
+  assert.ok(modal, 'مودال مصرف شخصی باز نشد');
+  assert.ok(modal.textContent.includes('مصرف شخصی شریک'), 'عنوان مودال نیست');
+  const partner = (await prt.listPartners()).find((p) => p.name === 'شریک الف');
+  modal.querySelector('#pw-partner').value = partner.id;
+  const ingSel = modal.querySelector('#pw-ing');
+  ingSel.value = ingEgg.id;
+  ingSel.dispatchEvent(new window.Event('change', { bubbles: true }));
+  await new Promise((r) => setTimeout(r, 80));
+  const stock0 = (await inv.listIngredients()).find((i) => i.id === ingEgg.id).stock;
+  modal.querySelector('#pw-qty').value = '1';
+  modal.querySelector('#pw-note').value = 'تست رابط';
+  modal.querySelector('[data-save]').click();
+  await new Promise((r) => setTimeout(r, 350));
+  const stock1 = (await inv.listIngredients()).find((i) => i.id === ingEgg.id).stock;
+  assert.equal(stock1, stock0 - 1, 'با ثبت از مودال موجودی کم نشد');
+});
+
+section('حذف مشتری از دفترچه');
+
+await test('افزودن رکورد مشتری و حذف آن (+ خطای حذف مجدد)', async () => {
+  const svc = await import('../js/services/customerService.js');
+  const rec = await svc.addCustomer({ name: 'مشتری حذفی تست', phone: '09123334455' });
+  assert.ok((await svc.listRegistry()).some((c) => c.id === rec.id), 'رکورد ذخیره نشد');
+  const out = await svc.deleteCustomer(rec.id);
+  assert.equal(out.name, 'مشتری حذفی تست');
+  assert.ok(!(await svc.listRegistry()).some((c) => c.id === rec.id), 'رکورد حذف نشد');
+  await assert.rejects(() => svc.deleteCustomer(rec.id), /یافت نشد/);
+});
+
+await test('حذف رکورد دفترچه، اسناد فروش و طلب نسیه را پاک نمی‌کند', async () => {
+  const svc = await import('../js/services/customerService.js');
+  const salesMod = await import('../js/services/salesService.js');
+  const rec = await svc.addCustomer({ name: 'نسیه حذف دفترچه', phone: '09127778800' });
+  const { sale } = await salesMod.createSale({
+    items: [{ foodId: foodOmelette.id, qty: 1 }],
+    payments: { credit: 120000 },
+    customer: { id: rec.id, name: 'نسیه حذف دفترچه', phone: '09127778800' },
+  });
+  let merged = await svc.listMergedCustomers();
+  const before = merged.find((c) => c.registryId === rec.id);
+  assert.ok(before, 'قبل از حذف در فهرست نیست');
+  assert.equal(before.credit, 120000);
+
+  await svc.deleteCustomer(rec.id);
+
+  // سند فروش و طلب دست‌نخورده باقی می‌مانند
+  const afterSale = (await salesMod.listSales({})).find((x) => x.id === sale.id);
+  assert.ok(afterSale, 'سند فروش حذف شد!');
+  assert.equal(afterSale.creditRemaining, 120000, 'طلب نسیه تغییر کرد');
+  // مشتری همچنان از روی اسناد فروش دیده می‌شود ولی بدون پیوند دفترچه
+  merged = await svc.listMergedCustomers();
+  const after = merged.find((c) => c.phone === '09127778800');
+  assert.ok(after, 'پس از حذف دفترچه، مشتری باید از روی فروش دیده شود');
+  assert.equal(after.credit, 120000);
+  assert.equal(after.registryId, null, 'پیوند دفترچه باید null شود');
+});
+
+await test('UI مشتریان: دکمهٔ حذف دفترچه + تأیید با مودال → حذف از فهرست', async () => {
+  const svc = await import('../js/services/customerService.js');
+  await svc.addCustomer({ name: 'حذفی رابط تست', phone: '09120000111' });
+  await app.navigate('customers');
+  await new Promise((r) => setTimeout(r, 250));
+  const page = document.getElementById('page');
+  const row = [...page.querySelectorAll('tbody tr')].find((tr) => tr.textContent.includes('حذفی رابط تست'));
+  assert.ok(row, 'ردیف مشتری در جدول نیست');
+  row.querySelector('[data-del]').click();
+  const modal = document.querySelector('.modal-backdrop');
+  assert.ok(modal, 'مودال تأیید باز نشد');
+  assert.ok(modal.textContent.includes('حذف مشتری'), 'عنوان مودال نیست');
+  modal.querySelector('[data-yes]').click();
+  await new Promise((r) => setTimeout(r, 300));
+  assert.ok(!document.getElementById('page').textContent.includes('حذفی رابط تست'), 'مشتری از فهرست حذف نشد');
+  assert.ok(!(await svc.listRegistry()).some((c) => c.name === 'حذفی رابط تست'), 'رکورد دفترچه هنوز هست');
 });
 
 /* ============================================================ */

@@ -185,7 +185,21 @@ export function buildTable(cfg) {
         </div>
         <div class="spacer"></div>
         ${cfg.toolbarExtra || ''}
-        ${cfg.excel ? `<button class="btn btn-outline btn-sm" data-excel type="button">${icon('excel')} خروجی اکسل</button>` : ''}
+        ${cfg.excel ? `
+        <div class="export-menu" data-export-menu>
+          <button class="btn btn-outline btn-sm" data-excel-toggle type="button">${icon('excel')} خروجی</button>
+          <div class="export-pop" data-export-pop hidden>
+            <div class="export-pop-title">ستون‌های خروجی را انتخاب کنید</div>
+            <div class="export-cols">
+              ${cfg.columns.filter((c) => !c.render || c.exportValue).map((c) => `<label class="export-col"><input type="checkbox" value="${escapeHtml(c.key)}" checked /><span>${escapeHtml(c.label)}</span></label>`).join('')}
+            </div>
+            <div class="export-pop-foot">
+              <button class="btn btn-gold btn-sm" data-do-excel type="button">${icon('excel')} اکسل</button>
+              <button class="btn btn-outline btn-sm" data-do-csv type="button">CSV</button>
+            </div>
+            <div class="export-pop-note">فیلتر و جست‌وجوی فعال جدول روی خروجی اعمال می‌شود و فقط ستون‌های تیک‌خورده دانلود می‌شوند.</div>
+          </div>
+        </div>` : ''}
       </div>
       <div class="table-wrap">
         <table class="data">
@@ -210,21 +224,50 @@ export function buildTable(cfg) {
       try { s.setSelectionRange(pos, pos); } catch { /* noop */ }
     }, 200));
 
-    wrap.querySelector('[data-excel]')?.addEventListener('click', async () => {
-      try {
-        const { exportTableExcel } = await import('../core/exporters.js');
-        exportTableExcel(cfg.excel.filename, cfg.excel.sheetName, cfg.columns.filter((c) => !c.render || c.exportValue), rows.map((r) => {
-          const o = { ...r };
-          for (const c of cfg.columns) {
-            if (c.exportValue) o[c.key] = c.exportValue(r);
-          }
-          return o;
-        }));
-        toast('فایل اکسل ساخته شد', 'success');
-      } catch (e) {
-        toast(e.message || 'خطا در خروجی اکسل', 'error');
-      }
+    const exportable = cfg.columns.filter((c) => !c.render || c.exportValue);
+    const toggleBtn = wrap.querySelector('[data-excel-toggle]');
+    const pop = wrap.querySelector('[data-export-pop]');
+    toggleBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      pop.hidden = !pop.hidden;
+      if (pop.hidden) return;
+      const closer = (ev) => {
+        if (!pop.contains(ev.target)) {
+          pop.hidden = true;
+          document.removeEventListener('click', closer);
+        }
+      };
+      document.addEventListener('click', closer);
     });
+
+    const runExport = async (kind) => {
+      const chosen = new Set([...pop.querySelectorAll('input[type="checkbox"]:checked')].map((i) => i.value));
+      const cols = exportable.filter((c) => chosen.has(c.key));
+      if (!cols.length) {
+        toast('حداقل یک ستون را برای خروجی انتخاب کنید', 'warn');
+        return;
+      }
+      const baked = rows.map((r) => {
+        const o = {};
+        for (const c of cols) o[c.key] = c.exportValue ? c.exportValue(r) : r[c.key];
+        return o;
+      });
+      try {
+        if (kind === 'excel') {
+          const { exportTableExcel } = await import('../core/exporters.js');
+          await exportTableExcel(cfg.excel.filename, cfg.excel.sheetName, cols, baked);
+        } else {
+          const { exportTableCsv } = await import('../core/exporters.js');
+          await exportTableCsv(cfg.excel.filename, cfg.excel.sheetName, cols, baked);
+        }
+        pop.hidden = true;
+        toast(kind === 'excel' ? 'فایل اکسل ساخته شد' : 'فایل CSV ساخته شد', 'success');
+      } catch (e) {
+        toast(e.message || 'خطا در ساخت خروجی', 'error');
+      }
+    };
+    pop?.querySelector('[data-do-excel]')?.addEventListener('click', () => runExport('excel'));
+    pop?.querySelector('[data-do-csv]')?.addEventListener('click', () => runExport('csv'));
 
     wrap.querySelectorAll('tbody tr[data-idx]').forEach((tr) => {
       tr.addEventListener('click', (e) => {

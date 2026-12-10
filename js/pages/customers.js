@@ -2,11 +2,11 @@
    صفحه مشتریان — پروفایل از روی فروش‌ها، طلب نسیه و تسویه حساب
    ============================================================ */
 
-import { settleCustomer } from '../services/salesService.js';
+import { settleCustomer, CREDIT_RECEIPT_METHODS } from '../services/salesService.js';
 import {
-  listMergedCustomers, addCustomer, setSubscription, clearSubscription, countActiveSubs,
+  listMergedCustomers, addCustomer, setSubscription, clearSubscription, countActiveSubs, deleteCustomer,
 } from '../services/customerService.js';
-import { icon, toast, buildTable, emptyState, openModal, fieldNum, fieldText } from '../ui/components.js';
+import { icon, toast, buildTable, emptyState, openModal, confirmDialog, fieldNum, fieldText, fieldSelect } from '../ui/components.js';
 import { fmtMoney, fmtDate, toFa, num, escapeHtml, todayJalali, addDaysJalali } from '../core/utils.js';
 
 export const path = 'customers';
@@ -36,8 +36,6 @@ export async function render(root) {
         <div class="kpi ${totalCredit > 0 ? 'bad' : 'good'}"><div class="kpi-label">${icon('chart')} مجموع طلب مشتریان</div><div class="kpi-value">${fmtMoney(totalCredit)}<span class="unit">تومان</span></div></div>
         <div class="kpi ${activeSubs ? 'good' : ''}"><div class="kpi-label">${icon('calendar')} اشتراک فعال</div><div class="kpi-value">${toFa(activeSubs)}</div></div>
       </div>
-
-      <div class="alert info mb-16">${icon('info')}<div>مشتری را می‌توانید <b>دستی اضافه کنید</b> یا با اولین فروش (نام/تلفن‌دار) خودکار بسازید. با «اشتراک» برای مشتری طرح و تاریخ پایان تعریف کنید؛ با «تسویه حساب» طلب‌های قدیمی‌تر تسویه و حساب صفر می‌شود.</div></div>
 
       <div class="card" id="customers-body"></div>
     </div>`;
@@ -79,6 +77,7 @@ function renderTable() {
         ${r.credit > 0 ? `<button class="btn btn-gold btn-sm" data-settle="${escapeHtml(r.key)}" type="button">تسویه حساب</button>` : ''}
         <button class="btn btn-outline btn-sm" data-sub="${escapeHtml(r.key)}" type="button">${icon('calendar')} اشتراک</button>
         <button class="btn btn-ghost btn-sm" data-view="${escapeHtml(r.key)}" type="button" title="سوابق">${icon('eye')}</button>
+        <button class="btn btn-ghost btn-sm" data-del="${escapeHtml(r.key)}" type="button" title="حذف از دفترچه مشتریان" aria-label="حذف مشتری">${icon('trash')}</button>
       </div>`,
   });
 
@@ -98,6 +97,13 @@ function renderTable() {
     b.addEventListener('click', () => {
       const c = customers.find((x) => x.key === b.dataset.sub);
       if (c) subModal(c);
+    });
+  });
+
+  table.querySelectorAll('[data-del]').forEach((b) => {
+    b.addEventListener('click', async () => {
+      const c = customers.find((x) => x.key === b.dataset.del);
+      if (c) await deleteModal(c);
     });
   });
 
@@ -216,7 +222,9 @@ function settleModal(c) {
       <div class="s-row neg"><span class="label"><b>طلب باقی‌مانده</b></span><span class="mono-num"><b>${fmtMoney(c.credit)} تومان</b></span></div>
     </div>
     ${fieldNum({ id: 'settle-amount', label: 'مبلغ دریافتی (تومان)', value: String(c.credit), placeholder: '0', hint: 'مبلغ کامل = صفر کردن حساب؛ کمتر از کل نیز مجاز است' })}
-    <div class="mt-8">${fieldText({ id: 'settle-note', label: 'یادداشت', placeholder: 'اختیاری — مثلاً نقدی یا کارت' })}</div>`;
+    ${fieldSelect({ id: 'settle-method', label: 'روش دریافت', options: CREDIT_RECEIPT_METHODS, placeholder: null, hint: 'پول در هر سه حالت وارد صندوق می‌شود؛ فقط شکل ورود ثبت می‌شود' })}
+    <div class="mt-8">${fieldText({ id: 'settle-note', label: 'یادداشت', placeholder: 'اختیاری — مثلاً شماره پیگیری واریز' })}</div>
+    <div class="alert info mt-8">${icon('info')}<div>روش دریافت روی سند صندوق ثبت می‌شود و در «دخل و صندوق»، گزارش روزانه و کارت مشتری قابل مشاهده است.</div></div>`;
 
   const modal = openModal({
     title: 'تسویه حساب مشتری',
@@ -232,11 +240,12 @@ function settleModal(c) {
       const r = await settleCustomer({
         key: c.key,
         amount,
+        method: content.querySelector('#settle-method').value,
         note: content.querySelector('#settle-note').value.trim(),
       });
       modal.close();
-      toast(r.cleared ? `حساب ${c.name || 'مشتری'} صفر شد — ${fmtMoney(r.paid)} تومان دریافت شد`
-        : `${fmtMoney(r.paid)} تومان دریافت شد؛ باقی‌مانده: ${fmtMoney(r.remainingCredit)}`, 'success');
+      toast(r.cleared ? `حساب ${c.name || 'مشتری'} صفر شد — ${fmtMoney(r.paid)} تومان (${r.methodLabel}) دریافت شد`
+        : `${fmtMoney(r.paid)} تومان (${r.methodLabel}) دریافت شد؛ باقی‌مانده: ${fmtMoney(r.remainingCredit)}`, 'success');
       await render(document.getElementById('page'));
     } catch (e) { toast(e.message, 'error'); }
   };
@@ -247,6 +256,30 @@ function settleModal(c) {
     if (num(v, 0) <= 0) { toast('مبلغ را وارد کنید', 'warn'); return; }
     submit(v);
   });
+}
+
+/** مودال حذف مشتری از دفترچه (اسناد فروش هرگز حذف نمی‌شوند) */
+async function deleteModal(c) {
+  const name = c.name || c.phone || 'مشتری';
+  if (!c.registryId) {
+    toast('این مشتری رکورد دفترچه ندارد — فقط روی اسناد فروش ثبت شده است. برای حذف، اسناد فروش او را از صفحه «فروش» حذف کنید.', 'info', 4500);
+    return;
+  }
+  const details = c.salesCount > 0
+    ? `${toFa(c.salesCount)} سند فروش به مبلغ ${fmtMoney(c.total)} تومان${c.credit > 0 ? ` با طلب باقی‌ماندهٔ ${fmtMoney(c.credit)} تومان` : ''} حذف نمی‌شود.`
+    : 'این مشتری هنوز خریدی ثبت نکرده و کاملاً حذف می‌شود.';
+  const ok = await confirmDialog(
+    `رکورد «${name}» از دفترچهٔ مشتریان (نام، تلفن، نشانی، کد ملی و اشتراک) حذف شود؟ ${details}`,
+    { title: 'حذف مشتری', danger: true, confirmText: 'حذف مشتری' },
+  );
+  if (!ok) return;
+  try {
+    await deleteCustomer(c.registryId);
+    toast(`مشتری «${name}» از دفترچه حذف شد`, 'success');
+    await render(document.getElementById('page'));
+  } catch (e) {
+    toast(e.message || 'خطا در حذف مشتری', 'error');
+  }
 }
 
 /** مودال سوابق خرید مشتری */

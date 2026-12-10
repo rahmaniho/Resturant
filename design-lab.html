@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>میزینو — آزمایشگاه ارتقای ظاهری</title>
+<link rel="stylesheet" href="./css/theme.css" />
+<style>
+  @font-face {
+    font-family: 'Vazirmatn';
+    src: url('./fonts/Vazirmatn[wght].woff2') format('woff2-variations');
+    font-weight: 100 900;
+    font-display: swap;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 28px 22px 60px;
+    font-family: 'Vazirmatn', Tahoma, sans-serif;
+    background: #f4f5f7; color: #16211d; line-height: 1.75;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; }
+  .lab-head h1 { font-size: 24px; margin: 0 0 6px; font-weight: 800; }
+  .lab-head p { margin: 0 0 22px; color: #5c6b64; font-size: 13.5px; }
+
+  .dir { margin-bottom: 34px; }
+  .dir-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
+  .dir-head b { font-size: 16.5px; }
+  .dir-head span { font-size: 12.5px; color: #6b7972; }
+  .dir-head .tag {
+    font-size: 11px; padding: 2px 9px; border-radius: 99px;
+    background: #e8ece9; color: #40544b; font-weight: 700;
+  }
+
+  /* ---------- قالب نمایشی مشترک ---------- */
+  .screen { display: flex; height: 420px; overflow: hidden; border-radius: inherit; }
+  .sb { width: 196px; flex: none; display: flex; flex-direction: column; padding: 14px 12px; gap: 14px; }
+  .sb-brand { display: flex; gap: 9px; align-items: center; }
+  .sb-brand img { width: 30px; height: 30px; border-radius: 8px; object-fit: cover; }
+  .sb-brand b { display: block; font-size: 12.5px; line-height: 1.4; }
+  .sb-brand span { font-size: 9.5px; opacity: .7; }
+  .sb nav { display: flex; flex-direction: column; gap: 2px; }
+  .sb nav a { font-size: 12px; padding: 7px 10px; border-radius: 7px; color: inherit; text-decoration: none; display: flex; align-items: center; gap: 8px; }
+  .sb nav a i { width: 13px; height: 13px; border-radius: 3px; background: currentColor; opacity: .35; flex: none; }
+  .sb nav a.active i { opacity: 1; }
+  .sb-foot { margin-top: auto; font-size: 10px; opacity: .55; }
+
+  .main { flex: 1; padding: 16px 18px; overflow: hidden; display: flex; flex-direction: column; gap: 12px; }
+  .top { display: flex; align-items: center; gap: 9px; }
+  .top h2 { font-size: 15px; margin: 0; font-weight: 800; }
+  .chip { font-size: 10.5px; padding: 2px 9px; border-radius: 99px; }
+  .top .sp { flex: 1; }
+  .btn { font-family: inherit; font-size: 11.5px; font-weight: 700; padding: 6px 13px; border-radius: 8px; border: 1px solid transparent; cursor: default; }
+  .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .kpi { padding: 11px 13px; }
+  .kpi .lbl { font-size: 10.5px; display: flex; align-items: center; gap: 5px; }
+  .kpi .val { font-size: 19px; font-weight: 800; margin-top: 3px; letter-spacing: -.3px; font-variant-numeric: tabular-nums; }
+  .kpi .val small { font-size: 10px; font-weight: 600; opacity: .65; margin-inline-start: 3px; }
+  .kpi .delta { font-size: 10px; font-weight: 700; }
+  .panel { flex: 1; padding: 12px 14px; overflow: hidden; display: flex; flex-direction: column; }
+  .panel h3 { margin: 0 0 8px; font-size: 12.5px; font-weight: 800; display: flex; gap: 8px; align-items: center; }
+  .panel h3 em { font-style: normal; font-size: 10px; opacity: .6; font-weight: 600; }
+  table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+  th { font-size: 10.5px; font-weight: 700; text-align: right; padding: 6px 8px; }
+  td { padding: 6px 8px; font-variant-numeric: tabular-nums; }
+  td.num, th.num { font-variant-numeric: tabular-nums; }
+  .badge { font-size: 9.5px; padding: 1px 7px; border-radius: 99px; font-weight: 700; }
+
+  .notes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 18px; margin-top: 10px; font-size: 12px; color: #4d5d55; }
+  .notes div b { color: #1d2a24; }
+
+  /* =============== A) مینیمال حرفه‌ای =============== */
+  .d-a .screen { background: #f7f8fa; border: 1px solid #e6e8ec; }
+  .d-a .sb { background: #ffffff; border-left: 1px solid #e6e8ec; color: #3d4a44; }
+  .d-a .sb nav a { color: #4a5852; }
+  .d-a .sb nav a.active { background: #eef2f1; color: #0f766e; font-weight: 800; }
+  .d-a .main { background: #f7f8fa; }
+  .d-a .chip { background: #fff; border: 1px solid #e6e8ec; color: #5c6b64; }
+  .d-a .btn.primary { background: #0f766e; color: #fff; }
+  .d-a .btn.ghost { background: #fff; border-color: #e0e3e8; color: #37453f; }
+  .d-a .kpi { background: #fff; border: 1px solid #e6e8ec; border-radius: 10px; }
+  .d-a .kpi .lbl { color: #6b7972; }
+  .d-a .kpi .val { color: #16211d; }
+  .d-a .kpi .delta.up { color: #0f7a4a; }
+  .d-a .kpi .delta.down { color: #b42318; }
+  .d-a .panel { background: #fff; border: 1px solid #e6e8ec; border-radius: 10px; }
+  .d-a th { background: #fbfcfd; color: #6b7972; border-bottom: 1px solid #eceef2; }
+  .d-a td { border-bottom: 1px solid #f1f3f6; }
+  .d-a .badge.ok { background: #e7f6ee; color: #0f7a4a; }
+  .d-a .badge.credit { background: #fdf2e4; color: #9a5b00; }
+
+  /* =============== B) پریمیوم تیره =============== */
+  .d-b .screen { background: #0b1210; border: 1px solid rgba(200,164,77,.28); }
+  .d-b .sb { background: linear-gradient(180deg, #0d1a15 0%, #0a1310 100%); color: #cfdcd5; border-left: 1px solid rgba(255,255,255,.06); }
+  .d-b .sb nav a { color: #b6c8bf; }
+  .d-b .sb nav a.active { background: rgba(200,164,77,.12); color: #e6c877; box-shadow: inset -2px 0 0 #c8a44d; }
+  .d-b .main { background: radial-gradient(120% 80% at 100% 0%, #12211b 0%, #0b1210 55%); color: #e9f1ec; }
+  .d-b .chip { background: rgba(255,255,255,.05); color: #a9bdb3; border: 1px solid rgba(255,255,255,.08); }
+  .d-b .btn.primary { background: linear-gradient(135deg, #e0bc63, #b98f2f); color: #1a1405; box-shadow: 0 4px 14px rgba(200,164,77,.28); }
+  .d-b .btn.ghost { background: transparent; border-color: rgba(255,255,255,.14); color: #d6e3dc; }
+  .d-b .kpi { background: linear-gradient(180deg, #14211c, #101b17); border: 1px solid rgba(255,255,255,.07); border-radius: 13px; box-shadow: inset 0 1px 0 rgba(255,255,255,.05); }
+  .d-b .kpi .lbl { color: #9bb0a6; }
+  .d-b .kpi .val { color: #f2f7f4; }
+  .d-b .kpi .delta.up { color: #6ddba0; }
+  .d-b .kpi .delta.down { color: #ff9d90; }
+  .d-b .panel { background: #101a16; border: 1px solid rgba(255,255,255,.07); border-radius: 13px; }
+  .d-b .panel h3 { color: #eeda9e; }
+  .d-b th { color: #93a79d; border-bottom: 1px solid rgba(255,255,255,.08); }
+  .d-b td { border-bottom: 1px solid rgba(255,255,255,.05); color: #dbe7e0; }
+  .d-b .badge.ok { background: rgba(109,219,160,.14); color: #7ee2ab; }
+  .d-b .badge.credit { background: rgba(200,164,77,.16); color: #e8c87c; }
+
+  /* =============== C) کلاسیک گرم (تکامل تم فعلی) =============== */
+  .d-c .screen { background: #f7f3ea; border: 1px solid #e6dcc8; }
+  .d-c .sb { background: #0f3d2e; color: #dfeae4; border-left: none; }
+  .d-c .sb nav a { color: #b9cdc3; }
+  .d-c .sb nav a.active { background: rgba(212,160,23,.16); color: #f0d79a; box-shadow: inset -3px 0 0 #d4a017; }
+  .d-c .main { background: #f7f3ea; }
+  .d-c .top h2 { font-size: 16px; letter-spacing: -.2px; }
+  .d-c .chip { background: #fffdf8; border: 1px solid #e6dcc8; color: #6b5c42; }
+  .d-c .btn.primary { background: #0f3d2e; color: #f4efe2; }
+  .d-c .btn.ghost { background: #fff; border-color: #e0d3bb; color: #3f4d46; }
+  .d-c .kpi { background: #fff; border: 1px solid #e9dfcc; border-radius: 12px; }
+  .d-c .kpi .lbl { color: #7c6f57; }
+  .d-c .kpi .val { color: #1c2b25; }
+  .d-c .kpi .delta.up { color: #1e7a3c; }
+  .d-c .kpi .delta.down { color: #b3261e; }
+  .d-c .panel { background: #fff; border: 1px solid #e9dfcc; border-radius: 12px; }
+  .d-c th { color: #7c6f57; border-bottom: 1px solid #eee4d2; }
+  .d-c td { border-bottom: 1px solid #f3ebdc; }
+  .d-c .badge.ok { background: #e2f3e7; color: #1e7a3c; }
+  .d-c .badge.credit { background: #f7ecd2; color: #8a6209; }
+
+  .dir { background: #fff; border: 1px solid #e4e7ea; border-radius: 16px; padding: 16px 16px 4px; }
+  .dir-head { padding: 0 2px; }
+  .screen { margin-top: 10px; border-radius: 12px; }
+
+  .swatches { display: flex; gap: 6px; margin: 8px 0 0; }
+  .sw { width: 26px; height: 26px; border-radius: 7px; border: 1px solid rgba(0,0,0,.08); }
+
+  .plan { background: #fff; border: 1px solid #e4e7ea; border-radius: 16px; padding: 18px 20px; }
+  .plan h2 { font-size: 17px; margin: 0 0 10px; }
+  .plan h3 { font-size: 13.5px; margin: 16px 0 6px; color: #0f3d2e; }
+  .plan ul { margin: 0; padding-inline-start: 18px; font-size: 12.8px; color: #46564f; }
+  .plan li { margin-bottom: 4px; }
+  .pill { display: inline-block; font-size: 10.5px; font-weight: 700; padding: 1px 8px; border-radius: 99px; background: #eef2f1; color: #2b5145; margin-inline-start: 6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="lab-head">
+    <h1>ارتقای ظاهری میزینو — سه جهت ممکن</h1>
+    <p>هر سه جهت فقط با «توکن‌های رنگ، تایپوگرافی، فاصله و سایه» ساخته می‌شوند؛ ساختار صفحات همان چیزی است که الان هست. پیش‌نمایش‌ها با فونت و لوگوی واقعی پروژه ساخته شده‌اند.</p>
+  </div>
+
+  <div id="dirs"></div>
+
+  <div class="plan">
+    <h2>پیشنهاد اجرایی (بدون تغییر ساختار)</h2>
+    <h3>۱) سیستم طراحی</h3>
+    <ul>
+      <li>یک فایل <b>tokens.css</b>: اندازه‌های فاصله (۴/۸/۱۲/۱۶/۲۴)، مقیاس تایپوگرافی، شعاع ۸/۱۰/۱۴، دو سطح سایه، رنگ‌های عملکردی با کنتراست AA.</li>
+      <li>حذف گرادیان‌های تزئینی از اجزای عمومی؛ طلا فقط برای «تأکید» (KPI کلیدی، دکمه اصلی، نشان وضعیت) نه پس‌زمینه همه‌چیز.</li>
+      <li><b>اعداد جدولی</b> (<code>font-variant-numeric: tabular-nums</code>) در همه جدول‌ها و KPIها تا ستون‌ها هم‌تراز شوند.</li>
+    </ul>
+    <h3>۲) چیدمان و تراکم</h3>
+    <ul>
+      <li>ارتفاع ردیف جدول ۴۰px، سرستون چسبان (sticky)، جداساز مویی به‌جای سایه سنگین.</li>
+      <li>KPIها: برچسب کوچک + عدد بزرگ + یک ردیف «تغییر نسبت به دیروز» با رنگ معنادار.</li>
+      <li>هدر صفحه: عنوان + مسیر (breadcrumb) + تاریخ + دکمه اصلی؛ دکمه‌های ثانویه در منوی «…».</li>
+    </ul>
+    <h3>۳) حالت‌ها و بازخورد</h3>
+    <ul>
+      <li>Skeleton برای بارگذاری، Empty state با آیکون و یک اکشن، Toast یکسان در همه صفحات.</li>
+      <li>Focus ring مشخص (۲px) و هدف لمسی ≥۴۴px برای موبایل/صندوق.</li>
+      <li>انیمیشن‌های ۱۲۰–۱۸۰ms فقط برای ورود کارت و باز شدن مودال؛ احترام به <code>prefers-reduced-motion</code>.</li>
+    </ul>
+    <h3>۴) صفحه فروش (POS)</h3>
+    <ul>
+      <li>سه ناحیه روشن: دسته‌ها (نوار افقی)، شبکه غذا (کارت با تصویر ۴:۳)، سبد (پایین‌چسب در موبایل).</li>
+      <li>کارت غذا: نام + قیمت + نشان «تمام‌شده»؛ کارت‌های لمس‌پذیر با حالت فشرده‌شدن.</li>
+      <li>دکمه پرداخت بزرگ و تک‌رنگ، مبلغ نهایی درشت و همیشه دیده‌شدنی.</li>
+    </ul>
+    <h3>۵) گزارش‌ها و چاپ</h3>
+    <ul>
+      <li>سربرگ گزارش: لوگو + نام + بازه تاریخ + شماره صفحه؛ رنگ‌ها فقط سبز/خاکستری برای خوانایی چاپ.</li>
+      <li>نمودارها با شبکه محو، برچسب مستقیم روی نقطه آخر، بدون legend تکراری.</li>
+    </ul>
+    <h3>۶) تم تاریک</h3>
+    <ul>
+      <li>تاریک نه «سیاه مطلق»: سطح #121A17، متن #E9F1EC، طلایی کم‌اشباع برای تأکید.</li>
+      <li>بازبینی کنتراست همه نشان‌ها و حالت‌های hover/active در تم تاریک.</li>
+    </ul>
+    <h3>هزینه تقریبی</h3>
+    <ul>
+      <li>توکن‌ها + بازطراحی کارت/جدول/فرم/نشان: <b>۲ تا ۳ روز</b></li>
+      <li>بازطراحی داشبورد و KPI با sparkline: <b>۱ تا ۲ روز</b></li>
+      <li>POS و مودال‌ها و حالت‌های بارگذاری: <b>۲ روز</b> — جمعاً حدود یک هفته برای یک ارتقای کامل و یکدست.</li>
+    </ul>
+  </div>
+</div>
+
+<script>
+const dirs = [
+  {
+    id: 'a', name: 'جهتها ۱ — مینیمال حرفهای', tag: 'پیشنهاد من',
+    desc: 'خنثی، تمیز، تراکم بالا؛ شبیه ابزارهای مدیریتی مدرن (Linear/Stripe). طلا حذف و یک رنگ تأکید سبز-تیل.',
+    sw: ['#f7f8fa', '#ffffff', '#e6e8ec', '#0f766e', '#16211d'],
+    notes: [
+      ['بهترین برای', 'کار روزمره و زیاد؛ جدول‌های شلوغ خوانا می‌مانند'],
+      ['حس برند', 'حرفه‌ای و «نرم‌افزار جدی»، کمی سرد'],
+      ['ریسک', 'هویت گرم رستورانی کم می‌شود؛ لوگو باید رنگ برند را نگه دارد'],
+      ['کار لازم', 'کم — بیشتر تغییر توکن و حذف گرادیان‌ها'],
+    ],
+  },
+  {
+    id: 'b', name: 'جهت ۲ — پریمیوم تیره', tag: 'چشمگیر',
+    desc: 'تیره‌ی سبز عمیق + طلایی مویی؛ حس «فاین‌داینینگ» و مانیتور آشپزخانه/سالن.',
+    sw: ['#0b1210', '#14211c', '#c8a44d', '#e9f1ec', '#6ddba0'],
+    notes: [
+      ['بهترین برای', 'نمایش به مشتری/سرمایه‌گذار، سالن‌های کم‌نور، داشبورد تلویزیونی'],
+      ['حس برند', 'لوکس و گران‌قیمت'],
+      ['ریسک', 'خوانایی جدول در نور روز و چاپ کمرنگ می‌شود؛ باید تم روشن هم هم‌سطح باشد'],
+      ['کار لازم', 'متوسط — بازبینی کنتراست و همه حالت‌های hover'],
+    ],
+  },
+  {
+    id: 'c', name: 'جهت ۳ — کلاسیک گرم (تکامل تم فعلی)', tag: 'کم‌ریسک',
+    desc: 'همان کرم/سبز/طلا، ولی آرام‌تر: کارت سفید تمیز، طلا فقط به‌عنوان خط تأکید، فاصله‌گذاری بیشتر.',
+    sw: ['#f7f3ea', '#ffffff', '#0f3d2e', '#d4a017', '#1c2b25'],
+    notes: [
+      ['بهترین برای', 'حفظ آشنایی کاربر فعلی و هویت «صبحانه‌سرای آفتاب»'],
+      ['حس برند', 'گرم، سنتی-مدرن، دلنشین'],
+      ['ریسک', 'کمترین تغییر محسوس؛ ممکن است «ارتقا» دیده نشود'],
+      ['کار لازم', 'کم — فقط تمیزکاری و یکدست‌سازی'],
+    ],
+  },
+];
+
+const row = (name, qty, total, status) => `
+  <tr>
+    <td>${name}</td>
+    <td class="num">${qty}</td>
+    <td class="num">${total}</td>
+    <td><span class="badge ${status === 'نقدی' ? 'ok' : 'credit'}">${status}</span></td>
+  </tr>`;
+
+const screen = () => `
+  <div class="screen">
+    <aside class="sb">
+      <div class="sb-brand">
+        <img src="./icons/logo.png" alt="" />
+        <div><b>صبحانه‌سرای آفتاب</b><span>مدیریت هوشمند</span></div>
+      </div>
+      <nav>
+        <a class="active"><i></i>داشبورد</a>
+        <a><i></i>ثبت فروش</a>
+        <a><i></i>مدیریت منو</a>
+        <a><i></i>انبار</a>
+        <a><i></i>صندوق</a>
+        <a><i></i>گزارش‌ها</a>
+      </nav>
+      <div class="sb-foot">نسخه ۲.۰</div>
+    </aside>
+    <main class="main">
+      <div class="top">
+        <h2>داشبورد</h2>
+        <span class="chip">۳ آذر ۱۴۰۵</span>
+        <div class="sp"></div>
+        <button class="btn primary">ثبت فروش</button>
+        <button class="btn ghost">گزارش روز</button>
+      </div>
+      <div class="kpis">
+        <div class="kpi">
+          <div class="lbl">فروش امروز</div>
+          <div class="val">۱۲٬۴۵۰٬۰۰۰<small>تومان</small></div>
+          <div class="delta up">▲ ۸٪ نسبت به دیروز</div>
+        </div>
+        <div class="kpi">
+          <div class="lbl">سود خالص</div>
+          <div class="val">۳٬۹۸۰٬۰۰۰<small>تومان</small></div>
+          <div class="delta up">▲ ۵٪</div>
+        </div>
+        <div class="kpi">
+          <div class="lbl">طلب نسیه</div>
+          <div class="val">۵۴۰٬۰۰۰<small>تومان</small></div>
+          <div class="delta down">▼ ۱۲٪</div>
+        </div>
+      </div>
+      <div class="panel">
+        <h3>آخرین فروش‌ها <em>۲۴ سند امروز</em></h3>
+        <table>
+          <thead><tr><th>غذا</th><th class="num">تعداد</th><th class="num">مبلغ</th><th>پرداخت</th></tr></thead>
+          <tbody>
+            ${row('املت ویژه', '۲', '۲۴۰٬۰۰۰', 'نقدی')}
+            ${row('کباب کوبیده', '۱', '۳۵۰٬۰۰۰', 'نسیه')}
+            ${row('چای دو نفره', '۳', '۹۰٬۰۰۰', 'نقدی')}
+          </tbody>
+        </table>
+      </div>
+    </main>
+  </div>`;
+
+document.getElementById('dirs').innerHTML = dirs.map((d) => `
+  <section class="dir d-${d.id}">
+    <div class="dir-head">
+      <b>${d.name}</b>
+      <span class="tag">${d.tag}</span>
+      <span>${d.desc}</span>
+    </div>
+    <div class="swatches">${d.sw.map((c) => `<span class="sw" style="background:${c}"></span>`).join('')}</div>
+    ${screen()}
+    <div class="notes">
+      ${d.notes.map(([k, v]) => `<div><b>${k}:</b> ${v}</div>`).join('')}
+    </div>
+  </section>`).join('');
+</script>
+</body>
+</html>

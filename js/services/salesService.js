@@ -6,7 +6,36 @@ import * as db from '../core/db.js';
 import { getRecipe } from './recipeService.js';
 import { toBaseQty } from './inventoryService.js';
 import { validatePayments } from '../core/money.js';
-import { uid, num, todayJalali, nowTime, roundToman, normalize } from '../core/utils.js';
+import { uid, nextTs, num, todayJalali, nowTime, roundToman, normalize } from '../core/utils.js';
+
+/**
+ * پاک‌سازی و اعتبارسنجی تفکیک مبلغ کارت‌خوان بین دستگاه‌ها.
+ * جمع مبالغ دستگاه‌ها باید دقیقاً برابر مبلغ پرداختی کارت‌خوان باشد.
+ * @returns {Array<{id:string, name:string, amount:number}>}
+ */
+export function normalizeCardSplits(rawSplits, cardAmount) {
+  const card = roundToman(num(cardAmount, 0));
+  if (card <= 0 || !Array.isArray(rawSplits)) return [];
+  const byKey = new Map();
+  for (const raw of rawSplits) {
+    const name = String(raw?.name || '').trim();
+    const amount = roundToman(num(raw?.amount, 0));
+    if (amount <= 0) continue;
+    const id = String(raw?.id || '');
+    const key = id || `name:${name}`;
+    const cur = byKey.get(key) || { id, name: name || 'نامشخص', amount: 0 };
+    cur.amount += amount;
+    if (name) cur.name = name;
+    byKey.set(key, cur);
+  }
+  const splits = [...byKey.values()];
+  if (!splits.length) return [];
+  const sum = splits.reduce((a, b) => a + b.amount, 0);
+  if (Math.abs(sum - card) > 0.5) {
+    throw new Error(`جمع مبالغ کارت‌خوان‌ها (${fmtMoneyLocal(sum)}) با مبلغ پرداخت کارت‌خوان (${fmtMoneyLocal(card)}) برابر نیست`);
+  }
+  return splits;
+}
 
 /**
  * ثبت فروش
@@ -16,6 +45,7 @@ import { uid, num, todayJalali, nowTime, roundToman, normalize } from '../core/u
  *   discount?: number,
  *   payments: {cash?:number, card?:number, credit?:number},
  *   customer?: {name?:string, phone?:string},
+ *   cardSplits?: Array<{id?:string, name?:string, amount:number}>,
  *   note?: string
  * }} input
  * @returns {Promise<object>} سند فروش
@@ -99,13 +129,20 @@ export async function createSale(input) {
   const pay = validatePayments(total, input.payments || {});
   if (!pay.ok) throw new Error(pay.msg);
 
+  // تفکیک مبلغ کارت‌خوان بین چند دستگاه
+  const cardSplits = normalizeCardSplits(input.cardSplits, pay.card);
   const termName = String(input.cardTerminal?.name || '').trim();
+  let cardTerminal = null;
+  if (pay.card > 0) {
+    if (cardSplits.length === 1) cardTerminal = { id: cardSplits[0].id, name: cardSplits[0].name };
+    else if (cardSplits.length > 1) cardTerminal = { id: '', name: 'چند کارتخوان' };
+    else if (termName) cardTerminal = { id: String(input.cardTerminal.id || ''), name: termName };
+  }
   const sale = {
     id: uid('sale'),
     date, time: nowTime(), ts: Date.now(),
-    cardTerminal: pay.card > 0 && termName
-      ? { id: String(input.cardTerminal.id || ''), name: termName }
-      : null,
+    cardTerminal,
+    cardSplits,
     items, subtotal, discount, total,
     payments: { cash: pay.cash, card: pay.card, credit: pay.credit },
     cogs: roundToman(items.reduce((s, i) => s + i.cost, 0)),
@@ -131,25 +168,32 @@ export async function createSale(input) {
     seen.set(op.ing.id, cur);
   }
   for (const { ing, qty } of seen.values()) {
-    const newStock = num(ing.stock, 0) - qty;
+    // موجودی هرگز منفی نمی‌شود؛ اگر تمام شود صفر می‌ماند
+    const stockBefore = Math.max(0, num(ing.stock, 0));
+    const newStock = Math.max(0, Number((stockBefore - qty).toFixed(4)));
     const newWac = num(ing.wac, 0); // خروج، میانگین را تغییر نمی‌دهد
     const value = Math.round(qty * newWac);
     const updated = { ...ing, stock: newStock, wac: newWac, updatedAt: Date.now() };
+    delete updated.deficit;
     ops.push({ store: 'ingredients', value: updated });
     ops.push({
       store: 'movements',
       value: {
         id: uid('mv'), ingredientId: ing.id, type: 'out',
-        qty: -qty, date, time: sale.time, ts: Date.now(),
+        qty: -qty, date, time: sale.time, ts: nextTs(),
         refType: 'sale', refId: sale.id,
         note: `فروش ${sale.items.map((i) => i.foodName).join('، ').slice(0, 60)}`,
         value, stockAfter: newStock, wacAfter: Number(newWac.toFixed(4)),
+        clampedQty: Math.max(0, Number((qty - stockBefore).toFixed(4))),
       },
     });
-    if (newStock < 0) warnings.push(`موجودی «${ing.name}» منفی شد`);
+    if (qty > stockBefore + 1e-9) {
+      warnings.push(`موجودی «${ing.name}» کافی نبود؛ موجودی روی صفر ماند`);
+    }
   }
 
-  // ورود نقدی به صندوق (کارت‌خوان جداگانه ثبت می‌شود و وارد صندوق نمی‌شود)
+  // ورود فروش به صندوق: نقدی و کارت‌خوان هر دو به مانده صندوق اضافه می‌شوند
+  // (فروش نسیه فقط زمانی وارد صندوق می‌شود که طلب از مشتری دریافت شود)
   if (pay.cash > 0) {
     ops.push({
       store: 'cashEntries',
@@ -167,8 +211,10 @@ export async function createSale(input) {
       value: {
         id: uid('cash'), date, time: sale.time, ts: Date.now(),
         type: 'in', amount: pay.card, category: 'فروش کارت‌خوان',
-        description: `کارت‌خوان${termName ? ` ${termName}` : ''} — فروش ${sale.items.reduce((s, i) => s + i.qty, 0)} قلم`,
-        refType: 'saleCard', refId: sale.id, excludeFromCashbox: true,
+        description: `کارت‌خوان${cardSplits.length > 1
+          ? ` (${cardSplits.map((sp) => `${sp.name} ${fmtMoneyLocal(sp.amount)}`).join(' + ')})`
+          : (cardSplits[0]?.name ? ` ${cardSplits[0].name}` : (termName ? ` ${termName}` : ''))} — فروش ${sale.items.reduce((s, i) => s + i.qty, 0)} قلم`,
+        refType: 'saleCard', refId: sale.id,
       },
     });
   }
@@ -182,7 +228,18 @@ export async function createSale(input) {
  * دریافت طلب نسیه از مشتری
  * مبلغ دریافتی وارد صندوق می‌شود و طلب باقی‌مانده فروش کاهش می‌یابد
  */
-export async function receiveCredit({ saleId, amount, date = todayJalali(), note = '' }) {
+/** روش‌های دریافت طلب نسیه — همه در صندوق ثبت می‌شوند، تفاوت فقط در شکل ورود پول است */
+export const CREDIT_RECEIPT_METHODS = [
+  { value: 'cash', label: 'نقدی' },
+  { value: 'card', label: 'کارتخوان' },
+  { value: 'transfer', label: 'انتقال به حساب' },
+];
+
+export function receiptMethodLabel(method) {
+  return CREDIT_RECEIPT_METHODS.find((m) => m.value === method)?.label || 'نقدی';
+}
+
+export async function receiveCredit({ saleId, amount, date = todayJalali(), note = '', method = 'cash' }) {
   const sale = await db.get('sales', saleId);
   if (!sale) throw new Error('سند فروش یافت نشد');
   const remaining = roundToman(num(sale.creditRemaining, 0));
@@ -191,17 +248,25 @@ export async function receiveCredit({ saleId, amount, date = todayJalali(), note
   if (amt <= 0) throw new Error('مبلغ دریافتی باید بزرگ‌تر از صفر باشد');
   if (amt > remaining) throw new Error(`مبلغ دریافتی از طلب باقی‌مانده (${fmtMoneyLocal(remaining)}) بیشتر است`);
 
+  const m = CREDIT_RECEIPT_METHODS.some((x) => x.value === method) ? method : 'cash';
   const entry = {
     id: uid('cash'), date, time: nowTime(), ts: Date.now(),
     type: 'in', amount: amt,
     category: 'دریافت نسیه',
     description: `دریافت از ${sale.customer?.name?.trim() || 'مشتری'}${note ? ` — ${note}` : ''}`,
+    method: m,
+    methodLabel: receiptMethodLabel(m),
     refType: 'creditPayment', refId: sale.id,
+  };
+  const receipt = {
+    id: uid('cr'), cashEntryId: entry.id, date, time: entry.time, ts: entry.ts,
+    amount: amt, method: m, methodLabel: receiptMethodLabel(m), note: String(note || ''),
   };
   const after = {
     ...sale,
     creditRemaining: remaining - amt,
     received: roundToman(num(sale.received, 0)) + amt,
+    creditReceipts: [...(sale.creditReceipts || []), receipt],
     updatedAt: Date.now(),
   };
   await db.writeBatch([
@@ -210,9 +275,22 @@ export async function receiveCredit({ saleId, amount, date = todayJalali(), note
   ]);
   await db.logHistory({
     entity: 'sales', entityId: saleId, action: 'update',
-    before: sale, after, note: `دریافت طلب ${amt} تومان`,
+    before: sale, after, note: `دریافت طلب ${amt} تومان (${receipt.methodLabel})`,
   });
-  return { sale: after, entry };
+  return { sale: after, entry, receipt };
+}
+
+/** جمع دریافت‌های نسیه در یک بازه، به تفکیک روش دریافت */
+export async function creditReceiptsBreakdown(from, to) {
+  const entries = await db.getAll('cashEntries');
+  const rows = entries.filter((e) => e.category === 'دریافت نسیه' && e.date >= from && e.date <= to);
+  const out = { cash: 0, card: 0, transfer: 0, total: 0, count: rows.length };
+  for (const r of rows) {
+    const m = CREDIT_RECEIPT_METHODS.some((x) => x.value === r.method) ? r.method : 'cash';
+    out[m] = roundToman(out[m] + num(r.amount, 0));
+    out.total = roundToman(out.total + num(r.amount, 0));
+  }
+  return out;
 }
 
 /** فروش‌های دارای طلب باقی‌مانده */
@@ -283,7 +361,7 @@ export async function listCustomers() {
  * تسویه حساب مشتری: تقسیم مبلغ پرداختی روی طلب‌های قدیمی‌تر ( FIFO )
  * تا سقف طلب باقی‌مانده — با پرداخت کامل، حساب مشتری صفر می‌شود.
  */
-export async function settleCustomer({ key, amount, date = todayJalali(), note = '' }) {
+export async function settleCustomer({ key, amount, date = todayJalali(), note = '', method = 'cash' }) {
   const customers = await listCustomers();
   const customer = customers.find((c) => c.key === key);
   if (!customer) throw new Error('مشتری یافت نشد');
@@ -300,7 +378,7 @@ export async function settleCustomer({ key, amount, date = todayJalali(), note =
     const take = Math.min(left, num(s.creditRemaining, 0));
     if (take <= 0) continue;
     const r = await receiveCredit({
-      saleId: s.id, amount: take, date,
+      saleId: s.id, amount: take, date, method,
       note: note || `تسویه حساب${customer.name ? ` ${customer.name}` : ''}`,
     });
     results.push(r);
@@ -311,6 +389,9 @@ export async function settleCustomer({ key, amount, date = todayJalali(), note =
   return {
     customer,
     paid,
+    method: CREDIT_RECEIPT_METHODS.some((x) => x.value === method) ? method : 'cash',
+    methodLabel: receiptMethodLabel(method),
+    receipts: results.map((r) => r.receipt),
     settledSales: results.length,
     cleared: roundToman(totalCredit - paid) === 0,
     remainingCredit: roundToman(totalCredit - paid),
@@ -357,14 +438,15 @@ export async function deleteSale(id) {
   for (const [ingId, qtyBack] of byIng) {
     const ing = await db.get('ingredients', ingId);
     if (!ing) continue;
-    const newStock = num(ing.stock, 0) + qtyBack;
+    const newStock = Number((Math.max(0, num(ing.stock, 0)) + qtyBack).toFixed(4));
     const updated = { ...ing, stock: newStock, updatedAt: Date.now() };
+    delete updated.deficit;
     ops.push({ store: 'ingredients', value: updated });
     ops.push({
       store: 'movements',
       value: {
         id: uid('mv'), ingredientId: ingId, type: 'in',
-        qty: qtyBack, date: sale.date, time: nowTime(), ts: Date.now(),
+        qty: qtyBack, date: sale.date, time: nowTime(), ts: nextTs(),
         refType: 'saleReversal', refId: sale.id,
         note: `انصراف فروش ${sale.items.map((i) => i.foodName).join('، ').slice(0, 50)}`,
         value: Math.round(qtyBack * num(ing.wac, 0)),

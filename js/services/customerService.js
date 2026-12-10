@@ -134,16 +134,21 @@ export async function listMergedCustomers() {
     byName.set(normalizeName(r.name), r);
   }
   const usedIds = new Set();
+  const registryIds = new Set(registry.map((r) => r.id));
 
   const merged = fromSales.map((c) => {
     const p = normalizePhone(c.phone);
     const reg = (p && byPhone.get(p)) || byName.get(normalizeName(c.name)) || null;
     if (reg) usedIds.add(reg.id);
+    // customerId در سند فروش ممکن است به رکورد دفترچه‌ای اشاره کند که حذف شده؛
+    // چنین پیوند منسوخی را نادیده می‌گیریم تا «اشتراک» و «حذف» روی سطرهای
+    // مشتق‌شده از فروش درست کار کنند (و در صورت نیاز رکورد جدید ساخته شود).
+    const linkedId = c.customerId && registryIds.has(c.customerId) ? c.customerId : null;
     return {
       ...c,
       items: c.items || [],
       itemCount: c.itemCount || 0,
-      registryId: reg ? reg.id : c.customerId || null,
+      registryId: reg ? reg.id : linkedId,
       address: reg ? reg.address || '' : '',
       nationalId: reg ? reg.nationalId || '' : '',
       sub: reg ? reg.sub || null : null,
@@ -205,4 +210,21 @@ export function countActiveSubs(list, today = todayJalali()) {
     const st = subStatus(c.sub, today);
     return st === 'active' || st === 'soon';
   }).length;
+}
+
+/**
+ * حذف رکورد دفترچهٔ مشتری (نام/تلفن/نشانی/کدملی/اشتراک).
+ * اسناد فروش، فاکتورها و طلب نسیه هرگز حذف یا تغییر داده نمی‌شوند؛
+ * مشتری‌ای که فقط روی اسناد فروش ثبت شده (بدون رکورد دفترچه) قابل حذف نیست.
+ * @param {string} id شناسهٔ رکورد دفترچه
+ */
+export async function deleteCustomer(id) {
+  const all = await listRegistry();
+  const c = all.find((x) => x.id === id);
+  if (!c) throw new Error('مشتری در دفترچه یافت نشد (شاید قبلاً حذف شده باشد)');
+  await db.del('customers', id);
+  try {
+    await db.logHistory({ entity: 'customers', entityId: id, action: 'delete', before: c });
+  } catch { /* لاگ اختیاری است */ }
+  return { id, name: c.name };
 }

@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl" data-theme="light">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>میزینو — پیش‌نمایش سبک Bento Grid</title>
+<style>
+  @font-face {
+    font-family: 'Vazirmatn';
+    src: url('./fonts/Vazirmatn[wght].woff2') format('woff2-variations');
+    font-weight: 100 900;
+    font-display: swap;
+  }
+  :root {
+    --bg: #f3f4f2;
+    --surface: #ffffff;
+    --surface-2: #fbfbf9;
+    --text: #17231e;
+    --text-soft: #4f5f58;
+    --muted: #7c8b84;
+    --border: #e6e8e3;
+    --accent: #0f5a44;
+    --accent-2: #d4a017;
+    --good: #15803d;
+    --bad: #b42318;
+    --warn: #a36a00;
+    --radius: 18px;
+    --gap: 14px;
+    --shadow: 0 1px 2px rgba(16, 40, 30, .05), 0 8px 22px -18px rgba(16, 40, 30, .35);
+    color-scheme: light;
+  }
+  [data-theme='dark'] {
+    --bg: #0b1210;
+    --surface: #121b17;
+    --surface-2: #16211c;
+    --text: #e9f1ec;
+    --text-soft: #b3c5bc;
+    --muted: #8ea298;
+    --border: rgba(255, 255, 255, .07);
+    --accent: #1f7a5c;
+    --accent-2: #e0bc63;
+    --good: #6ddba0;
+    --bad: #ff9d90;
+    --warn: #e8c87c;
+    --shadow: inset 0 1px 0 rgba(255, 255, 255, .04), 0 18px 40px -30px #000;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 26px 22px 70px;
+    font-family: 'Vazirmatn', Tahoma, sans-serif;
+    background: var(--bg); color: var(--text); line-height: 1.7;
+    font-size: 14px;
+  }
+  .wrap { max-width: 1220px; margin: 0 auto; }
+
+  /* ---------- نوار بالای آزمایشگاه ---------- */
+  .labbar { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; flex-wrap: wrap; }
+  .labbar h1 { font-size: 20px; margin: 0; font-weight: 800; }
+  .labbar .sub { font-size: 12.5px; color: var(--muted); }
+  .labbar .sp { flex: 1; }
+  .tbtn {
+    font-family: inherit; font-size: 12px; font-weight: 700; cursor: pointer;
+    padding: 7px 14px; border-radius: 10px; border: 1px solid var(--border);
+    background: var(--surface); color: var(--text);
+  }
+  .tbtn.on { background: var(--accent); color: #fff; border-color: transparent; }
+  [data-theme='dark'] .tbtn.on { color: #06231a; }
+
+  /* ---------- صفحه نمونه ---------- */
+  .page { display: flex; gap: 18px; align-items: flex-start; }
+  .rail {
+    width: 208px; flex: none; position: sticky; top: 18px;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 22px;
+    padding: 16px 12px; box-shadow: var(--shadow);
+  }
+  .rail .brand { display: flex; gap: 10px; align-items: center; padding: 2px 6px 14px; }
+  .rail .brand img { width: 34px; height: 34px; border-radius: 10px; }
+  .rail .brand b { font-size: 13px; display: block; line-height: 1.4; }
+  .rail .brand span { font-size: 10px; color: var(--muted); }
+  .rail nav { display: flex; flex-direction: column; gap: 3px; }
+  .rail nav a {
+    display: flex; align-items: center; gap: 9px;
+    font-size: 12.5px; padding: 8px 10px; border-radius: 10px; color: var(--text-soft); text-decoration: none;
+  }
+  .rail nav a i { width: 14px; height: 14px; border-radius: 4px; background: currentColor; opacity: .35; flex: none; }
+  .rail nav a.active { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); font-weight: 800; }
+  .rail nav a.active i { opacity: 1; }
+  .rail .rail-foot { margin-top: 14px; font-size: 10.5px; color: var(--muted); padding: 0 8px; }
+
+  .canvas { flex: 1; min-width: 0; }
+
+  .head { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
+  .head h2 { font-size: 19px; margin: 0; font-weight: 800; letter-spacing: -.2px; }
+  .head .crumb { font-size: 11.5px; color: var(--muted); }
+  .head .sp { flex: 1; }
+  .chip { font-size: 11.5px; padding: 4px 12px; border-radius: 99px; background: var(--surface); border: 1px solid var(--border); color: var(--text-soft); }
+  .btn { font-family: inherit; font-size: 12.5px; font-weight: 700; padding: 8px 16px; border-radius: 11px; border: 1px solid transparent; cursor: pointer; }
+  .btn.primary { background: var(--accent); color: #fff; }
+  [data-theme='dark'] .btn.primary { color: #07231a; background: var(--accent-2); }
+  .btn.ghost { background: var(--surface); border-color: var(--border); color: var(--text); }
+
+  /* ---------- Bento grid (areas) ---------- */
+  .bento {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    grid-template-areas:
+      "hero hero hero hero hero profit profit profit cash cash cash cash"
+      "hero hero hero hero hero debt debt debt alerts alerts alerts alerts"
+      "chart chart chart chart chart chart chart chart alerts alerts alerts alerts"
+      "chart chart chart chart chart chart chart chart bars bars bars bars"
+      "sales sales sales sales sales sales sales sales inv inv inv inv"
+      "sales sales sales sales sales sales sales sales inv inv inv inv"
+      "foot foot foot foot foot foot foot foot foot foot foot foot";
+    grid-template-rows: repeat(6, 96px) 56px;
+    gap: var(--gap);
+  }
+  .a-hero { grid-area: hero; }
+  .a-profit { grid-area: profit; }
+  .a-cash { grid-area: cash; }
+  .a-debt { grid-area: debt; }
+  .a-alerts { grid-area: alerts; }
+  .a-chart { grid-area: chart; }
+  .a-bars { grid-area: bars; }
+  .a-sales { grid-area: sales; }
+  .a-inv { grid-area: inv; }
+  .a-foot { grid-area: foot; }
+
+  .tile {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    padding: 16px 18px;
+    min-width: 0; overflow: hidden;
+    display: flex; flex-direction: column;
+    transition: transform .16s ease, box-shadow .16s ease;
+  }
+  .tile:hover { transform: translateY(-2px); }
+  .tile.hero {
+    background: linear-gradient(145deg, #0f5a44 0%, #0b3f30 60%, #0a3529 100%);
+    color: #eaf5ef; border-color: transparent;
+  }
+  [data-theme='dark'] .tile.hero {
+    background: linear-gradient(145deg, #14342a 0%, #0f2a21 60%, #0b1f19 100%);
+    border: 1px solid rgba(224, 188, 99, .25);
+  }
+  .t-head { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; color: var(--text-soft); }
+  .tile.hero .t-head { color: #b9d6c8; }
+  .t-head .sp { flex: 1; }
+  .t-head .hint { font-size: 10.5px; font-weight: 600; opacity: .75; }
+  .big { font-size: 30px; font-weight: 800; letter-spacing: -.6px; margin-top: 6px; font-variant-numeric: tabular-nums; }
+  .big small { font-size: 11.5px; font-weight: 600; opacity: .7; margin-inline-start: 4px; }
+  .sub { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .delta { font-size: 11px; font-weight: 700; margin-top: auto; }
+  .delta.up { color: var(--good); }
+  .delta.down { color: var(--bad); }
+  .tile.hero .delta.up { color: #9ff0c2; }
+  .tile.hero .sub { color: #a9c9ba; }
+
+  .spark { margin-top: auto; }
+  .spark svg { display: block; width: 100%; height: 46px; }
+
+  .bars { display: flex; flex-direction: column; gap: 9px; margin-top: 10px; overflow: hidden; }
+  .bar-row { display: grid; grid-template-columns: 1fr auto; gap: 6px; font-size: 11.5px; }
+  .bar-row .name { color: var(--text-soft); }
+  .bar-track { grid-column: 1 / -1; height: 6px; border-radius: 99px; background: color-mix(in srgb, var(--muted) 18%, transparent); overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 55%, var(--accent-2))); }
+  [data-theme='dark'] .bar-fill { background: linear-gradient(90deg, #2f8b68, var(--accent-2)); }
+
+  .alert-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+  .alert-item { display: flex; align-items: center; gap: 8px; font-size: 11.5px; padding: 7px 10px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border); }
+  .alert-item b { font-weight: 800; }
+  .alert-item .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); flex: none; }
+  .alert-item.bad .dot { background: var(--bad); }
+
+  table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+  th { font-size: 10.5px; font-weight: 700; color: var(--muted); text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+  td { padding: 7px 8px; border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent); font-variant-numeric: tabular-nums; }
+  tr:last-child td { border-bottom: none; }
+  .pill { font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 99px; background: color-mix(in srgb, var(--good) 14%, transparent); color: var(--good); }
+  .pill.credit { background: color-mix(in srgb, var(--accent-2) 20%, transparent); color: var(--warn); }
+
+  .mini-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: auto; padding-top: 10px; }
+  .mini-actions button { flex: 1; font-family: inherit; font-size: 11.5px; font-weight: 700; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); cursor: pointer; }
+
+  @media (max-width: 1120px) {
+    .rail { display: none; }
+    .bento {
+      grid-template-columns: repeat(8, minmax(0, 1fr));
+      grid-template-areas:
+        "hero hero hero hero profit profit profit profit"
+        "hero hero hero hero cash cash cash cash"
+        "debt debt debt debt alerts alerts alerts alerts"
+        "alerts alerts alerts alerts alerts alerts alerts alerts"
+        "chart chart chart chart chart chart chart chart"
+        "chart chart chart chart chart chart chart chart"
+        "bars bars bars bars bars bars bars bars"
+        "sales sales sales sales sales sales sales sales"
+        "sales sales sales sales sales sales sales sales"
+        "inv inv inv inv inv inv inv inv"
+        "foot foot foot foot foot foot foot foot";
+      grid-template-rows: repeat(10, 96px) 56px;
+    }
+  }
+  @media (max-width: 760px) {
+    body { padding: 18px 14px 48px; }
+    .bento {
+      grid-template-columns: 1fr;
+      grid-template-areas: "hero" "profit" "cash" "debt" "alerts" "chart" "bars" "sales" "inv" "foot";
+      grid-template-rows: none;
+      grid-auto-rows: auto;
+      gap: 12px;
+    }
+    .a-hero { min-height: 196px; }
+    .a-chart { min-height: 190px; }
+    .a-alerts, .a-sales, .a-inv { min-height: 172px; }
+    .a-foot { min-height: 48px; }
+    .big { font-size: 24px; }
+  }
+
+  /* ---------- توضیحات ---------- */
+  .notes { margin-top: 30px; display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
+  .note { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 16px 18px; box-shadow: var(--shadow); }
+  .note h3 { font-size: 13.5px; margin: 0 0 8px; }
+  .note ul { margin: 0; padding-inline-start: 16px; font-size: 12.3px; color: var(--text-soft); }
+  .note li { margin-bottom: 5px; }
+  .ok { color: var(--good); font-weight: 700; }
+  .no { color: var(--bad); font-weight: 700; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="labbar">
+    <h1>Bento Grid — پیش‌نمایش زنده</h1>
+    <span class="sub">۱۲ ستون، فاصله ۱۴px، کارت‌های یک‌شعاع؛ اندازه کارت = اهمیت داده</span>
+    <span class="sp"></span>
+    <button class="tbtn on" data-set="light" type="button">روشن</button>
+    <button class="tbtn" data-set="dark" type="button">تیره</button>
+  </div>
+
+  <div class="page">
+    <aside class="rail">
+      <div class="brand">
+        <img src="./icons/logo.png" alt="" />
+        <div><b>صبحانه‌سرای آفتاب</b><span>مدیریت هوشمند</span></div>
+      </div>
+      <nav>
+        <a class="active"><i></i>داشبورد</a>
+        <a><i></i>ثبت فروش</a>
+        <a><i></i>مدیریت منو</a>
+        <a><i></i>انبار</a>
+        <a><i></i>صندوق</a>
+        <a><i></i>گزارش‌ها</a>
+        <a><i></i>پرسنل</a>
+        <a><i></i>شرکا</a>
+      </nav>
+      <div class="rail-foot">نسخه ۲.۰ — سبک Bento</div>
+    </aside>
+
+    <div class="canvas">
+      <div class="head">
+        <div>
+          <h2>داشبورد</h2>
+          <div class="crumb">خانه / داشبورد</div>
+        </div>
+        <span class="sp"></span>
+        <span class="chip">۳ آذر ۱۴۰۵ — ۱۰:۴۲</span>
+        <button class="btn ghost" type="button">گزارش روز</button>
+        <button class="btn primary" type="button">ثبت فروش</button>
+      </div>
+
+      <div class="bento">
+        <!-- قهرمان: فروش امروز -->
+        <div class="tile hero a-hero">
+          <div class="t-head">فروش امروز<span class="sp"></span><span class="hint">۱۲ سند</span></div>
+          <div class="big">۱۲٬۴۵۰٬۰۰۰<small>تومان</small></div>
+          <div class="sub">نقدی ۷٬۹۰۰٬۰۰۰ • کارت‌خوان ۳٬۸۵۰٬۰۰۰ • نسیه ۷۰۰٬۰۰۰</div>
+          <div class="spark">
+            <svg viewBox="0 0 300 46" preserveAspectRatio="none">
+              <defs>
+                <linearGradient id="g1" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#ffffff" stop-opacity=".38" />
+                  <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+                </linearGradient>
+              </defs>
+              <path d="M0,34 L25,30 L50,32 L75,24 L100,26 L125,18 L150,21 L175,12 L200,16 L225,10 L250,13 L275,7 L300,9 L300,46 L0,46 Z" fill="url(#g1)" />
+              <path d="M0,34 L25,30 L50,32 L75,24 L100,26 L125,18 L150,21 L175,12 L200,16 L225,10 L250,13 L275,7 L300,9" fill="none" stroke="#ffffff" stroke-opacity=".9" stroke-width="2" stroke-linejoin="round" />
+            </svg>
+          </div>
+          <div class="delta up">▲ ۸٪ بیشتر از دیروز — میانگین هر سند ۱٬۰۳۷٬۵۰۰ تومان</div>
+        </div>
+
+        <!-- KPI کوچک -->
+        <div class="tile a-profit">
+          <div class="t-head">سود خالص</div>
+          <div class="big">۳٬۹۸۰٬۰۰۰<small>تومان</small></div>
+          <div class="delta up">▲ ۵٪ — حاشیه ۳۲٪</div>
+        </div>
+        <div class="tile a-cash">
+          <div class="t-head">مانده صندوق</div>
+          <div class="big">۸۲٬۳۰۰٬۰۰۰<small>تومان</small></div>
+          <div class="delta down">▼ ۲٬۱۰۰٬۰۰۰ خروج امروز</div>
+        </div>
+
+        <!-- نمودار ۱۴ روزه -->
+        <div class="tile a-chart">
+          <div class="t-head">فروش ۱۴ روز اخیر<span class="sp"></span><span class="hint">میانگین ۹٬۸۰۰٬۰۰۰</span></div>
+          <svg viewBox="0 0 640 150" style="width:100%;height:100%;margin-top:6px">
+            <g stroke="currentColor" stroke-opacity=".08">
+              <line x1="0" y1="30" x2="640" y2="30" /><line x1="0" y1="70" x2="640" y2="70" /><line x1="0" y1="110" x2="640" y2="110" />
+            </g>
+            <defs>
+              <linearGradient id="g2" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#0f5a44" stop-opacity=".28" />
+                <stop offset="100%" stop-color="#0f5a44" stop-opacity="0" />
+              </linearGradient>
+            </defs>
+            <path d="M0,104 L49,92 L98,96 L147,78 L196,84 L245,60 L294,68 L343,44 L392,58 L441,36 L490,44 L539,26 L588,34 L640,20 L640,150 L0,150 Z" fill="url(#g2)" />
+            <path d="M0,104 L49,92 L98,96 L147,78 L196,84 L245,60 L294,68 L343,44 L392,58 L441,36 L490,44 L539,26 L588,34 L640,20" fill="none" stroke="#0f5a44" stroke-width="2.5" stroke-linejoin="round" />
+            <circle cx="640" cy="20" r="4.5" fill="#0f5a44" />
+          </svg>
+        </div>
+
+        <!-- پرفروش‌ترین -->
+        <div class="tile a-bars">
+          <div class="t-head">پرفروش‌ترین‌ها<span class="sp"></span><span class="hint">امروز</span></div>
+          <div class="bars">
+            <div class="bar-row"><span class="name">املت ویژه</span><span>۱۸ پرس</span><span class="bar-track"><span class="bar-fill" style="width:92%"></span></span></div>
+            <div class="bar-row"><span class="name">کباب کوبیده</span><span>۱۲ پرس</span><span class="bar-track"><span class="bar-fill" style="width:66%"></span></span></div>
+            <div class="bar-row"><span class="name">چای دو نفره</span><span>۳۴ پرس</span><span class="bar-track"><span class="bar-fill" style="width:48%"></span></span></div>
+            <div class="bar-row"><span class="name">عدسی</span><span>۹ پرس</span><span class="bar-track"><span class="bar-fill" style="width:30%"></span></span></div>
+          </div>
+        </div>
+
+        <!-- طلب نسیه -->
+        <div class="tile a-debt">
+          <div class="t-head">طلب نسیه</div>
+          <div class="big">۵۴۰٬۰۰۰<small>تومان</small></div>
+          <div class="sub">۷ مشتری — قدیمی‌ترین ۹ روز</div>
+          <div class="mini-actions"><button type="button">دریافت طلب</button></div>
+        </div>
+
+        <!-- هشدارها -->
+        <div class="tile a-alerts">
+          <div class="t-head">هشدارها<span class="sp"></span><span class="hint">۴ مورد</span></div>
+          <div class="alert-list">
+            <div class="alert-item bad"><span class="dot"></span><span><b>پنیر</b> — زیر حد بحرانی (۰ از ۲ کیلو)</span></div>
+            <div class="alert-item"><span class="dot"></span><span><b>شیر</b> — انقضا تا ۲ روز آینده</span></div>
+            <div class="alert-item bad"><span class="dot"></span><span><b>ضایعات امروز</b> — ۱۳۲٬۰۰۰ تومان (۳ پرس)</span></div>
+            <div class="alert-item"><span class="dot"></span><span><b>حقوق آذر</b> — پرداخت نشده</span></div>
+          </div>
+        </div>
+
+        <!-- آخرین فروش‌ها -->
+        <div class="tile a-sales">
+          <div class="t-head">آخرین فروش‌ها<span class="sp"></span><span class="hint">مشاهده همه</span></div>
+          <table>
+            <thead><tr><th>غذا</th><th>تعداد</th><th>مبلغ</th><th>پرداخت</th></tr></thead>
+            <tbody>
+              <tr><td>املت ویژه</td><td>۲</td><td>۲۴۰٬۰۰۰</td><td><span class="pill">نقدی</span></td></tr>
+              <tr><td>کباب کوبیده</td><td>۱</td><td>۳۵۰٬۰۰۰</td><td><span class="pill credit">نسیه</span></td></tr>
+              <tr><td>چای دو نفره</td><td>۳</td><td>۹۰٬۰۰۰</td><td><span class="pill">کارت‌خوان</span></td></tr>
+              <tr><td>عدسی</td><td>۲</td><td>۱۶۰٬۰۰۰</td><td><span class="pill">نقدی</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- انبار -->
+        <div class="tile a-inv">
+          <div class="t-head">ارزش موجودی انبار<span class="sp"></span><span class="hint">۴۲ قلم</span></div>
+          <div class="big">۱۹٬۷۰۰٬۰۰۰<small>تومان</small></div>
+          <div class="sub">۷ قلم زیر حد بحرانی • ۳ قلم نزدیک انقضا</div>
+          <div class="mini-actions">
+            <button type="button">لیست خرید</button>
+            <button type="button">شمارش</button>
+          </div>
+        </div>
+
+        <!-- نوار پایانی -->
+        <div class="tile a-foot" style="padding:14px 18px">
+          <div class="t-head" style="font-weight:600">
+            <span>امروز ۲۴ سند فروش ثبت شده — میانگین سبد ۱٬۰۳۷٬۵۰۰ تومان</span>
+            <span class="sp"></span>
+            <span class="hint">آخرین به‌روزرسانی: ۱۰:۴۲</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="notes">
+    <div class="note">
+      <h3>چرا Bento برای این اپ جواب می‌دهد</h3>
+      <ul>
+        <li><span class="ok">✓</span> داشبورد و گزارش‌ها داده‌های ناهمگون دارند؛ اندازه کارت = اهمیت، بدون منوی اضافه.</li>
+        <li><span class="ok">✓</span> موبایل‌پسند: در عرض کم، کارت‌ها یکی‌یکی زیر هم می‌آیند بدون بازنویسی چیدمان.</li>
+        <li><span class="ok">✓</span> تم روشن/تیره و چاپ را ساده نگه می‌دارد (همان کارت با توکن رنگ).</li>
+        <li><span class="ok">✓</span> جای رشد: هر قابلیت جدید = یک کاشی، بدون به‌هم‌ریختن صفحه.</li>
+      </ul>
+    </div>
+    <div class="note">
+      <h3>کجا Bento را نبریم</h3>
+      <ul>
+        <li><span class="no">✗</span> جدول‌های پرردیف (فروش‌ها، خریدها، انبار، فاکتورها): چیدمان جدولی بماند.</li>
+        <li><span class="no">✗</span> فرم‌های ثبت و مودال‌ها: ستون‌بندی فرم، نه کاشی.</li>
+        <li><span class="no">✗</span> PDF و چاپ A4: بدون کارت و سایه، فقط جدول تمیز.</li>
+        <li><span class="no">✗</span> صفحه فروش (POS): کاشی‌های غذا خوب است، ولی سبد خرید باید ستون ثابت بماند.</li>
+      </ul>
+    </div>
+    <div class="note">
+      <h3>قواعد اجرایی</h3>
+      <ul>
+        <li>گرید ۱۲ ستون، فاصله ۱۴px، ارتفاع پایه ۹۲px؛ اسپن‌ها: ۳ / ۴ / ۵ / ۶ / ۸ / ۱۲.</li>
+        <li>حداکثر ۲ سطح «قهرمان» در یک صفحه (کاشی تیره)؛ بقیه روشن — رنگی‌کردن همه کارت‌ها ظاهر را ارزان می‌کند.</li>
+        <li>هر کاشی فقط یک عدد اصلی + حداکثر دو خط توضیح؛ جزئیات در مودال.</li>
+        <li>در ≤۱۰۸۰px گرید ۸ ستون، در ≤۷۲۰px گرید ۴ ستون و همه کارت‌ها تمام‌عرض.</li>
+        <li>حاشیه‌ها یکدست: ۱۸px داخلی، شعاع ۱۸px، یک سایه.</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<script>
+  document.querySelectorAll('.tbtn').forEach((b) => b.addEventListener('click', () => {
+    document.documentElement.dataset.theme = b.dataset.set;
+    document.querySelectorAll('.tbtn').forEach((x) => x.classList.toggle('on', x === b));
+  }));
+</script>
+</body>
+</html>

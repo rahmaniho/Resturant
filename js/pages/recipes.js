@@ -36,7 +36,6 @@ export async function render(root) {
         <button class="btn btn-gold" id="btn-new" type="button">${icon('plus')} رسپی جدید</button>
       </div>
 
-      <div class="alert info mb-16">${icon('info')}<div>با ثبت رسپی، بهای تمام‌شده غذا به‌صورت خودکار از بهای میانگین موزون مواد محاسبه می‌شود و پس از هر فروش، مواد اولیه از انبار کسر خواهد شد.</div></div>
 
       <div class="card" id="list"></div>
     </div>`;

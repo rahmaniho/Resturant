@@ -83,6 +83,20 @@ export async function render(root) {
         </div>
 
         <div class="card">
+          <div class="card-title">${icon('chart')} هدف فروش روزانه</div>
+          <div class="form-grid">
+            <div class="field" style="grid-column:1/-1">
+              <label for="set-goal">هدف فروش هر روز (تومان)</label>
+              <input class="input num" id="set-goal" dir="ltr" value="${s.dailySalesGoal ? fmtMoney(s.dailySalesGoal) : ''}" placeholder="۱۰٬۰۰۰٬۰۰۰" inputmode="decimal" />
+              <span class="hint">رینگ پیشرفت روزانه روی داشبورد با این مبلغ پر می‌شود. خالی یا صفر = بدون رینگ</span>
+            </div>
+          </div>
+          <div class="flex mt-16">
+            <button class="btn btn-primary" id="save-goal" type="button">ذخیره هدف</button>
+          </div>
+        </div>
+
+        <div class="card">
           <div class="card-title">${icon('wallet')} صندوق</div>
           <div class="form-grid">
             <div class="field">
@@ -98,6 +112,7 @@ export async function render(root) {
           <div class="flex mt-16">
             <button class="btn btn-primary" id="save-cash" type="button">ذخیره و ثبت</button>
             <label class="checkbox-row"><input type="checkbox" id="set-recurring" ${s.recurringAuto ? 'checked' : ''} /> ایجاد خودکار هزینه‌های دوره‌ای هنگام باز شدن برنامه</label>
+            <label class="checkbox-row"><input type="checkbox" id="set-backup-auto" ${s.backupAutoWeekly !== false ? 'checked' : ''} /> پشتیبان‌گیری خودکار هفتگی (دانلود فایل پشتیبان، هنگام باز شدن برنامه هر ۷ روز)</label>
           </div>
         </div>
       </div>
@@ -134,9 +149,6 @@ export async function render(root) {
           <button class="btn btn-outline" id="btn-history" type="button">${icon('eye')} تاریخچه تغییرات (${toFa(ctx.history.length)})</button>
           <button class="btn btn-danger-outline btn-outline" id="btn-reset-settings" type="button">بازنشانی تنظیمات</button>
         </div>
-        <div class="alert info mt-16">${icon('info')}<div>
-          ذخیره‌سازی داده‌ها: <b>IndexedDB</b> • تنظیمات: <b>LocalStorage</b> • اجرا: وب‌اپلیکیشن استاتیک (قابل انتشار روی GitHub Pages)
-        </div></div>
       </div>
 
       <div class="card mt-16" id="history-card">
@@ -186,11 +198,18 @@ export async function render(root) {
     await render(document.getElementById('page'));
   });
 
+  root.querySelector('#save-goal')?.addEventListener('click', () => {
+    const goal = Math.max(0, Math.round(num(root.querySelector('#set-goal').value, 0)));
+    saveSettings({ dailySalesGoal: goal });
+    toast(goal ? 'هدف فروش روزانه ذخیره شد' : 'هدف فروش روزانه حذف شد');
+    render(root);
+  });
+
   root.querySelector('#save-cash').addEventListener('click', async () => {
     try {
       const amount = Math.round(num(root.querySelector('#set-cash').value, 0));
       if (amount < 0) throw new Error('مبلغ نمی‌تواند منفی باشد');
-      saveSettings({ initialCash: amount, recurringAuto: root.querySelector('#set-recurring').checked });
+      saveSettings({ initialCash: amount, recurringAuto: root.querySelector('#set-recurring').checked, backupAutoWeekly: root.querySelector('#set-backup-auto').checked });
       const entry = await ensureInitialCash();
       toast(entry ? 'موجودی ابتدای صندوق ثبت شد' : 'تنظیمات صندوق ذخیره شد');
       await render(root);

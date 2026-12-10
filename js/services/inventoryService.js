@@ -4,7 +4,7 @@
 
 import * as db from '../core/db.js';
 import { wacIn, wacOut, wacReverse } from '../core/money.js';
-import { uid, num, normalize, todayJalali, nowTime, addDaysJalali, isValidJalali, roundToman } from '../core/utils.js';
+import { uid, nextTs, num, normalize, todayJalali, nowTime, addDaysJalali, isValidJalali, roundToman } from '../core/utils.js';
 
 export const BASE_UNITS = ['گرم', 'میلی‌لیتر', 'عدد', 'کیلوگرم', 'لیتر'];
 /** عوامل تبدیل نسبت به واحد پایه (کیلوگرم→گرم ۱۰۰۰ و…) — در لایه انتخاب واحد استفاده می‌شود */
@@ -46,14 +46,46 @@ export function unitsFor(ingredient) {
 async function joinIngredientName(items) {
   const ings = await db.getAll('ingredients');
   const map = new Map(ings.map((i) => [i.id, i]));
-  return items.map((m) => ({ ...m, ingredientName: map.get(m.ingredientId)?.name || '—', baseUnit: map.get(m.ingredientId)?.baseUnit || '' }));
+  return items.map((m) => {
+    const ing = map.get(m.ingredientId);
+    return {
+      ...m,
+      ingredientName: ing?.name || m.foodName || '—',
+      baseUnit: ing?.baseUnit || (m.kind === 'food' ? 'پرس' : ''),
+    };
+  });
 }
 
 /* ---------- مواد اولیه ---------- */
 
 export async function listIngredients() {
   const all = await db.getAll('ingredients');
-  return all.sort((a, b) => a.name.localeCompare(b.name, 'fa'));
+  return all
+    .map((i) => {
+      const { deficit, ...rest } = i; // فیلد کسری دیگر وجود ندارد
+      return { ...rest, stock: Math.max(0, num(i.stock, 0)) };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name, 'fa'));
+}
+
+/**
+ * پاک‌سازی یک‌باره: موجودی منفی به صفر تبدیل می‌شود و فیلد قدیمی «deficit» حذف می‌گردد.
+ */
+export async function ensureNoNegativeStock() {
+  const all = await db.getAll('ingredients');
+  const ops = [];
+  let fixed = 0;
+  for (const i of all) {
+    const needsClamp = num(i.stock, 0) < 0;
+    const hasDeficit = Object.prototype.hasOwnProperty.call(i, 'deficit');
+    if (!needsClamp && !hasDeficit) continue;
+    const next = { ...i, stock: Math.max(0, num(i.stock, 0)), updatedAt: Date.now() };
+    delete next.deficit;
+    ops.push({ store: 'ingredients', value: next });
+    if (needsClamp) fixed += 1;
+  }
+  if (ops.length) await db.writeBatch(ops);
+  return fixed;
 }
 
 export async function addIngredient({ name, baseUnit, units = [], minStock = 0, expiryDate = null, notes = '' }) {
@@ -208,32 +240,37 @@ async function applyMovement({ ingredientId, type, signedQty, date, time, refTyp
   const ing = await db.get('ingredients', ingredientId);
   if (!ing) throw new Error('ماده اولیه یافت نشد');
   const qty = num(signedQty, 0);
-  let state = { stock: num(ing.stock, 0), wac: num(ing.wac, 0) };
+  const base = { stock: Math.max(0, num(ing.stock, 0)), wac: num(ing.wac, 0) };
   let val = value;
+  let clamped = 0;
 
   if (qty > 0) {
     // ورود: unitCost (تومان هر واحد پایه) یا value کل
     const inValue = val != null ? num(val, 0) : num(unitCost, 0) * qty;
-    state = wacIn(state, qty, inValue);
+    const state = wacIn(base, qty, inValue);
+    ing.stock = state.stock;
+    ing.wac = state.wac;
     val = inValue;
   } else if (qty < 0) {
-    const out = wacOut(state, qty);
-    state = { stock: out.stock, wac: out.wac };
+    const out = wacOut(base, qty);
+    // موجودی هرگز منفی نمی‌شود؛ اگر بیشتر از موجودی مصرف شود، صفر می‌ماند
+    clamped = Math.max(0, Number((-out.stock).toFixed(4)));
+    ing.stock = Math.max(0, Number(out.stock.toFixed(4)));
+    ing.wac = out.wac;
     val = out.value;
   }
-
-  ing.stock = state.stock;
-  ing.wac = state.wac;
+  delete ing.deficit;
   ing.updatedAt = Date.now();
 
   const mv = {
     id: uid('mv'), ingredientId, type,
     qty, date, time: time || nowTime(),
-    ts: Date.now(), refType, refId,
+    ts: nextTs(), refType, refId,
     note: String(note || ''),
     value: Math.round(num(val, 0)),
     stockAfter: ing.stock,
     wacAfter: Number(ing.wac.toFixed(4)),
+    clampedQty: clamped,
   };
   await db.writeBatch([
     { store: 'ingredients', value: ing },
@@ -270,8 +307,11 @@ export async function manualOut({ ingredientId, qty, unit = null, date = todayJa
     note: note || `خروج دستی ${fmtQtyLocal(q)} ${unit || ing.baseUnit}`,
   });
   await db.logHistory({ entity: 'movements', entityId: r.movement.id, action: 'create', after: r.movement, note: 'خروج دستی' });
-  if (r.ingredient.stock < 0) {
-    return { ...r, warn: `موجودی «${ing.name}» منفی شد (${fmtQtyLocal(r.ingredient.stock)} ${ing.baseUnit})` };
+  if (r.movement.clampedQty > 0) {
+    return {
+      ...r,
+      warn: `موجودی «${ing.name}» کافی نبود؛ موجودی روی صفر ماند`,
+    };
   }
   return r;
 }
@@ -288,7 +328,108 @@ export async function recordWaste({ ingredientId, qty, unit = null, reason = '',
     note: reason || 'ضایعات',
   });
   await db.logHistory({ entity: 'movements', entityId: r.movement.id, action: 'create', after: r.movement, note: 'ضایعات' });
+  if (r.movement.clampedQty > 0) {
+    return {
+      ...r,
+      warn: `موجودی «${ing.name}» کافی نبود؛ موجودی روی صفر ماند`,
+    };
+  }
   return r;
+}
+
+/**
+ * ثبت ضایعات «غذای پخته‌شده» (غیرقابل فروش).
+ * ارزش ضایعات از بهای رسپی همان غذا × تعداد پرس محاسبه می‌شود و در سود و زیان لحاظ می‌گردد.
+ * @param {object} cfg {foodId, qty, unitCost?, reason?, date?, deductIngredients?}
+ *   unitCost: بهای هر پرس (اختیاری؛ پیش‌فرض از رسپی)
+ *   deductIngredients: اگر روشن باشد، مواد اولیه همان تعداد پرس از انبار کسر می‌شود
+ */
+export async function recordFoodWaste({
+  foodId, qty = 1, unitCost = null, reason = '', date = todayJalali(), deductIngredients = false,
+}) {
+  const food = await db.get('foods', foodId);
+  if (!food) throw new Error('غذا یافت نشد');
+  const q = num(qty, 0);
+  if (q <= 0) throw new Error('تعداد پرس باید بزرگ‌تر از صفر باشد');
+
+  const { foodCost } = await import('./recipeService.js');
+  const info = await foodCost(foodId);
+  const perPortion = unitCost != null && unitCost !== ''
+    ? roundToman(num(unitCost, 0))
+    : roundToman(info.cost);
+  if (perPortion < 0) throw new Error('بهای هر پرس نمی‌تواند منفی باشد');
+  const totalValue = roundToman(perPortion * q);
+
+  const mv = {
+    id: uid('mv'),
+    ingredientId: null,
+    kind: 'food',
+    foodId,
+    foodName: food.name,
+    type: 'waste',
+    qty: -q,
+    portions: q,
+    date,
+    time: nowTime(),
+    ts: nextTs(),
+    refType: 'foodWaste',
+    refId: '',
+    note: String(reason || '').trim() || `ضایعات ${food.name}`,
+    value: -totalValue,
+    perPortion,
+    stockAfter: null,
+    wacAfter: null,
+  };
+
+  const ops = [{ store: 'movements', value: mv }];
+
+  // اختیاری: کسر مواد اولیه رسپی از انبار (وقتی هنوز کسر نشده است)
+  if (deductIngredients && info.hasRecipe && info.lines.length) {
+    for (const line of info.lines) {
+      const ing = await db.get('ingredients', line.ingredientId);
+      if (!ing) continue;
+      const baseQty = Number((line.baseQty * q).toFixed(4));
+      if (baseQty <= 0) continue;
+      const out = wacOut({ stock: num(ing.stock, 0), wac: num(ing.wac, 0) }, -baseQty);
+      const stockAfter = Math.max(0, Number(out.stock.toFixed(4)));
+      ops.push({ store: 'ingredients', value: { ...ing, stock: stockAfter, wac: out.wac, updatedAt: Date.now() } });
+      ops.push({
+        store: 'movements',
+        value: {
+          id: uid('mv'), ingredientId: ing.id, type: 'out',
+          qty: -baseQty, date, time: mv.time, ts: nextTs(),
+          refType: 'foodWaste', refId: mv.id,
+          note: `مواد مصرفی ضایعات ${food.name}`,
+          value: out.value, stockAfter,
+          wacAfter: Number(out.wac.toFixed(4)),
+          clampedQty: Math.max(0, Number((-out.stock).toFixed(4))),
+        },
+      });
+    }
+  }
+
+  await db.writeBatch(ops);
+  await db.logHistory({ entity: 'movements', entityId: mv.id, action: 'create', after: mv, note: 'ضایعات غذای پخته‌شده' });
+  return { movement: mv, perPortion, total: totalValue, hasRecipe: info.hasRecipe, warnings: info.warnings };
+}
+
+/** حذف سند ضایعات غذا (و برگرداندن مواد اولیهای که با آن کسر شده بود) */
+export async function deleteFoodWaste(id) {
+  const mv = await db.get('movements', id);
+  if (!mv || mv.type !== 'waste' || mv.kind !== 'food') throw new Error('سند ضایعات غذا یافت نشد');
+  const ops = [{ store: 'movements', delete: id }];
+  const children = (await db.getAll('movements')).filter((m) => m.refType === 'foodWaste' && m.refId === id);
+  for (const ch of children) {
+    const ing = await db.get('ingredients', ch.ingredientId);
+    if (ing) {
+      const back = wacIn({ stock: num(ing.stock, 0), wac: num(ing.wac, 0) }, Math.abs(num(ch.qty, 0)), Math.abs(num(ch.value, 0)));
+      ops.push({ store: 'ingredients', value: { ...ing, stock: back.stock, wac: back.wac, updatedAt: Date.now() } });
+    }
+    ops.push({ store: 'movements', delete: ch.id });
+  }
+  await db.writeBatch(ops);
+  await db.logHistory({ entity: 'movements', entityId: id, action: 'delete', before: mv, note: 'حذف ضایعات غذا' });
+  return true;
 }
 
 /** شمارش واقعی و اعمال اختلاف */
@@ -298,8 +439,8 @@ export async function applyCount({ date = todayJalali(), items = [], note = '' }
   for (const it of items) {
     const ing = await db.get('ingredients', it.ingredientId);
     if (!ing) continue;
-    const countQty = num(it.countQty, 0);
-    const sys = num(ing.stock, 0);
+    const countQty = Math.max(0, num(it.countQty, 0));
+    const sys = Math.max(0, num(ing.stock, 0));
     const diff = Number((countQty - sys).toFixed(3));
     if (Math.abs(diff) < 1e-9) continue;
     const r = await applyMovement({
@@ -323,9 +464,12 @@ export async function applyCount({ date = todayJalali(), items = [], note = '' }
 export async function reversePurchaseLine(ingredientId, qtyBase, lineTotal) {
   const ing = await db.get('ingredients', ingredientId);
   if (!ing) return null;
-  const state = wacReverse({ stock: num(ing.stock, 0), wac: num(ing.wac, 0) }, qtyBase, lineTotal);
-  ing.stock = state.stock;
+  const qty = Math.abs(num(qtyBase, 0));
+  const stock = Math.max(0, num(ing.stock, 0));
+  const state = wacReverse({ stock, wac: num(ing.wac, 0) }, Math.min(qty, stock), lineTotal);
+  ing.stock = Math.max(0, state.stock);
   ing.wac = state.wac;
+  delete ing.deficit;
   ing.updatedAt = Date.now();
   await db.put('ingredients', ing);
   return ing;
@@ -336,6 +480,31 @@ export async function reversePurchaseLine(ingredientId, qtyBase, lineTotal) {
 export async function lowStockList() {
   const all = await listIngredients();
   return all.filter((i) => i.minStock > 0 && num(i.stock, 0) <= num(i.minStock, 0));
+}
+
+/**
+ * فهرست کمبود مواد اولیه برای تهیه «لیست خرید».
+ * کمبود = موجودی برابر یا زیر حد بحرانی (minStock).
+ * suggested = مقدار پیشنهادی خرید برای رسیدن به حد بحرانی.
+ */
+export async function shortageList({ includeAll = false } = {}) {
+  const all = await listIngredients();
+  const rows = all.map((i) => {
+    const stock = Math.max(0, num(i.stock, 0));
+    const minStock = num(i.minStock, 0);
+    const wac = num(i.wac, 0);
+    const deficit = Math.max(0, Number((minStock - stock).toFixed(3)));  // فاصله تا حد بحرانی
+    const below = minStock > 0 && stock <= minStock;
+    return {
+      ...i,
+      stock, minStock, wac,
+      deficit,
+      below,
+      suggested: deficit,
+      estimated: roundToman(deficit * wac),
+    };
+  }).filter((r) => includeAll || r.below);
+  return rows.sort((a, b) => (b.deficit - a.deficit) || String(a.name).localeCompare(String(b.name), 'fa'));
 }
 
 export async function expiryList(days = 7) {

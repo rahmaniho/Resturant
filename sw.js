@@ -2,7 +2,7 @@
    Service Worker — اجرای آفلاین پس از اولین بارگذاری
    ============================================================ */
 
-const CACHE = 'aftab-cache-v7';
+const CACHE = 'aftab-cache-v28';
 
 const PRECACHE = [
   './',
@@ -31,9 +31,15 @@ const PRECACHE = [
   './js/services/expenseService.js',
   './js/services/personnelService.js',
   './js/services/reportService.js',
+  './js/services/journalService.js',
+  './js/services/partnerService.js',
+  './js/services/withdrawalService.js',
   './js/services/backupService.js',
   './js/services/integrityService.js',
   './js/ui/components.js',
+  './js/pages/reports.js',
+  './js/services/excelService.js',
+  './js/core/excelReport.js',
   './js/pages/dashboard.js',
   './js/pages/sales.js',
   './js/pages/invoices.js',
@@ -47,6 +53,7 @@ const PRECACHE = [
   './js/pages/expenses.js',
   './js/pages/profitloss.js',
   './js/pages/daily.js',
+  './js/pages/partners.js',
   './js/pages/personnel.js',
   './js/pages/backupPage.js',
   './js/pages/settings.js',
@@ -55,6 +62,7 @@ const PRECACHE = [
   './vendor/jspdf.umd.min.js',
   './vendor/html2canvas.min.js',
   './vendor/html-to-image.min.js',
+  './vendor/exceljs.min.js',
   './fonts/Vazirmatn[wght].woff2',
   './icons/icon-192.png',
   './icons/icon-512.png',

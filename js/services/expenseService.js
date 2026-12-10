@@ -60,17 +60,16 @@ export async function addExpense({ date = todayJalali(), category, amount, descr
   if (existing.length) throw new Error('این هزینه قبلاً ثبت شده است (جلوگیری از دوباره‌شماری)');
 
   const ops = [{ store: 'expenses', value: rec }];
-  if (source === 'cash') {
-    ops.push({
-      store: 'cashEntries',
-      value: {
-        id: uid('cash'), date, time: rec.time, ts: Date.now(),
-        type: 'out', amount: amt, category: `هزینه: ${cat}`,
-        description: description || cat,
-        refType: 'expense', refId: rec.id,
-      },
-    });
-  }
+  // هر هزینه‌ای که ثبت شود — با هر منبع پرداختی — مستقیماً از صندوق کسر می‌شود
+  ops.push({
+    store: 'cashEntries',
+    value: {
+      id: uid('cash'), date, time: rec.time, ts: Date.now(),
+      type: 'out', amount: amt, category: `هزینه: ${cat}`,
+      description: description || cat,
+      refType: 'expense', refId: rec.id,
+    },
+  });
   await db.writeBatch(ops);
   await db.logHistory({ entity: 'expenses', entityId: rec.id, action: 'create', after: rec });
   return rec;
@@ -79,6 +78,10 @@ export async function addExpense({ date = todayJalali(), category, amount, descr
 export async function updateExpense(id, patch) {
   const before = await db.get('expenses', id);
   if (!before) throw new Error('سند هزینه یافت نشد');
+  // اسناد حقوق اجزای فیش (مزایا/کسورات) و ماه یکتا دارند؛ ویرایش دستی آن‌ها را ناهم‌گام می‌کند
+  if (before.staffId) {
+    throw new Error('سند حقوق از صفحه «پرسنل» مدیریت می‌شود؛ برای اصلاح، پرداخت را حذف و دوباره ثبت کنید');
+  }
   const after = {
     ...before,
     date: patch.date ?? before.date,
@@ -94,22 +97,19 @@ export async function updateExpense(id, patch) {
   const ops = [{ store: 'expenses', value: after }];
   // به‌روزرسانی سند صندوق مرتبط
   const cash = await db.getAll('cashEntries');
-  const linked = cash.find((c) => c.refType === 'expense' && c.refId === id);
-  if (after.source === 'cash') {
-    if (linked) {
-      ops.push({ store: 'cashEntries', value: { ...linked, amount: after.amount, date: after.date, category: `هزینه: ${after.category}`, description: after.description || after.category } });
-    } else {
-      ops.push({
-        store: 'cashEntries',
-        value: {
-          id: uid('cash'), date: after.date, time: after.time, ts: Date.now(),
-          type: 'out', amount: after.amount, category: `هزینه: ${after.category}`,
-          description: after.description || after.category, refType: 'expense', refId: id,
-        },
-      });
-    }
-  } else if (linked) {
-    ops.push({ store: 'cashEntries', delete: linked.id });
+  const linked = cash.find((c) => (c.refType === 'expense' && c.refId === id) || c.expenseId === id);
+  // سند صندوق همیشه با هزینه هم‌گام است (بی‌توجه به منبع پرداخت)
+  if (linked) {
+    ops.push({ store: 'cashEntries', value: { ...linked, amount: after.amount, date: after.date, category: linked.expenseId ? linked.category : `هزینه: ${after.category}`, description: after.description || after.category } });
+  } else {
+    ops.push({
+      store: 'cashEntries',
+      value: {
+        id: uid('cash'), date: after.date, time: after.time, ts: Date.now(),
+        type: 'out', amount: after.amount, category: `هزینه: ${after.category}`,
+        description: after.description || after.category, refType: 'expense', refId: id,
+      },
+    });
   }
   await db.writeBatch(ops);
   await db.logHistory({ entity: 'expenses', entityId: id, action: 'update', before, after });
@@ -122,7 +122,7 @@ export async function deleteExpense(id) {
   const ops = [{ store: 'expenses', delete: id }];
   const cash = await db.getAll('cashEntries');
   for (const c of cash) {
-    if (c.refType === 'expense' && c.refId === id) ops.push({ store: 'cashEntries', delete: c.id });
+    if ((c.refType === 'expense' && c.refId === id) || c.expenseId === id) ops.push({ store: 'cashEntries', delete: c.id });
   }
   await db.writeBatch(ops);
   await db.logHistory({ entity: 'expenses', entityId: id, action: 'delete', before });
@@ -216,16 +216,14 @@ export async function generateRecurring(month = null) {
     };
     rec.uniqueKey = uniqueKey;
     const ops = [{ store: 'expenses', value: rec }];
-    if (rec.source === 'cash') {
-      ops.push({
-        store: 'cashEntries',
-        value: {
-          id: uid('cash'), date, time: rec.time, ts: Date.now(),
-          type: 'out', amount: rec.amount, category: `هزینه: ${rec.category}`,
-          description: rec.description, refType: 'expense', refId: rec.id,
-        },
-      });
-    }
+    ops.push({
+      store: 'cashEntries',
+      value: {
+        id: uid('cash'), date, time: rec.time, ts: Date.now(),
+        type: 'out', amount: rec.amount, category: `هزینه: ${rec.category}`,
+        description: rec.description, refType: 'expense', refId: rec.id,
+      },
+    });
     await db.writeBatch(ops);
     created.push(rec);
   }

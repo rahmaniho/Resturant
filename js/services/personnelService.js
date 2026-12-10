@@ -3,7 +3,7 @@
    ============================================================ */
 
 import * as db from '../core/db.js';
-import { uid, num, todayJalali, nowTime, roundToman, monthKey, normalize } from '../core/utils.js';
+import { uid, num, todayJalali, nowTime, roundToman, monthKey, normalize, fmtMoney } from '../core/utils.js';
 
 export async function listStaff() {
   const rows = await db.getAll('staff');
@@ -57,23 +57,79 @@ export async function deleteStaff(id) {
   return true;
 }
 
+/** اجزای فیش حقوقی: مزایا (+) و کسورات (−) */
+export const SALARY_ADDITIONS = [
+  { key: 'bonus', label: 'پاداش' },
+  { key: 'commission', label: 'کارانه' },
+  { key: 'eidi', label: 'عیدی' },
+];
+export const SALARY_DEDUCTIONS = [
+  { key: 'insurance', label: 'بیمه' },
+  { key: 'advance', label: 'مساعده' },
+  { key: 'otherDeduction', label: 'سایر کسورات' },
+];
+
+/**
+ * محاسبه فیش حقوقی — مبلغ نهایی = حقوق پایه + پاداش + کارانه + عیدی − (بیمه + مساعده + سایر کسورات)
+ * @param {object} parts {base, bonus, commission, eidi, insurance, advance, otherDeduction}
+ * @returns {{base:number,bonus:number,commission:number,eidi:number,insurance:number,advance:number,otherDeduction:number,gross:number,deductions:number,net:number}}
+ */
+export function computeSalary({
+  base = 0, bonus = 0, commission = 0, eidi = 0, insurance = 0, advance = 0, otherDeduction = 0,
+} = {}) {
+  const v = {
+    base: roundToman(num(base, 0)),
+    bonus: roundToman(num(bonus, 0)),
+    commission: roundToman(num(commission, 0)),
+    eidi: roundToman(num(eidi, 0)),
+    insurance: roundToman(num(insurance, 0)),
+    advance: roundToman(num(advance, 0)),
+    otherDeduction: roundToman(num(otherDeduction, 0)),
+  };
+  for (const [k, x] of Object.entries(v)) {
+    if (x < 0) throw new Error(`مقدار «${k === 'base' ? 'حقوق پایه' : [...SALARY_ADDITIONS, ...SALARY_DEDUCTIONS].find((p) => p.key === k)?.label || k}» نمی‌تواند منفی باشد`);
+  }
+  const gross = roundToman(v.base + v.bonus + v.commission + v.eidi);
+  const deductions = roundToman(v.insurance + v.advance + v.otherDeduction);
+  return { ...v, gross, deductions, net: roundToman(gross - deductions) };
+}
+
+/** متن خلاصه اجزا برای شرح سند (مثلاً: پاداش ۵۰۰٬۰۰۰ + کارانه ۲۰۰٬۰۰۰ − بیمه ۱۰۰٬۰۰۰) */
+export function salaryPartsText(parts) {
+  const plus = SALARY_ADDITIONS.filter((p) => num(parts?.[p.key], 0) > 0).map((p) => `${p.label} ${fmtMoney(parts[p.key])}`);
+  const minus = SALARY_DEDUCTIONS.filter((p) => num(parts?.[p.key], 0) > 0).map((p) => `${p.label} ${fmtMoney(parts[p.key])}`);
+  const plusText = plus.join(' + ');
+  const minusText = minus.join(' − ');
+  return [plusText, minusText].filter(Boolean).join(plusText ? ' − ' : ' − ');
+}
+
 /** پرداخت حقوق — با کلید یکتا برای هر ماه (جلوگیری از پرداخت تکراری) */
-export async function paySalary({ staffId, month = null, amount = null, date = todayJalali() }) {
+export async function paySalary({
+  staffId, month = null, amount = null, date = todayJalali(),
+  base = null, bonus = 0, commission = 0, eidi = 0,
+  insurance = 0, advance = 0, otherDeduction = 0, note = '',
+}) {
   const st = await db.get('staff', staffId);
   if (!st) throw new Error('پرسنل یافت نشد');
   const mk = month || monthKey(date);
-  const amt = roundToman(amount != null ? num(amount, 0) : st.salary);
-  if (amt <= 0) throw new Error('مبلغ حقوق باید بزرگ‌تر از صفر باشد');
+  const baseAmt = roundToman(base != null ? num(base, 0) : amount != null ? num(amount, 0) : num(st.salary, 0));
+
+  const parts = computeSalary({ base: baseAmt, bonus, commission, eidi, insurance, advance, otherDeduction });
+  const amt = parts.net;
+  if (amt <= 0) throw new Error('مبلغ نهایی حقوق (پس از کسورات) باید بزرگ‌تر از صفر باشد');
 
   const uniqueKey = `salary:${staffId}:${mk}`;
   const exists = await db.getByIndex('expenses', 'uniqueKey', uniqueKey);
   if (exists.length) throw new Error(`حقوق ${st.name} برای ماه ${mk} قبلاً پرداخت شده است`);
 
+  const extras = salaryPartsText(parts);
   const rec = {
     id: uid('exp'),
     date, time: nowTime(), ts: Date.now(),
     category: 'حقوق', amount: amt,
-    description: `حقوق ${st.name} — ${mk}`,
+    gross: parts.gross, deductions: parts.deductions,
+    salaryParts: { ...parts },
+    description: `حقوق ${st.name} — ${mk}${extras ? ` (${extras})` : ''}${note ? ` — ${note}` : ''}`,
     source: 'cash', staffId,
     recurringId: null, month: mk,
     createdAt: Date.now(),
@@ -93,7 +149,10 @@ export async function paySalary({ staffId, month = null, amount = null, date = t
     },
   ];
   await db.writeBatch(ops);
-  await db.logHistory({ entity: 'expenses', entityId: rec.id, action: 'create', after: rec, note: 'پرداخت حقوق' });
+  await db.logHistory({
+    entity: 'expenses', entityId: rec.id, action: 'create', after: rec,
+    note: `پرداخت حقوق ${mk} — خالص ${amt} تومان`,
+  });
   return rec;
 }
 

@@ -2,16 +2,31 @@
    صفحه داشبورد — آمار، نمودارها و هشدارها
    ============================================================ */
 
-import { dashboardData } from '../services/reportService.js';
+import { dashboardData, hourlyHeatmap } from '../services/reportService.js';
+import { showSaleDetail } from './sales.js';
+import { getSettings } from '../core/settings.js';
 import { ICONS, kpiCard, emptyState, icon, toast } from '../ui/components.js';
-import { fmtMoney, fmtToman, fmtDate, fmtDateLong, fmtDateShort, toFa, weekdayOf, escapeHtml, num } from '../core/utils.js';
+import { fmtMoney, fmtToman, fmtDate, fmtDateLong, fmtDateShort, toFa, weekdayOf, escapeHtml, num, todayJalali, addDaysJalali } from '../core/utils.js';
 
 export const path = 'dashboard';
 export const title = 'داشبورد';
 export const iconKey = 'dashboard';
 
+let refreshTimer = null;
+
+function skeletonHTML() {
+  return `<div class="page-enter" aria-busy="true">
+    <div class="section-head"><div class="skel skel-title"></div><div class="spacer"></div><div class="skel skel-btn"></div></div>
+    <div class="skel skel-goal"></div>
+    <div class="kpi-grid">${'<div class="skel skel-kpi"></div>'.repeat(6)}</div>
+    <div class="grid-2 mt-16"><div class="skel skel-card"></div><div class="skel skel-card"></div></div>
+  </div>`;
+}
+
 export async function render(root) {
-  root.innerHTML = `<div class="page-enter"><div class="empty-state"><p>در حال بارگذاری…</p></div></div>`;
+  clearInterval(refreshTimer);
+  refreshTimer = null;
+  root.innerHTML = skeletonHTML();
   const d = await dashboardData();
 
   const goodToday = d.profitToday.net >= 0;
@@ -29,6 +44,17 @@ export async function render(root) {
     <div class="card mt-16">
       <div class="card-title">${icon('menuBook')} پرفروش‌ترین غذاها (۳۰ روز اخیر)</div>
       <div class="chart-box sm"><canvas id="ch-top"></canvas></div>
+    </div>
+    <div class="card mt-16" id="heat-card">
+      <div class="card-title">${icon('chart')} ساعت‌های پرفروش
+        <span class="text-muted text-sm" style="font-weight:400">روز هفته × ساعت — رنگ بر اساس مبلغ فروش</span>
+        <div class="spacer"></div>
+        <div class="cat-chips" style="margin:0;padding:0;overflow:visible">
+          <button class="chip active" type="button" data-heat="30">۳۰ روز اخیر</button>
+          <button class="chip" type="button" data-heat="90">۹۰ روز اخیر</button>
+        </div>
+      </div>
+      <div id="heat-wrap"><div class="empty-state"><p>در حال محاسبه…</p></div></div>
     </div>`;
 
   const alerts = [];
@@ -54,8 +80,10 @@ export async function render(root) {
         <button class="btn btn-gold" id="btn-new-sale" type="button">${icon('cart')} ثبت فروش سریع</button>
       </div>
 
+      ${goalTileHTML(d)}
+
       <div class="kpi-grid">
-        ${kpiCard({ label: 'فروش امروز', value: fmtMoney(d.revenueToday), unit: 'تومان', iconName: 'wallet', sub: `${toFa(d.salesCountToday)} سند فروش` })}
+        ${kpiCard({ label: 'فروش امروز', value: fmtMoney(d.revenueToday), unit: 'تومان', iconName: 'wallet', sub: `${toFa(d.salesCountToday)} سند • دیروز تا این ساعت: ${fmtMoney(d.vsYesterday.yesterdayPartial)}` })}
         ${kpiCard({ label: 'سود خالص امروز', value: fmtMoney(d.profitToday.net), unit: 'تومان', cls: goodToday ? 'good' : 'bad', iconName: 'chart', sub: `ناخالص: ${fmtMoney(d.profitToday.gross)}` })}
         ${kpiCard({ label: 'موجودی صندوق', value: fmtMoney(d.balance), unit: 'تومان', iconName: 'wallet' })}
         ${kpiCard({ label: 'بدهی تأمین‌کنندگان', value: fmtMoney(d.supplierDebt), unit: 'تومان', cls: d.supplierDebt > 0 ? 'bad' : '', iconName: 'truck' })}
@@ -64,6 +92,8 @@ export async function render(root) {
       </div>
 
       ${alerts.length ? `<div class="grid-3 mb-16">${alerts.join('')}</div>` : `<div class="alert success mb-16">${icon('check')}<div>همه هشدارها مردود است؛ وضعیت انبار و مالی نرمال است.</div></div>`}
+
+      ${agingStripHTML(d)}
 
       <div class="grid-2">
         <div class="card">
@@ -84,7 +114,7 @@ export async function render(root) {
               <thead><tr><th>زمان</th><th>اقلام</th><th class="num">مبلغ</th></tr></thead>
               <tbody>
                 ${d.recentSales.map((s) => `
-                  <tr>
+                  <tr class="row-click" data-sale="${escapeHtml(String(s.id))}" tabindex="0" role="button" title="نمایش فاکتور فروش">
                     <td>${toFa(s.time)} <span class="text-muted text-sm">${fmtDate(s.date)}</span></td>
                     <td class="truncate mw-200">${escapeHtml(s.items.map((i) => i.foodName).join('، '))}</td>
                     <td class="num">${fmtMoney(s.total)}</td>
@@ -95,6 +125,12 @@ export async function render(root) {
       </div>
 
       ${chartCards}
+
+      <div class="dash-foot">
+        <span>آخرین سند فروش: ${d.latestSaleAt ? `${fmtDate(d.latestSaleAt.date)} — ساعت ${toFa(d.latestSaleAt.time || '—')}` : 'هنوز فروشی ثبت نشده'}</span>
+        <span class="dot" aria-hidden="true">•</span>
+        <span>به‌روزرسانی خودکار هر ۵ دقیقه</span>
+      </div>
     </div>`;
 
   root.querySelector('#btn-new-sale').addEventListener('click', () => {
@@ -102,6 +138,82 @@ export async function render(root) {
   });
 
   drawCharts(d);
+
+  // نقشه‌گرمای ساعت‌های پرفروش (۳۰ روز پیش‌فرض، قابل تغییر به ۹۰ روز)
+  const heatWrap = root.querySelector('#heat-wrap');
+  const renderHeat = async (days) => {
+    root.querySelectorAll('[data-heat]').forEach((b) => b.classList.toggle('active', Number(b.dataset.heat) === days));
+    heatWrap.innerHTML = '<div class="empty-state"><p>در حال محاسبه…</p></div>';
+    try {
+      const to = todayJalali();
+      const from = addDaysJalali(to, -(days - 1));
+      heatWrap.innerHTML = heatHTML(await hourlyHeatmap(from, to));
+    } catch (e) {
+      console.error(e);
+      heatWrap.innerHTML = '<div class="alert danger">خطا در محاسبه نقشه‌گرمای فروش</div>';
+    }
+  };
+  root.querySelectorAll('[data-heat]').forEach((b) => {
+    b.addEventListener('click', () => renderHeat(Number(b.dataset.heat)));
+  });
+  renderHeat(30);
+
+  // کلیک روی فروش‌های اخیر → نمایش فاکتور همان سند
+  root.querySelectorAll('[data-sale]').forEach((row) => {
+    const open = () => {
+      const sale = d.recentSales.find((x) => String(x.id) === row.dataset.sale);
+      if (sale) showSaleDetail(sale);
+    };
+    row.addEventListener('click', open);
+    row.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
+  });
+
+  // حرکت به صفحه مشتریان با کلیک روی نوار نسیه
+  const agingEl = root.querySelector('#aging-strip');
+  if (agingEl) {
+    const go = () => { window.location.hash = '#/customers'; };
+    agingEl.addEventListener('click', go);
+    agingEl.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
+  }
+
+  // دکمه تنظیم هدف (در حالت بدون هدف)
+  root.querySelector('#btn-set-goal')?.addEventListener('click', () => { window.location.hash = '#/settings'; });
+
+  // تازه‌سازی خودکار هر ۵ دقیقه (تا وقتی صفحه روی داشبورد است)
+  refreshTimer = setInterval(() => {
+    if (!document.body.contains(root)) { clearInterval(refreshTimer); refreshTimer = null; return; }
+    render(root);
+  }, 5 * 60 * 1000);
+  if (refreshTimer && typeof refreshTimer.unref === 'function') refreshTimer.unref();
+}
+
+/** ساخت جدول نقشه‌گرمای روز × ساعت */
+function heatHTML(hd) {
+  if (!hd.totalCount) {
+    return emptyState({ title: 'فروشی در این بازه نیست', text: 'با ثبت فروش، پیک ساعت‌های شلوغ این‌جا دیده می‌شود' });
+  }
+  const hourLabel = (h) => `${toFa(String(h).padStart(2, '0'))}:۰۰`;
+  const cellAlpha = (rev) => (rev > 0 ? (0.14 + 0.72 * (rev / (hd.maxRevenue || 1))).toFixed(3) : '0');
+  const rows = hd.hours.map((h, hi) => {
+    const cells = hd.cells[hi].map((c, di) => {
+      const a = cellAlpha(c.revenue);
+      const bg = c.revenue > 0 ? ` style="background:rgba(20,80,61,${a});${Number(a) > 0.55 ? 'color:#fff;' : ''}"` : '';
+      const title = `${hd.dayNames[di]} ${hourLabel(h)} — ${toFa(c.count)} فروش • ${fmtMoney(c.revenue)} تومان`;
+      return `<div class="heat-cell${c.revenue > 0 ? ' on' : ''}"${bg} title="${escapeHtml(title)}">${c.count ? toFa(c.count) : ''}</div>`;
+    }).join('');
+    return `<div class="heat-row"><div class="heat-hour">${hourLabel(h)}</div>${cells}</div>`;
+  }).join('');
+  const peak = hd.peak ? `<b>${escapeHtml(hd.peak.day)} ساعت ${toFa(String(hd.peak.hour).padStart(2, '0'))}:۰۰</b> — ${toFa(hd.peak.count)} فروش (${fmtMoney(hd.peak.revenue)} تومان)` : '—';
+  return `
+    <div class="heatmap" role="table" aria-label="نقشه‌گرمای ساعت‌های پرفروش">
+      <div class="heat-row heat-head"><div class="heat-hour"></div>${hd.dayNames.map((d) => `<div class="heat-cell head">${escapeHtml(d)}</div>`).join('')}</div>
+      ${rows}
+    </div>
+    <div class="heat-foot">
+      <div class="heat-legend"><span class="text-sm text-muted">کم</span><span class="heat-legend-bar" aria-hidden="true"></span><span class="text-sm text-muted">زیاد</span></div>
+      <div class="text-sm">پیک: ${peak}</div>
+      <div class="text-sm text-muted">${toFa(hd.totalCount)} سند • ${fmtMoney(hd.totalRevenue)} تومان در این بازه</div>
+    </div>`;
 }
 
 function drawCharts(d) {
@@ -194,4 +306,70 @@ function drawCharts(d) {
 function destroy(id) {
   const c = window.Chart?.getChart?.(document.getElementById(id));
   c?.destroy();
+}
+/** کاشی هدف فروش روزانه + مقایسه با دیروزِ همین ساعت */
+function goalTileHTML(d) {
+  const goal = num(getSettings().dailySalesGoal, 0);
+  const rev = d.revenueToday;
+  const vs = d.vsYesterday;
+  const delta = num(vs.deltaPct, 0);
+  const vsBlock = `
+    <div class="goal-vs">
+      <div class="vs-label">نسبت به دیروز تا همین ساعت</div>
+      <div class="vs-row"><span>امروز تا الان</span><b>${fmtMoney(rev)}</b></div>
+      <div class="vs-row"><span>دیروز تا این ساعت (${fmtDate(vs.yesterdayDate)})</span><b>${fmtMoney(vs.yesterdayPartial)}</b></div>
+      <div class="vs-delta ${delta >= 0 ? 'up' : 'down'}">${delta >= 0 ? '▲' : '▼'} ${toFa(Math.abs(delta))}٪ ${delta >= 0 ? 'بیشتر' : 'کمتر'} از دیروز</div>
+    </div>`;
+
+  if (!goal) {
+    return `
+    <div class="goal-tile unset">
+      <div class="goal-info">
+        <div class="goal-title">هدف فروش روزانه تعریف نشده</div>
+        <div class="goal-numbers text-muted">با تعیین یک عدد در تنظیمات، رینگ پیشرفت روزانه این‌جا دیده می‌شود.</div>
+        <div class="goal-foot"><button class="btn btn-outline btn-sm" id="btn-set-goal" type="button">${icon('chart')} تنظیم هدف روزانه</button></div>
+      </div>
+      ${vsBlock}
+    </div>`;
+  }
+
+  const pct = Math.min(1, rev / goal);
+  const R = 33;
+  const C = 2 * Math.PI * R;
+  const off = (C * (1 - pct)).toFixed(1);
+  const pctFa = toFa(Math.round(pct * 100));
+  const remaining = Math.max(0, goal - rev);
+  return `
+    <div class="goal-tile${pct >= 1 ? ' done' : ''}">
+      <div class="goal-ring-wrap" role="img" aria-label="پیشرفت هدف فروش روزانه ${pctFa} درصد">
+        <svg class="goal-ring" viewBox="0 0 84 84" aria-hidden="true">
+          <circle class="ring-bg" cx="42" cy="42" r="${R}" />
+          <circle class="ring-fg" cx="42" cy="42" r="${R}" stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${off}" />
+        </svg>
+        <div class="goal-pct">${pctFa}<span class="goal-pct-sign">٪</span></div>
+      </div>
+      <div class="goal-info">
+        <div class="goal-title">هدف فروش امروز${pct >= 1 ? ' — محقق شد!' : ''}</div>
+        <div class="goal-numbers"><b>${fmtMoney(rev)}</b> از ${fmtMoney(goal)} تومان</div>
+        <div class="goal-foot text-muted">${pct >= 1 ? 'آفرین! هدف امروز کامل شد.' : `مانده تا هدف: ${fmtMoney(remaining)} تومان`}</div>
+      </div>
+      ${vsBlock}
+    </div>`;
+}
+
+/** نوار سن طلب‌های نسیه (۰–۷ / ۸–۳۰ / +۳۰ روز) — کلیک به صفحه مشتریان */
+function agingStripHTML(d) {
+  const a = d.creditAging;
+  if (!a || a.total <= 0) return '';
+  return `
+    <div class="aging-strip" id="aging-strip" role="button" tabindex="0" title="برای پیگیری نسیه‌ها به صفحه «مشتریان» بروید">
+      <div class="aging-head">${icon('users')} <span>سن طلب نسیه</span></div>
+      <div class="aging-buckets">
+        <span class="aging-pill fresh">تا ۷ روز: ${fmtMoney(a.fresh)}</span>
+        <span class="aging-pill mid">۸ تا ۳۰ روز: ${fmtMoney(a.mid)}</span>
+        <span class="aging-pill old">بیش از ۳۰ روز: ${fmtMoney(a.old)}</span>
+      </div>
+      <div class="aging-total mono-num">${fmtMoney(a.total)} <span class="text-muted text-sm">(${toFa(a.count)} سند)</span></div>
+      <span class="aging-go">مشتریان</span>
+    </div>`;
 }

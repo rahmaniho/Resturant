@@ -3,9 +3,9 @@
    ============================================================ */
 
 import { listCategories, listFoods } from '../services/menuService.js';
-import { createSale, listSales, deleteSale, receiveCredit, outstandingCredits } from '../services/salesService.js';
+import { createSale, listSales, deleteSale, receiveCredit, outstandingCredits, CREDIT_RECEIPT_METHODS } from '../services/salesService.js';
 import { listMergedCustomers, addCustomer, normalizePhone } from '../services/customerService.js';
-import { ICONS, icon, toast, confirmDialog, buildTable, emptyState, openModal, datePickerHTML, fieldText, fieldNum } from '../ui/components.js';
+import { ICONS, icon, toast, confirmDialog, buildTable, emptyState, openModal, datePickerHTML, fieldText, fieldNum, fieldSelect } from '../ui/components.js';
 import { getSettings } from '../core/settings.js';
 import { exportReceipt, printReceipt } from '../core/receipt.js';
 import { fmtMoney, fmtDate, fmtDateLong, toFa, toEn, num, normalize, todayJalali, escapeHtml, roundToman, formatNumInput } from '../core/utils.js';
@@ -28,6 +28,7 @@ function saveDraft() {
       payments: state.payments,
       customer: state.customer,
       terminalId: state.terminalId || null,
+      cardSplits: state.cardSplits || {},
       savedAt: Date.now(),
     }));
   } catch { /* noop */ }
@@ -66,6 +67,7 @@ export async function render(root) {
       : { id: null, name: '', phone: '' },
     customers,
     terminalId: draft?.terminalId || null,
+    cardSplits: draft?.cardSplits && typeof draft.cardSplits === 'object' ? draft.cardSplits : {},
     listDate: todayJalali(),
     sales: await listSales({ date: todayJalali() }),
     outstanding,
@@ -135,8 +137,8 @@ export async function render(root) {
   });
 
   root.querySelector('#btn-excel').addEventListener('click', () => {
-    import('../core/exporters.js').then(({ exportTableExcel: ex }) => {
-      ex(`frosh-${state.listDate}`, 'فروش', [
+    import('../core/exporters.js').then(async ({ exportTableExcel: ex }) => { try {
+      await ex(`frosh-${state.listDate}`, 'فروش', [
         { key: 'time', label: 'ساعت' },
         { key: 'itemsText', label: 'اقلام' },
         { key: 'subtotal', label: 'جمع' },
@@ -155,7 +157,7 @@ export async function render(root) {
         cogs: s.cogs, customerName: s.customer?.name || '',
       })));
       toast('فایل اکسل ساخته شد');
-    });
+    } catch (e) { toast(e.message || 'خطا در ساخت اکسل', 'error'); } });
   });
 
   document.getElementById('btn-quick-sale')?.addEventListener('click', quickSaleModal);
@@ -233,8 +235,10 @@ function receiveModal(sale) {
         <label for="rc-date-day">تاریخ دریافت</label>
         ${datePickerHTML('rc-date', todayJalali())}
       </div>
+      ${fieldSelect({ id: 'rc-method', label: 'روش دریافت', options: CREDIT_RECEIPT_METHODS, placeholder: null })}
     </div>
-    <div class="mt-8"><input class="input" id="rc-note" placeholder="یادداشت (اختیاری)" /></div>`;
+    <div class="mt-8"><input class="input" id="rc-note" placeholder="یادداشت (اختیاری) — مثلاً شماره پیگیری واریز" /></div>
+    <div class="alert info mt-8">${icon('info')}<div>روش دریافت (نقدی، کارتخوان یا انتقال به حساب) روی سند صندوق ثبت می‌شود.</div></div>`;
 
   const modal = openModal({
     title: 'دریافت طلب نسیه',
@@ -244,16 +248,18 @@ function receiveModal(sale) {
   modal.foot.querySelector('[data-cancel]').addEventListener('click', modal.close);
   modal.foot.querySelector('[data-save]').addEventListener('click', async () => {
     try {
-      const { sale: updated } = await receiveCredit({
+      const method = content.querySelector('#rc-method').value;
+      const { sale: updated, receipt } = await receiveCredit({
         saleId: sale.id,
         amount: content.querySelector('#rc-amount').value,
         date: toEn(content.querySelector('#rc-date').value).trim() || todayJalali(),
         note: content.querySelector('#rc-note').value,
+        method,
       });
       modal.close();
       toast(updated.creditRemaining > 0
-        ? `دریافت ثبت شد؛ باقی‌مانده: ${fmtMoney(updated.creditRemaining)} تومان`
-        : 'طلب کاملاً تسویه شد', 'success');
+        ? `${fmtMoney(receipt.amount)} تومان (${receipt.methodLabel}) دریافت شد؛ باقی‌مانده: ${fmtMoney(updated.creditRemaining)} تومان`
+        : `طلب کاملاً تسویه شد — ${fmtMoney(receipt.amount)} تومان (${receipt.methodLabel})`, 'success');
       await refreshAfterChange();
     } catch (e) { toast(e.message, 'error'); }
   });
@@ -506,6 +512,49 @@ function cartTotals() {
   return { subtotal, discount, total };
 }
 
+/** جمع مبالغ تفکیک‌شده کارت‌خوان در سبد فعلی */
+function cardSplitsSum() {
+  return roundToman(Object.values(state?.cardSplits || {}).reduce((sum, v) => sum + num(v, 0), 0));
+}
+
+/** متن راهنمای تفکیک کارت‌خوان‌ها: جمع و باقیمانده */
+function termHintHTML(cardAmt) {
+  const card = num(cardAmt, 0);
+  if (card <= 0) return 'مبلغ کارت‌خوان را وارد کنید تا بین دستگاه‌ها تقسیم شود';
+  const sum = cardSplitsSum();
+  const rest = roundToman(card - sum);
+  if (Math.abs(rest) < 0.5) return `<span class="text-success">جمع تفکیک: ${fmtMoney(sum)} — کامل</span>`;
+  if (rest > 0) return `جمع تفکیک: ${fmtMoney(sum)} از ${fmtMoney(card)} — باقیمانده: <b class="text-danger">${fmtMoney(rest)}</b>`;
+  return `جمع تفکیک: ${fmtMoney(sum)} از ${fmtMoney(card)} — <b class="text-danger">${fmtMoney(-rest)} بیشتر از مبلغ کارت‌خوان</b>`;
+}
+
+/** به‌روزرسانی متن راهنما بدون رندر مجدد سبد (حفظ فوکوس) */
+function updateTermHint() {
+  const el = document.getElementById('term-hint');
+  if (el) el.innerHTML = termHintHTML(num(state?.payments.card, 0));
+}
+
+/** نام دستگاه‌های کارت‌خوان یک فروش برای نمایش کوتاه در فهرست */
+function cardDeviceText(sale) {
+  const splits = (sale.cardSplits || []).filter((x) => num(x.amount, 0) > 0);
+  if (splits.length) return splits.map((x) => x.name).join(' + ');
+  return sale.cardTerminal?.name || '';
+}
+
+/** ردیف‌های تفکیک کارت‌خوان در جزئیات فروش */
+function splitRowsHTML(sale) {
+  if (!num(sale.payments?.card, 0)) return '';
+  const splits = (sale.cardSplits || []).filter((x) => num(x.amount, 0) > 0);
+  if (splits.length) {
+    return splits
+      .map((sp) => `<div class="s-row"><span class="label">کارت‌خوان — ${escapeHtml(sp.name)}</span><span class="mono-num">${fmtMoney(sp.amount)}</span></div>`)
+      .join('');
+  }
+  return sale.cardTerminal?.name
+    ? `<div class="s-row"><span class="label">دستگاه</span><span>${escapeHtml(sale.cardTerminal.name)}</span></div>`
+    : '';
+}
+
 function renderCart() {
   const el = document.getElementById('cart-panel');
   if (!el) return;
@@ -546,11 +595,19 @@ function renderCart() {
         <div class="field"><label>نسیه</label><input class="input num" id="pay-credit" inputmode="decimal" value="${p.credit ? formatNumInput(p.credit) : ''}" placeholder="0" /></div>
       </div>
       ${(getSettings().cardTerminals || []).length && num(p.card, 0) > 0 ? `
-        <div class="field mt-8">
-          <label>کارت‌خوان تسویه‌شده</label>
-          <select class="input" id="pay-terminal">
-            ${(getSettings().cardTerminals || []).map((tm, ti) => `<option value="${escapeHtml(tm.id)}"${state.terminalId === tm.id || (!state.terminalId && ti === 0) ? ' selected' : ''}>${escapeHtml(tm.name)}</option>`).join('')}
-          </select>
+        <div class="term-split mt-8" id="term-split">
+          <div class="term-split-head">
+            <span class="term-split-title">${icon('wallet')} تفکیک مبلغ کارت‌خوان بین دستگاه‌ها</span>
+            <div class="spacer"></div>
+            <button class="btn btn-ghost btn-sm" id="term-auto" type="button">همه در «${escapeHtml((getSettings().cardTerminals || [])[0]?.name || '')}»</button>
+          </div>
+          ${(getSettings().cardTerminals || []).map((tm) => `
+            <div class="term-row" data-term="${escapeHtml(tm.id)}">
+              <span class="term-name">${escapeHtml(tm.name)}</span>
+              <input class="input num term-amt" data-amt="${escapeHtml(tm.id)}" inputmode="decimal" placeholder="0" value="${num(state.cardSplits[tm.id], 0) ? formatNumInput(num(state.cardSplits[tm.id], 0)) : ''}" />
+              <button class="btn btn-ghost btn-sm" data-rest="${escapeHtml(tm.id)}" type="button" title="باقیمانده مبلغ کارت‌خوان را در این دستگاه بگذار">باقیمانده</button>
+            </div>`).join('')}
+          <div class="hint" id="term-hint">${termHintHTML(num(p.card, 0))}</div>
         </div>` : ''}
       <div class="flex mt-8" style="justify-content:space-between">
         <span class="text-sm ${paySum === total ? 'text-success' : 'text-danger'}">جمع پرداخت: ${fmtMoney(paySum)}</span>
@@ -601,14 +658,44 @@ function renderCart() {
       try { next?.setSelectionRange(pos, pos); } catch { /* noop */ }
     });
   };
-  el.querySelector('#pay-terminal')?.addEventListener('change', (e) => {
-    state.terminalId = e.target.value;
+  // تفکیک کارت‌خوان‌ها: مقدار هر دستگاه بدون رندر مجدد ذخیره می‌شود تا فوکوس نپرد
+  el.querySelectorAll('.term-amt').forEach((inp) => {
+    inp.addEventListener('input', () => {
+      state.cardSplits[inp.dataset.amt] = num(inp.value, 0);
+      updateTermHint();
+      saveDraft();
+    });
+  });
+  el.querySelectorAll('[data-rest]').forEach((b) => b.addEventListener('click', () => {
+    const id = b.dataset.rest;
+    const card = num(state.payments.card, 0);
+    const others = Object.keys(state.cardSplits)
+      .filter((k) => k !== id)
+      .reduce((sum, k) => sum + num(state.cardSplits[k], 0), 0);
+    const rest = Math.max(0, roundToman(card - others));
+    state.cardSplits[id] = rest;
+    const inp = el.querySelector(`.term-amt[data-amt="${id}"]`);
+    if (inp) inp.value = rest ? formatNumInput(rest) : '';
+    updateTermHint();
     saveDraft();
+  }));
+  el.querySelector('#term-auto')?.addEventListener('click', () => {
+    const first = (getSettings().cardTerminals || [])[0];
+    state.cardSplits = first ? { [first.id]: num(state.payments.card, 0) } : {};
+    renderCart();
   });
 
   bindNum('#discount-input', (v) => { state.discount = v; });
   bindNum('#pay-cash', (v) => { state.payments.cash = v; });
-  bindNum('#pay-card', (v) => { state.payments.card = v; });
+  bindNum('#pay-card', (v) => {
+    state.payments.card = v;
+    // تا وقتی تفکیک واقعی انجام نشده، کل مبلغ روی دستگاه اول می‌ماند (رفتار قبلی)
+    const terms = getSettings().cardTerminals || [];
+    if (terms.length) {
+      const used = Object.keys(state.cardSplits).filter((k) => num(state.cardSplits[k], 0) > 0);
+      if (used.length <= 1) state.cardSplits = v > 0 ? { [terms[0].id]: v } : {};
+    }
+  });
   bindNum('#pay-credit', (v) => {
     state.payments.credit = v;
   });
@@ -646,6 +733,7 @@ function renderCart() {
     state.payments = { cash: 0, card: 0, credit: 0 };
     state.customer = { id: null, name: '', phone: '' };
     state.terminalId = null;
+    state.cardSplits = {};
     renderCart();
   });
 
@@ -661,6 +749,22 @@ async function submitSale() {
     const cardAmt = num(state.payments.card, 0);
     let term = terminals.find((tm) => tm.id === state.terminalId) || null;
     if (cardAmt > 0 && !term && terminals.length) term = terminals[0];
+
+    // تفکیک مبلغ کارت‌خوان بین دستگاه‌ها
+    let cardSplits = [];
+    if (cardAmt > 0 && terminals.length) {
+      cardSplits = terminals
+        .map((tm) => ({ id: tm.id, name: tm.name, amount: roundToman(num(state.cardSplits[tm.id], 0)) }))
+        .filter((sp) => sp.amount > 0);
+      if (!cardSplits.length) {
+        cardSplits = [{ id: terminals[0].id, name: terminals[0].name, amount: roundToman(cardAmt) }];
+      }
+      const sum = cardSplits.reduce((a, b) => a + b.amount, 0);
+      if (Math.abs(sum - cardAmt) > 0.5) {
+        throw new Error(`جمع مبالغ کارت‌خوان‌ها (${fmtMoney(sum)}) با مبلغ پرداخت کارت‌خوان (${fmtMoney(cardAmt)}) برابر نیست؛ باقیمانده: ${fmtMoney(Math.max(0, cardAmt - sum))}`);
+      }
+      if (cardSplits.length === 1) term = { id: cardSplits[0].id, name: cardSplits[0].name };
+    }
     // مشتری تایپ‌شده (غیر از فهرست) هم در دفتر مشتریان ثبت می‌شود تا بعداً آمار/اشتراک داشته باشد
     if (!state.customer.id && (state.customer.name.trim() || state.customer.phone.trim())) {
       try {
@@ -677,12 +781,14 @@ async function submitSale() {
       payments: state.payments,
       customer: { id: state.customer.id || null, name: state.customer.name, phone: state.customer.phone },
       cardTerminal: cardAmt > 0 && term ? { id: term.id, name: term.name } : null,
+      cardSplits,
     });
     state.cart = [];
     state.discount = 0;
     state.payments = { cash: 0, card: 0, credit: 0 };
     state.customer = { id: null, name: '', phone: '' };
     state.terminalId = null;
+    state.cardSplits = {};
     await refreshAfterChange();
     renderCart();
     toast(`فروش ${fmtMoney(sale.total)} تومان ثبت شد`, 'success');
@@ -720,7 +826,7 @@ function renderSalesList() {
       totalText: fmtMoney(s.total),
       payText: [
         s.payments.cash ? `نقد ${fmtMoney(s.payments.cash)}` : '',
-        s.payments.card ? `کارت ${fmtMoney(s.payments.card)}` : '',
+        s.payments.card ? `کارت ${fmtMoney(s.payments.card)}${cardDeviceText(s) ? ` (${cardDeviceText(s)})` : ''}` : '',
         s.payments.credit ? `نسیه ${fmtMoney(s.payments.credit)}` : '',
       ].filter(Boolean).join(' + '),
       cogsText: fmtMoney(s.cogs),
@@ -791,12 +897,14 @@ export function showSaleDetail(s) {
       <div class="s-row sub"><span class="label">مبلغ کل</span><span class="mono-num">${fmtMoney(s.total)}</span></div>
       <div class="s-row"><span class="label">نقدی</span><span class="mono-num">${fmtMoney(s.payments.cash)}</span></div>
       <div class="s-row"><span class="label">کارت‌خوان</span><span class="mono-num">${fmtMoney(s.payments.card)}</span></div>
-      ${s.cardTerminal?.name && num(s.payments.card, 0) > 0 ? `<div class="s-row"><span class="label">دستگاه</span><span>${escapeHtml(s.cardTerminal.name)}</span></div>` : ''}
+      ${splitRowsHTML(s)}
       <div class="s-row"><span class="label">نسیه</span><span class="mono-num">${fmtMoney(s.payments.credit)}</span></div>
       <div class="s-row"><span class="label">بهای تمام‌شده</span><span class="mono-num text-danger">−${fmtMoney(s.cogs)}</span></div>
       <div class="s-row total"><span class="label">سود ناخالص</span><span class="mono-num">${fmtMoney(s.total - s.cogs)}</span></div>
       ${num(s.creditRemaining, 0) > 0 ? `
         <div class="s-row neg"><span class="label">طلب باقی‌مانده از مشتری</span><span class="mono-num"><b>${fmtMoney(s.creditRemaining)}</b></span></div>` : ''}
+      ${(s.creditReceipts || []).map((r) => `
+        <div class="s-row"><span class="label">دریافت ${fmtDate(r.date)} — ${escapeHtml(r.methodLabel || 'نقدی')}${r.note ? ` (${escapeHtml(r.note)})` : ''}</span><span class="mono-num text-success">+${fmtMoney(r.amount)}</span></div>`).join('')}
     </div>
     <div class="flex mt-16 flex-wrap">
       ${num(s.creditRemaining, 0) > 0 ? `<button class="btn btn-gold" id="detail-receive" type="button">${icon('wallet')} دریافت طلب نسیه</button>` : ''}

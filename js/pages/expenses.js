@@ -40,6 +40,7 @@ export async function render(root) {
         <h2>هزینه‌ها</h2>
         <div class="spacer"></div>
         <button class="btn btn-outline" id="btn-tpl" type="button">${icon('refresh')} هزینه‌های روتین ماهانه</button>
+        <button class="btn btn-outline btn-sm" id="btn-gen" type="button">ایجاد هزینه‌های دوره جاری</button>
         <button class="btn btn-primary" id="btn-new" type="button">${icon('plus')} هزینه جدید</button>
       </div>
 
@@ -49,9 +50,6 @@ export async function render(root) {
         <div class="kpi gold"><div class="kpi-label">${icon('refresh')} روتین ماهانه فعال</div><div class="kpi-value">${toFa(ctx.templates.filter((t) => t.active !== false).length)}</div></div>
       </div>
 
-      <div class="alert info mb-16">${icon('info')}<div>هزینه‌های روتین ماهانه (اجاره، شارژ، قبوض ثابت و…) با «روز» تعیین‌شده، <b>در همان روز هر ماه به‌صورت خودکار</b> ثبت می‌شوند و قابل ویرایش‌اند؛ کلید یکتا مانع دوباره‌شماری می‌شود.
-        <button class="btn btn-outline btn-sm mr-8" id="btn-gen" type="button" style="margin-right:8px">ایجاد هزینه‌های دوره جاری</button>
-      </div></div>
 
       <div class="tabs">
         <button class="tab ${tab === 'list' ? 'active' : ''}" data-tab="list" type="button">${icon('expense')} اسناد هزینه</button>
@@ -152,7 +150,7 @@ function renderList(el) {
       { key: 'date', label: 'تاریخ', cls: 'num', width: '95px' },
       { key: 'category', label: 'دسته' },
       { key: 'description', label: 'شرح' },
-      { key: 'sourceLabel', label: 'پرداخت از', render: (r) => (r.source === 'cash' ? '<span class="badge green">صندوق</span>' : '<span class="badge blue">بانک</span>') },
+      { key: 'sourceLabel', label: 'منبع پرداخت', render: (r) => (r.source === 'cash' ? '<span class="badge green">صندوق</span>' : '<span class="badge blue">بانک</span>') },
       { key: 'typeLabel', label: 'نوع', render: (r) => (r.recurringId ? '<span class="badge gold">دوره‌ای</span>' : '') },
       { key: 'amountText', label: 'مبلغ', cls: 'num' },
     ],
@@ -166,7 +164,9 @@ function renderList(el) {
     excel: { filename: `expenses-${ctx.month}`, sheetName: 'هزینه‌ها' },
     rowActions: (r) => `
       <div class="row-actions">
-        <button class="btn btn-ghost btn-sm" data-edit="${r.id}" type="button">${icon('edit')}</button>
+        ${r.staffId
+          ? '<span class="text-muted text-sm" title="فیش حقوق از صفحه پرسنل مدیریت می‌شود">حقوق</span>'
+          : `<button class="btn btn-ghost btn-sm" data-edit="${r.id}" type="button">${icon('edit')}</button>`}
         <button class="btn btn-ghost btn-sm text-danger" data-del="${r.id}" type="button">${icon('trash')}</button>
       </div>`,
   });
@@ -236,7 +236,7 @@ function expenseModal(exp = null) {
       ${fieldDate({ id: 'x-date', label: 'تاریخ', value: exp?.date || todayJalali() })}
       ${fieldText({ id: 'x-cat', label: 'دسته', value: exp?.category || '', placeholder: 'انتخاب یا تایپ' , hint: cats.length ? `پیشنهادی: ${cats.slice(0, 4).join('، ')}` : ''})}
       ${fieldNum({ id: 'x-amount', label: 'مبلغ (تومان)', value: exp ? String(exp.amount) : '', placeholder: '0' })}
-      ${fieldSelect({ id: 'x-source', label: 'منبع پرداخت', options: [{ value: 'cash', label: 'صندوق (نقدی)' }, { value: 'card', label: 'حساب بانکی' }], value: exp?.source || 'cash', placeholder: null, hint: 'پرداخت از صندوق در گردش نقدی لحاظ می‌شود' })}
+      ${fieldSelect({ id: 'x-source', label: 'منبع پرداخت', options: [{ value: 'cash', label: 'صندوق (نقدی)' }, { value: 'card', label: 'حساب بانکی' }], value: exp?.source || 'cash', placeholder: null, hint: 'هر هزینه‌ای که ثبت شود — با هر منبعی — مستقیماً از صندوق کسر می‌شود' })}
     </div>
     <div class="mt-8">${fieldTextarea({ id: 'x-desc', label: 'شرح', value: exp?.description || '', placeholder: 'مثلاً قبض برق مهر' })}</div>
     ${exp?.recurringId ? `<div class="alert warn mt-8">${icon('refresh')}<div>این سند دوره‌ای است و برای ماه ${escapeHtml(exp.month || '')} ثبت شده (کلید یکتا: بدون امکان دوباره‌شماری)</div></div>` : ''}`;
