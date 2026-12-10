@@ -312,9 +312,10 @@ export async function compareWithPrevious(from, to) {
 
 export async function dailyReport(date = todayJalali()) {
   const core = await rangeCore(date, date);
-  const [movs, counts, purchases, cashEntries] = await Promise.all([
-    db.getAll('movements'), db.getAll('counts'), db.getAll('purchases'), db.getAll('cashEntries'),
+  const [movs, counts, purchases, cashEntries, ingredients] = await Promise.all([
+    db.getAll('movements'), db.getAll('counts'), db.getAll('purchases'), db.getAll('cashEntries'), db.getAll('ingredients'),
   ]);
+  const ingName = new Map(ingredients.map((i) => [i.id, i]));
   const dayMovs = movs.filter((m) => m.date === date);
   const wasteMovs = dayMovs.filter((m) => m.type === 'waste');
 
@@ -341,6 +342,20 @@ export async function dailyReport(date = todayJalali()) {
   const topFoods = [...foodMap.values()].sort((a, b) => b.revenue - a.revenue);
 
   const dayPurchases = purchases.filter((p) => p.date === date);
+  // برداشت‌های مصرف شخصی شرکا (سند خروج انبار متصل به حرکت شریک)
+  const personalWithdrawals = movs
+    .filter((m) => m.refType === 'partnerWithdraw' && m.date === date)
+    .map((m) => {
+      const ing = ingName.get(m.ingredientId);
+      return {
+        id: m.id, partnerId: m.partnerId || null, partnerName: m.partnerName || '—',
+        ingredientId: m.ingredientId, ingredientName: ing?.name || '—',
+        qtyBase: Math.abs(num(m.qty, 0)), unit: ing?.baseUnit || '',
+        value: num(m.value, 0), date: m.date, weekday: m.weekday || '', time: m.time || '', note: m.note || '',
+      };
+    })
+    .sort((a, b) => String(a.time).localeCompare(String(b.time)));
+  const personalWithdrawalTotal = roundToman(personalWithdrawals.reduce((a, w) => a + num(w.value, 0), 0));
   const prevDate = addDaysJalali(date, -1);
   const prevCore = await rangeCore(prevDate, prevDate);
 
@@ -353,6 +368,8 @@ export async function dailyReport(date = todayJalali()) {
     topFoods,
     purchases: dayPurchases,
     purchaseTotal: roundToman(dayPurchases.reduce((a, p) => a + num(p.total, 0), 0)),
+    personalWithdrawals,
+    personalWithdrawalTotal,
     countsToday: counts.filter((c) => c.date === date),
     vsPrev: {
       revenueDelta: core.revenue - prevCore.revenue,

@@ -3360,6 +3360,115 @@ await test('buildTable: منوی «خروجی» با انتخاب ستون‌ه�
 });
 
 /* ============================================================ */
+section('برداشت مصرف شخصی شریک از انبار');
+
+const wdSvc = await import('../js/services/withdrawalService.js');
+
+await test('مصرف شخصی: موجودی و حساب شریک با بهای میانگین کسر می‌شود، صندوق دست‌نمی‌خورد', async () => {
+  const partner = (await prt.listPartners()).find((p) => p.name === 'شریک الف');
+  const eggBefore = (await inv.listIngredients()).find((i) => i.id === ingEgg.id);
+  const stock0 = eggBefore.stock;
+  const wac = U.num(eggBefore.wac, 0);
+  assert.ok(wac > 0, 'تخم‌مرغ بهای میانگین دارد (از خرید قبلی)');
+  const bal0 = await cashSvc.cashBalance();
+  const eq0 = (await prt.partnerSummary(partner.id)).equity;
+  const wdBefore = (await prt.partnerSummary(partner.id)).withdraw;
+
+  const r = await wdSvc.recordPersonalWithdrawal({
+    ingredientId: ingEgg.id, partnerId: partner.id, qty: 2, unit: 'عدد', date: U.todayJalali(), note: 'برای منزل',
+  });
+  assert.equal(r.amount, Math.round(2 * wac));
+  assert.equal(r.entry.type, 'withdraw');
+  assert.equal(r.entry.weekday, U.weekdayOf(U.todayJalali()));
+
+  const eggAfter = (await inv.listIngredients()).find((i) => i.id === ingEgg.id);
+  assert.equal(eggAfter.stock, stock0 - 2, 'موجودی کم نشد');
+  assert.equal(await cashSvc.cashBalance(), bal0, 'صندوق نباید تغییر کند');
+
+  const sum = await prt.partnerSummary(partner.id);
+  assert.equal(sum.withdraw, wdBefore + r.amount, 'برداشت شریک در دفتر ثبت نشد');
+  assert.equal(sum.equity, eq0 - r.amount, 'از مانده حساب شریک کسر نشد');
+
+  const movs = await inv.listMovements({ ingredientId: ingEgg.id });
+  const mv = movs.find((m) => m.id === r.movement.id);
+  assert.ok(mv, 'سند خروج انبار ثبت نشد');
+  assert.equal(mv.refType, 'partnerWithdraw');
+  assert.ok(mv.weekday, 'روز هفته روی سند ذخیره نشد');
+  assert.equal(mv.partnerId, partner.id);
+  assert.equal(mv.partnerName, 'شریک الف');
+  assert.ok(String(mv.note).includes('مصرف شخصی'), 'شرح مصرف شخصی روی سند نیست');
+});
+
+await test('حذف حرکت برداشت مصرف شخصی، موجودی و ماندهٔ شریک را برمی‌گرداند', async () => {
+  const partner = (await prt.listPartners()).find((p) => p.name === 'شریک الف');
+  const before = (await inv.listIngredients()).find((i) => i.id === ingCheese.id).stock;
+  const eq0 = (await prt.partnerSummary(partner.id)).equity;
+
+  const r = await wdSvc.recordPersonalWithdrawal({
+    ingredientId: ingCheese.id, partnerId: partner.id, qty: 500, unit: 'گرم', date: U.todayJalali(),
+  });
+  assert.equal((await inv.listIngredients()).find((i) => i.id === ingCheese.id).stock, before - 500);
+
+  await prt.deletePartnerEntry(r.entry.id);
+  assert.equal((await inv.listIngredients()).find((i) => i.id === ingCheese.id).stock, before, 'موجودی برنگشت');
+  assert.equal((await prt.partnerSummary(partner.id)).equity, eq0, 'مانده شریک برنگشت');
+  const movs = await inv.listMovements({ ingredientId: ingCheese.id });
+  assert.ok(!movs.some((m) => m.id === r.movement.id), 'سند خروج انبار برگردانده/حذف نشد');
+});
+
+await test('مصرف شخصی بیشتر از موجودی ثبت نمی‌شود', async () => {
+  const partner = (await prt.listPartners()).find((p) => p.name === 'شریک الف');
+  await assert.rejects(
+    () => wdSvc.recordPersonalWithdrawal({ ingredientId: ingEgg.id, partnerId: partner.id, qty: 10 ** 9, unit: 'عدد' }),
+    /کافی نیست/,
+  );
+});
+
+await test('مادهٔ بدون بهای ثبت‌شده قابل برداشت نیست (مبلغ قابل محاسبه نیست)', async () => {
+  const partner = (await prt.listPartners()).find((p) => p.name === 'شریک الف');
+  const freeIng = await inv.addIngredient({ name: 'ماده بدون بها تست', baseUnit: 'گرم', minStock: 0 });
+  await inv.manualIn({ ingredientId: freeIng.id, qty: 100, unit: 'گرم', note: 'ورود بدون بها' }); // wac=0
+  await assert.rejects(
+    () => wdSvc.recordPersonalWithdrawal({ ingredientId: freeIng.id, partnerId: partner.id, qty: 10, unit: 'گرم' }),
+    /بهای ثبت‌شده/,
+  );
+});
+
+await test('گزارش روزانه: مصرف شخصی شرکا با شریک، ماده و روز دیده می‌شود', async () => {
+  const rep = await import('../js/services/reportService.js');
+  const d = await rep.dailyReport(U.todayJalali());
+  const w = d.personalWithdrawals.find((x) => x.partnerName === 'شریک الف' && x.ingredientName === 'تخم‌مرغ');
+  assert.ok(w, 'برداشت مصرف شخصی امروز در گزارش روزانه نیست');
+  assert.ok(w.weekday, 'روز برداشت ذخیره نشده');
+  assert.equal(w.qtyBase, 2);
+  assert.ok(d.personalWithdrawalTotal >= w.value);
+  assert.ok(w.value > 0);
+});
+
+await test('UI انبار: دکمه «مصرف شخصی شریک» از مودال ثبت می‌کند', async () => {
+  await app.navigate('warehouse');
+  await new Promise((r) => setTimeout(r, 200));
+  const page = document.getElementById('page');
+  page.querySelector('#btn-partner-wd').click();
+  await new Promise((r) => setTimeout(r, 80));
+  const modal = document.querySelector('.modal-backdrop');
+  assert.ok(modal, 'مودال مصرف شخصی باز نشد');
+  assert.ok(modal.textContent.includes('مصرف شخصی شریک'), 'عنوان مودال نیست');
+  const partner = (await prt.listPartners()).find((p) => p.name === 'شریک الف');
+  modal.querySelector('#pw-partner').value = partner.id;
+  const ingSel = modal.querySelector('#pw-ing');
+  ingSel.value = ingEgg.id;
+  ingSel.dispatchEvent(new window.Event('change', { bubbles: true }));
+  await new Promise((r) => setTimeout(r, 80));
+  const stock0 = (await inv.listIngredients()).find((i) => i.id === ingEgg.id).stock;
+  modal.querySelector('#pw-qty').value = '1';
+  modal.querySelector('#pw-note').value = 'تست رابط';
+  modal.querySelector('[data-save]').click();
+  await new Promise((r) => setTimeout(r, 350));
+  const stock1 = (await inv.listIngredients()).find((i) => i.id === ingEgg.id).stock;
+  assert.equal(stock1, stock0 - 1, 'با ثبت از مودال موجودی کم نشد');
+});
+
 section('حذف مشتری از دفترچه');
 
 await test('افزودن رکورد مشتری و حذف آن (+ خطای حذف مجدد)', async () => {

@@ -347,7 +347,7 @@ async function ledgerModal(partnerId) {
   modal.foot.querySelector('[data-cancel]').addEventListener('click', modal.close);
   modal.foot.querySelector('[data-move]').addEventListener('click', () => { modal.close(); entryModal(partnerId); });
   content.querySelectorAll('[data-del-entry]').forEach((b) => b.addEventListener('click', async () => {
-    const ok = await confirmDialog('این حرکت حذف شود؟ سند صندوق مرتبط هم برداشته می‌شود.', { danger: true, confirmText: 'حذف' });
+    const ok = await confirmDialog('این حرکت حذف شود؟ سند صندوق مرتبط هم برداشته می‌شود؛ اگر متصل به خروج انبار (مصرف شخصی) باشد، موجودی همان ماده نیز برگردانده می‌شود.', { danger: true, confirmText: 'حذف' });
     if (!ok) return;
     try {
       await deletePartnerEntry(b.dataset.delEntry);

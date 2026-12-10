@@ -111,6 +111,7 @@ async function load() {
           <div class="card-title">عملیات انبار و خرید</div>
           <div class="summary-rows">
             <div class="s-row"><span class="label">خریدهای روز</span><span class="mono-num">${toFa(d.purchases.length)} سند — ${toFa(purchasedQty)} قلم — ${fmtMoney(d.purchaseTotal)} تومان</span></div>
+            <div class="s-row"><span class="label">مصرف شخصی شرکا</span><span class="mono-num">${toFa(d.personalWithdrawals.length)} مورد — ${fmtMoney(d.personalWithdrawalTotal)} تومان</span></div>
             <div class="s-row"><span class="label">ضایعات ثبت‌شده</span><span class="mono-num">${toFa(d.wasteMovs.length)} مورد</span></div>
             <div class="s-row"><span class="label">شمارش موجودی</span><span class="mono-num">${toFa(d.countsToday.length)} سند</span></div>
             <div class="s-row"><span class="label">کمبود موجودی فعلی</span><span class="mono-num ${d.lowStock.length ? 'text-danger' : 'text-success'}">${toFa(d.lowStock.length)} مورد</span></div>
@@ -194,7 +195,40 @@ async function load() {
           </tbody>
         </table></div>
       </div>` : ''}
+
+      ${d.personalWithdrawals.length ? `
+      <div class="card mt-16">
+        <div class="card-title">مصرف شخصی شرکا (خروجی انبار)</div>
+        <div class="tbl-scroll"><table class="data" style="min-width:620px">
+          <thead><tr><th>روز</th><th>ساعت</th><th>شریک</th><th>مادهٔ برداشت‌شده</th><th class="num">مقدار</th><th>واحد</th><th class="num">مبلغ (بهای خروج)</th><th>شرح</th></tr></thead>
+          <tbody>${d.personalWithdrawals.map((w) => `
+            <tr>
+              <td>${escapeHtml(w.weekday || weekdayOf(w.date))}</td>
+              <td>${escapeHtml(w.time || '—')}</td>
+              <td><b>${escapeHtml(w.partnerName)}</b></td>
+              <td>${escapeHtml(w.ingredientName)}</td>
+              <td class="num">${fmtQty(w.qtyBase)}</td>
+              <td>${escapeHtml(w.unit)}</td>
+              <td class="num">${fmtMoney(w.value)}</td>
+              <td>${escapeHtml(wdShortNote(w) || '—')}</td>
+            </tr>`).join('')}
+            <tr style="background:var(--surface-2,#f7f4ec);font-weight:800">
+              <td colspan="6">جمع مصرف شخصی شرکا — ${toFa(d.personalWithdrawals.length)} مورد (کسر از حساب شرکا)</td>
+              <td class="num">${fmtMoney(d.personalWithdrawalTotal)}</td>
+              <td></td>
+            </tr>
+          </tbody>
+        </table></div>
+        <div class="alert info mt-8" style="font-size:12px">مبلغ‌ها به بهای میانگین وزنی لحظهٔ خروج محاسبه و از ماندهٔ حساب همان شریک کسر شده‌اند؛ روی صندوق و بهای تمام‌شدهٔ فروش اثری ندارد.</div>
+      </div>` : ''}
     </div>`;
+}
+
+/** شرح کوتاه برداشت مصرف شخصی (پیش‌شماره «مصرف شخصی — نام شریک — » را حذف می‌کند) */
+function wdShortNote(w) {
+  const prefix = `مصرف شخصی — ${w.partnerName} — `;
+  const n = w.note || '';
+  return n.startsWith(prefix) ? n.slice(prefix.length) : n;
 }
 
 /** جمع پرداخت خریدهای روز (از lastData) */
@@ -231,6 +265,8 @@ function exportExcel() {
         { item: 'پرداخت‌شدهٔ خریدها', value: -purchasesPaidOf(d) },
         { item: 'بدهی تأمین‌کنندگان', value: -purchasesOwedOf(d) },
       ] : []),
+      ...d.personalWithdrawals.map((w) => ({ item: `برداشت مصرف شخصی — ${w.partnerName} — ${w.ingredientName} ×${fmtQty(w.qtyBase)} ${w.unit}`.replace(/\s+/g, ' ').trim(), value: -num(w.value, 0) })),
+      ...(d.personalWithdrawals.length ? [{ item: `جمع مصرف شخصی شرکا (${d.personalWithdrawals.length} مورد)`, value: -d.personalWithdrawalTotal }] : []),
       ...d.topFoods.map((f) => ({ item: `فروش ${f.name} ×${f.qty}`, value: f.revenue })),
       ...d.expenses.map((x) => ({ item: `هزینه — ${x.category || ''} ${x.description || ''}`.trim(), value: -num(x.amount, 0) })),
     ]);
@@ -298,6 +334,11 @@ async function exportPdf() {
           ['بدهی باقی‌مانده به تأمین‌کنندگان', '', '', '', money(purchasesOwedOf(d))],
         ],
         totals: [`جمع خریدهای روز (${toFa(d.purchases.length)} سند)`, '', '', '', money(d.purchaseTotal)] }] : []),
+      ...(d.personalWithdrawals.length ? [{ type: 'table', title: 'مصرف شخصی شرکا (خروجی انبار)', columns: [
+        { label: 'روز' }, { label: 'شریک' }, { label: 'مادهٔ برداشت‌شده' }, { label: 'مقدار', align: 'num' }, { label: 'واحد' }, { label: 'مبلغ (تومان)', align: 'num' }, { label: 'شرح' },
+      ],
+        rows: d.personalWithdrawals.map((w) => [w.weekday || weekdayOf(w.date), w.partnerName, w.ingredientName, toFa(w.qtyBase), w.unit, money(w.value), wdShortNote(w) || '—']),
+        totals: [`جمع مصرف شخصی (${toFa(d.personalWithdrawals.length)} مورد)`, '', '', '', '', money(d.personalWithdrawalTotal), ''] }] : []),
       { type: 'table', title: 'گردش نقدی روز', columns: [{ label: 'ردیف' }, { label: 'مبلغ (تومان)', align: 'num' }],
         rows: [
           ['ورودی صندوق', money(d.cashflow.in)],

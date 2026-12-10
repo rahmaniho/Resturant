@@ -2,7 +2,7 @@
    Service Worker — اجرای آفلاین پس از اولین بارگذاری
    ============================================================ */
 
-const CACHE = 'aftab-cache-v27';
+const CACHE = 'aftab-cache-v28';
 
 const PRECACHE = [
   './',
@@ -33,6 +33,7 @@ const PRECACHE = [
   './js/services/reportService.js',
   './js/services/journalService.js',
   './js/services/partnerService.js',
+  './js/services/withdrawalService.js',
   './js/services/backupService.js',
   './js/services/integrityService.js',
   './js/ui/components.js',

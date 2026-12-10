@@ -4,6 +4,7 @@
 
 import * as db from '../core/db.js';
 import { uid, num, todayJalali, nowTime, roundToman, normalize, currentJalaliMonth } from '../core/utils.js';
+import { reversePersonalWithdrawalOps } from './withdrawalService.js';
 
 /**
  * انواع حرکت حساب شریک و اثر هرکدام:
@@ -232,6 +233,10 @@ export async function deletePartnerEntry(id) {
   const before = await db.get('partnerEntries', id);
   if (!before) throw new Error('حرکت یافت نشد');
   const ops = [{ store: 'partnerEntries', delete: id }];
+  // اگر این حرکت «برداشت مصرف شخصی از انبار» باشد، حذف آن موجودی را هم برمی‌گرداند
+  if (before.refType === 'movement' && before.refId) {
+    ops.push(...await reversePersonalWithdrawalOps(before.refId));
+  }
   const cash = await db.getAll('cashEntries');
   for (const c of cash) {
     if (c.refType === 'partner' && c.refId === id) ops.push({ store: 'cashEntries', delete: c.id });

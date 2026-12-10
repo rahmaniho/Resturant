@@ -7,6 +7,8 @@ import {
   recordWaste, recordFoodWaste, deleteFoodWaste, applyCount, expiryList, lowStockList, shortageList, updateIngredient,
   toBaseQty, unitsFor, editMovement,
 } from '../services/inventoryService.js';
+import { listPartners } from '../services/partnerService.js';
+import { recordPersonalWithdrawal } from '../services/withdrawalService.js';
 import { listFoods } from '../services/menuService.js';
 import { foodCost } from '../services/recipeService.js';
 import {
@@ -43,6 +45,7 @@ export async function render(root) {
         <div class="spacer"></div>
         <button class="btn btn-primary" id="btn-in" type="button">${icon('arrowIn')} ورود کالا</button>
         <button class="btn btn-outline" id="btn-out" type="button">${icon('arrowOut')} خروج کالا</button>
+        <button class="btn btn-outline" id="btn-partner-wd" type="button" title="خروج کالا از انبار برای مصرف شخصی شریک — به بهای میانگین از حساب شریک کسر می‌شود">${icon('users')} مصرف شخصی شریک</button>
         <button class="btn btn-danger" id="btn-waste" type="button">${icon('trash')} ثبت ضایعات</button>
         <button class="btn btn-gold" id="btn-count" type="button">${icon('check')} شمارش موجودی</button>
       </div>
@@ -64,6 +67,7 @@ export async function render(root) {
 
   root.querySelector('#btn-in').addEventListener('click', () => ioModal('in'));
   root.querySelector('#btn-out').addEventListener('click', () => ioModal('out'));
+  root.querySelector('#btn-partner-wd').addEventListener('click', () => partnerWithdrawModal());
   root.querySelector('#btn-waste').addEventListener('click', () => wasteModal());
   root.querySelector('#btn-count').addEventListener('click', () => countModal());
 
@@ -289,6 +293,76 @@ function ioModal(kind) {
       modal.close();
       toast(isIn ? 'ورود ثبت شد' : 'خروج ثبت شد');
       if (r?.warn) toast(r.warn, 'warn', 5000);
+      await render(document.getElementById('page'));
+    } catch (e) { toast(e.message, 'error'); }
+  });
+}
+
+/** مودال «مصرف شخصی شریک» — خروج کالا از انبار به بهای میانگین و کسر خودکار از حساب شریک (بدون صندوق) */
+async function partnerWithdrawModal() {
+  if (!ctx.ings.length) { toast('ابتدا ماده اولیه تعریف کنید', 'warn'); return; }
+  const partners = (await listPartners()).filter((p) => p.active !== false);
+  if (!partners.length) { toast('ابتدا شریک تعریف کنید', 'warn'); return; }
+
+  const content = document.createElement('div');
+  content.innerHTML = `
+    <div class="form-grid">
+      ${fieldSelect({ id: 'pw-partner', label: 'شریک برداشت‌کننده', options: partners.map((p) => ({ value: p.id, label: p.name })), placeholder: null })}
+      ${fieldSelect({ id: 'pw-ing', label: 'ماده اولیه', options: ctx.ings.map((i) => ({ value: i.id, label: `${i.name} (${fmtQty(i.stock)} ${i.baseUnit})` })), placeholder: null })}
+      ${fieldSelect({ id: 'pw-unit', label: 'واحد', options: [], placeholder: null })}
+      ${fieldNum({ id: 'pw-qty', label: 'مقدار برداشت', placeholder: '0' })}
+      ${fieldDate({ id: 'pw-date', label: 'تاریخ', value: todayJalali() })}
+    </div>
+    <div class="mt-8">${fieldText({ id: 'pw-note', label: 'توضیحات (اختیاری)', placeholder: 'مثلاً برای مهمانی منزل' })}</div>
+    <div class="alert info mt-8">${icon('info')}<div id="pw-hint">موجودی و بهای میانگین انتخاب کنید</div></div>`;
+
+  const ingSel = content.querySelector('#pw-ing');
+  const partnerSel = content.querySelector('#pw-partner');
+  const unitSel = content.querySelector('#pw-unit');
+  const qtyInput = content.querySelector('#pw-qty');
+  const hint = content.querySelector('#pw-hint');
+
+  const estimate = () => {
+    const ing = ctx.ings.find((i) => i.id === ingSel.value);
+    if (!ing) { hint.textContent = 'ماده را انتخاب کنید'; return; }
+    const unit = unitSel.value || ing.baseUnit;
+    const qty = num(toEn(qtyInput.value).replace(/[^\d.]/g, ''), 0);
+    const base = toBaseQty(ing, qty || 0, unit);
+    const wac = num(ing.wac, 0);
+    const wacTxt = wac > 0 ? `بهای میانگین: <b>${fmtMoney(wac)}</b> تومان هر ${escapeHtml(ing.baseUnit)}` : '<b class="text-danger">این ماده بهای ثبت‌شده ندارد — ابتدا بهای خرید آن ثبت شود</b>';
+    const sum = wac > 0 && base > 0 ? ` — کسر از حساب شریک: <b>${fmtMoney(Math.round(base * wac))}</b> تومان` : '';
+    hint.innerHTML = `موجودی فعلی: <b>${fmtQty(ing.stock)} ${escapeHtml(ing.baseUnit)}</b><br>${wacTxt}${sum}<br><span class="text-sm text-muted">به حساب هیچ صندوقی پولی جابه‌جا نمی‌شود؛ فقط از ماندهٔ حساب شریک و موجودی انبار کسر می‌شود.</span>`;
+  };
+
+  const syncUnits = () => {
+    const ing = ctx.ings.find((i) => i.id === ingSel.value);
+    if (!ing) return;
+    unitSel.innerHTML = unitsFor(ing).map((u) => `<option value="${escapeHtml(u.name)}">${escapeHtml(u.name)}</option>`).join('');
+    estimate();
+  };
+  ingSel.addEventListener('change', syncUnits);
+  unitSel.addEventListener('change', estimate);
+  qtyInput.addEventListener('input', estimate);
+  setTimeout(syncUnits, 30);
+
+  const modal = openModal({
+    title: 'مصرف شخصی شریک از انبار',
+    content,
+    footer: `<button class="btn btn-outline" data-save type="button">${icon('users')} ثبت برداشت</button><button class="btn btn-ghost" data-cancel type="button">انصراف</button>`,
+  });
+  modal.foot.querySelector('[data-cancel]').addEventListener('click', modal.close);
+  modal.foot.querySelector('[data-save]').addEventListener('click', async () => {
+    try {
+      const r = await recordPersonalWithdrawal({
+        ingredientId: ingSel.value,
+        partnerId: partnerSel.value,
+        qty: qtyInput.value,
+        unit: unitSel.value,
+        date: toEn(content.querySelector('#pw-date').value).trim() || todayJalali(),
+        note: content.querySelector('#pw-note').value,
+      });
+      modal.close();
+      toast(`ثبت شد: ${fmtMoney(r.amount)} تومان از حساب «${r.entry.partnerName}» کسر و از انبار کم شد`, 'success', 4500);
       await render(document.getElementById('page'));
     } catch (e) { toast(e.message, 'error'); }
   });
