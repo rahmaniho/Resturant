@@ -9,7 +9,7 @@ import { lowStockList, expiryList } from './inventoryService.js';
 import { listSuppliers } from './purchaseService.js';
 import {
   num, roundToman, todayJalali, addDaysJalali, lastMonths,
-  currentJalaliMonth, jalaliToDate,
+  currentJalaliMonth, jalaliToDate, toFa,
 } from '../core/utils.js';
 
 /* ---------- ساعت‌های پرفروش (نقشه‌گرمای روز × ساعت) ---------- */
@@ -251,6 +251,39 @@ async function rangeCore(from, to, pre = null) {
     profit: profit({ revenue, cogs, waste, expenses: expensesTotal }),
     sales: s, expenses: e,
   };
+}
+
+/**
+ * روند ماهانه برای نمودار داشبورد: آخرین n ماه شمسی
+ * @returns {Array<{key,label,fullLabel,revenue,cogs,waste,profit,purchases,expenses,salesCount}>}
+ */
+export async function monthlyTrend(count = 12) {
+  const months = lastMonths(count);
+  const [sales, expenses, purchases, movs] = await Promise.all([
+    db.getAll('sales'), db.getAll('expenses'), db.getAll('purchases'), db.getAll('movements'),
+  ]);
+  return months.map((m) => {
+    const inRange = (d) => d >= m.from && d <= m.to;
+    const s = sales.filter((x) => inRange(x.date));
+    const revenue = roundToman(s.reduce((a, x) => a + num(x.total, 0), 0));
+    const cogs = roundToman(s.reduce((a, x) => a + num(x.cogs, 0), 0));
+    const ex = roundToman(expenses.filter((x) => inRange(x.date)).reduce((a, x) => a + num(x.amount, 0), 0));
+    const purchasesTotal = roundToman(purchases.filter((x) => inRange(x.date)).reduce((a, x) => a + num(x.total, 0), 0));
+    const waste = roundToman(movs.filter((x) => x.type === 'waste' && inRange(x.date)).reduce((a, x) => a + Math.abs(num(x.value, 0)), 0));
+    const [jy] = m.key.split('-');
+    return {
+      key: m.key,
+      label: m.label,
+      fullLabel: `${m.label} ${toFa(jy)}`,
+      revenue,
+      cogs,
+      waste,
+      profit: revenue - cogs - waste - ex,
+      purchases: purchasesTotal,
+      expenses: ex,
+      salesCount: s.length,
+    };
+  });
 }
 
 /** گزارش سود و زیان بازه */

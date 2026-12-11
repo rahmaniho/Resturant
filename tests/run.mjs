@@ -593,6 +593,20 @@ section('گزارش‌ها — داشبورد، سود و زیان، روزان�
 
 const rep = await import('../js/services/reportService.js');
 
+await test('روند ماهانه: ۱۲ ماه اخیر با فروش/سود/خرید/هزینه‌ها', async () => {
+  const trend = await rep.monthlyTrend(12);
+  assert.equal(trend.length, 12);
+  assert.ok(trend.every((m) => typeof m.revenue === 'number' && typeof m.profit === 'number'
+    && typeof m.purchases === 'number' && typeof m.expenses === 'number'));
+  assert.ok(trend.every((m) => m.revenue >= 0 && m.expenses >= 0 && m.purchases >= 0));
+  const cur = U.currentJalaliMonth();
+  assert.equal(trend[trend.length - 1].key, `${cur.from.split('-')[0]}-${String(cur.from.split('-')[1]).padStart(2, '0')}`, 'آخرین خانه باید ماه جاری باشد');
+  // سود ماه جاری باید با سود داشبورد هم‌خوانی داشته باشد (همان فرمول)
+  const d = await rep.dashboardData();
+  assert.equal(trend[trend.length - 1].revenue, d.month.revenue, 'فروش ماه جاری با داشبورد یکی نیست');
+  assert.equal(trend[trend.length - 1].expenses, d.month.expenses, 'هزینهٔ ماه جاری با داشبورد یکی نیست');
+});
+
 await test('داده داشبورد', async () => {
   const d = await rep.dashboardData();
   assert.ok(d.revenueToday >= 0);
@@ -885,6 +899,62 @@ await test('داشبورد: کارت ساعت‌های پرفروش و تغیی�
   await new Promise((r) => setTimeout(r, 300));
   assert.ok(b90.classList.contains('active') && !b30.classList.contains('active'), 'بازه ۹۰ روز فعال نشد');
   assert.ok(document.getElementById('heat-wrap').innerHTML.length > 20);
+});
+
+await test('داشبورد: روند ماهانه با تیک‌های روشن/خاموش سری‌ها', async () => {
+  const created = [];
+  const prevChart = window.Chart;
+  window.Chart = function FakeChart(canvas, cfg) {
+    const inst = {
+      canvas, cfg, updateCalls: 0, destroyed: false,
+      data: JSON.parse(JSON.stringify(cfg.data)),
+      update() { this.updateCalls += 1; },
+      destroy() { this.destroyed = true; },
+    };
+    created.push(inst);
+    return inst;
+  };
+  window.Chart.defaults = { font: {}, color: '' };
+  window.Chart.getChart = () => created[created.length - 1] || null;
+  try {
+    await app.navigate('dashboard');
+    await new Promise((r) => setTimeout(r, 500));
+    const page = document.getElementById('page');
+    const boxes = [...page.querySelectorAll('#month-toggles input[data-series]')];
+    assert.deepEqual(boxes.map((b) => b.dataset.series), ['revenue', 'profit', 'purchases', 'expenses']);
+    assert.ok(boxes.every((b) => b.checked), 'پیش‌فرض همهٔ سری‌ها روشن‌اند');
+    const monthly = created[created.length - 1];
+    assert.equal(monthly.cfg.data.labels.length, 12, 'نمودار باید ۱۲ ماه داشته باشد');
+    assert.equal(monthly.cfg.data.datasets.length, 4);
+    assert.equal(monthly.cfg.data.labels[11].split(' ').length, 2, 'برچسب ماه باید شامل نام ماه + سال باشد');
+    // خاموش کردن «فروش»
+    const rev = boxes.find((b) => b.dataset.series === 'revenue');
+    rev.click();
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(monthly.data.datasets[0].hidden, true, 'سری فروش خاموش نشد');
+    assert.ok(monthly.updateCalls >= 1, 'نمودار به‌روز نشد');
+    // روشن کردن دوباره
+    rev.click();
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(monthly.data.datasets[0].hidden, false, 'سری فروش دوباره روشن نشد');
+    // خاموش کردن «سود» و «هزینه‌ها» — دو سری دیگر دست‌نخورده می‌مانند
+    boxes.find((b) => b.dataset.series === 'profit').click();
+    boxes.find((b) => b.dataset.series === 'expenses').click();
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(monthly.data.datasets[3].hidden, true);
+    assert.equal(monthly.data.datasets[2].hidden, true);
+    assert.equal(monthly.data.datasets[1].hidden, false, 'سری خرید نباید تغییر کند');
+    assert.ok((page.querySelector('#monthly-totals')?.textContent || '').includes('جمع ۱۲ ماه'), 'جمع ۱۲ ماه زیر نمودار نیست');
+    // انتخاب‌ها در localStorage ذخیره می‌شوند
+    const saved = JSON.parse(localStorage.getItem('aftab.monthlyTrend.v1') || '{}');
+    assert.equal(saved.profit, false);
+    assert.equal(saved.expenses, false);
+  } finally {
+    if (prevChart === undefined) delete window.Chart; else window.Chart = prevChart;
+    localStorage.removeItem('aftab.monthlyTrend.v1');
+    await app.navigate('dashboard');
+    await new Promise((r) => setTimeout(r, 150));
+  }
 });
 
 await test('تعامل کامل صفحه فروش (POS): انتخاب غذا → سبد → پرداخت → ثبت', async () => {

@@ -2,7 +2,7 @@
    صفحه داشبورد — آمار، نمودارها و هشدارها
    ============================================================ */
 
-import { dashboardData, hourlyHeatmap } from '../services/reportService.js';
+import { dashboardData, hourlyHeatmap, monthlyTrend } from '../services/reportService.js';
 import { showSaleDetail } from './sales.js';
 import { getSettings } from '../core/settings.js';
 import { ICONS, kpiCard, emptyState, icon, toast } from '../ui/components.js';
@@ -41,7 +41,21 @@ export async function render(root) {
         <div class="chart-box"><canvas id="ch-pay"></canvas></div>
       </div>
     </div>
-    <div class="card mt-16">
+    <div class="card mt-16" id="monthly-card">
+      <div class="card-title">${icon('chart')} روند ماهانه
+        <small class="text-muted" style="font-weight:400">۱۲ ماه اخیر — سری‌ها را با تیک روشن/خاموش کنید</small>
+        <div class="spacer"></div>
+        <div class="month-toggles" id="month-toggles">
+          <label class="chip month-toggle" title="نمایش/مخفی‌سازی سری «فروش»"><input type="checkbox" data-series="revenue" checked> فروش</label>
+          <label class="chip month-toggle" title="نمایش/مخفی‌سازی سری «سود خالص»"><input type="checkbox" data-series="profit" checked> سود</label>
+          <label class="chip month-toggle" title="نمایش/مخفی‌سازی سری «خرید»"><input type="checkbox" data-series="purchases" checked> خرید</label>
+          <label class="chip month-toggle" title="نمایش/مخفی‌سازی سری «هزینه‌ها»"><input type="checkbox" data-series="expenses" checked> هزینه‌ها</label>
+        </div>
+      </div>
+      <div class="chart-box"><canvas id="ch-monthly"></canvas></div>
+      <div class="text-sm text-muted mt-8" id="monthly-totals" aria-live="polite"></div>
+    </div>
+        <div class="card mt-16">
       <div class="card-title">${icon('menuBook')} پرفروش‌ترین غذاها (۳۰ روز اخیر)</div>
       <div class="chart-box sm"><canvas id="ch-top"></canvas></div>
     </div>
@@ -138,6 +152,7 @@ export async function render(root) {
   });
 
   drawCharts(d);
+  drawMonthlyChart();
 
   // نقشه‌گرمای ساعت‌های پرفروش (۳۰ روز پیش‌فرض، قابل تغییر به ۹۰ روز)
   const heatWrap = root.querySelector('#heat-wrap');
@@ -214,6 +229,105 @@ function heatHTML(hd) {
       <div class="text-sm">پیک: ${peak}</div>
       <div class="text-sm text-muted">${toFa(hd.totalCount)} سند • ${fmtMoney(hd.totalRevenue)} تومان در این بازه</div>
     </div>`;
+}
+
+/** وضعیت تیک‌های نمودار ماهانه (در localStorage ذخیره می‌شود) */
+const MONTHLY_STATE_KEY = 'aftab.monthlyTrend.v1';
+const MONTHLY_SERIES = ['revenue', 'profit', 'purchases', 'expenses'];
+
+function loadMonthlyState() {
+  const def = { revenue: true, profit: true, purchases: true, expenses: true };
+  try {
+    const raw = JSON.parse(localStorage.getItem(MONTHLY_STATE_KEY) || '{}');
+    return { ...def, ...Object.fromEntries(MONTHLY_SERIES.map((k) => [k, raw[k] !== false])) };
+  } catch { return def; }
+}
+
+function saveMonthlyState(state) {
+  try { localStorage.setItem(MONTHLY_STATE_KEY, JSON.stringify(state)); } catch { /* اختیاری */ }
+}
+
+/** روند ۱۲ ماههٔ اخیر: فروش، سود خالص، خرید و هزینه‌ها — با تیک‌های روشن/خاموش سری‌ها */
+async function drawMonthlyChart() {
+  const canvas = document.getElementById('ch-monthly');
+  if (!canvas) return;
+  const Chart = window.Chart;
+  if (!Chart) return; // بدون کتابخانهٔ نمودار اتفاقی نیفتد
+  let monthly;
+  try {
+    monthly = await monthlyTrend(12);
+  } catch (e) {
+    console.error(e);
+    const wrap = document.getElementById('monthly-card');
+    if (wrap) wrap.querySelector('.chart-box').innerHTML = '<div class="alert danger">محاسبهٔ روند ماهانه با خطا روبه‌رو شد</div>';
+    return;
+  }
+
+  const cs = getComputedStyle(document.documentElement);
+  const gold = cs.getPropertyValue('--gold-500').trim() || '#d4a017';
+  const green = cs.getPropertyValue('--green-700').trim() || '#14503d';
+  const brick = '#b85c4a';
+  const sage = '#8aa396';
+  const grid = cs.getPropertyValue('--chart-grid').trim() || 'rgba(0,0,0,.08)';
+  const text = cs.getPropertyValue('--chart-text').trim() || '#666';
+
+  const state = loadMonthlyState();
+  const labels = monthly.map((m) => m.fullLabel);
+  const dsIndex = { revenue: 0, purchases: 1, expenses: 2, profit: 3 };
+  const bar = { type: 'bar', borderRadius: 5, maxBarThickness: 18 };
+
+  destroy('ch-monthly');
+  const chart = new Chart(canvas, {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [
+        { ...bar, label: 'فروش', data: monthly.map((m) => m.revenue), backgroundColor: gold, hidden: !state.revenue },
+        { ...bar, label: 'خرید', data: monthly.map((m) => m.purchases), backgroundColor: sage, hidden: !state.purchases },
+        { ...bar, label: 'هزینه‌ها', data: monthly.map((m) => m.expenses), backgroundColor: brick, hidden: !state.expenses },
+        {
+          type: 'line', label: 'سود خالص', data: monthly.map((m) => m.profit),
+          borderColor: green, backgroundColor: green, tension: 0.35, borderWidth: 2.5,
+          pointRadius: 3, fill: false, hidden: !state.profit,
+        },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false }, // کنترل سری‌ها با تیک‌های بالا است
+        tooltip: { rtl: true, callbacks: { label: (c) => ` ${c.dataset.label}: ${fmtMoney(c.raw)} تومان` } },
+      },
+      scales: {
+        x: { grid: { display: false }, ticks: { font: { size: 9 }, maxRotation: 45, autoSkip: false } },
+        y: { grid: { color: grid }, ticks: { callback: (v) => toFa(Number(v).toLocaleString('en-US')), font: { size: 10 } } },
+      },
+    },
+  });
+
+  // جمع ۱۲ ماه زیر نمودار
+  const sum = (k) => monthly.reduce((a, m) => a + (m[k] || 0), 0);
+  const sumEl = document.getElementById('monthly-totals');
+  if (sumEl) {
+    sumEl.textContent = `جمع ۱۲ ماه — فروش: ${fmtMoney(sum('revenue'))} • سود خالص: ${fmtMoney(sum('profit'))} • خرید: ${fmtMoney(sum('purchases'))} • هزینه‌ها: ${fmtMoney(sum('expenses'))} تومان`;
+  }
+
+  document.querySelectorAll('#month-toggles input[data-series]').forEach((cb) => {
+    cb.checked = state[cb.dataset.series] !== false;
+    cb.closest('.month-toggle')?.classList.toggle('off', !cb.checked);
+    cb.addEventListener('change', () => {
+      const key = cb.dataset.series;
+      state[key] = cb.checked;
+      saveMonthlyState(state);
+      const idx = dsIndex[key];
+      if (chart && chart.data && chart.data.datasets[idx]) {
+        chart.data.datasets[idx].hidden = !cb.checked;
+        chart.update();
+      }
+      cb.closest('.month-toggle')?.classList.toggle('off', !cb.checked);
+    });
+  });
 }
 
 function drawCharts(d) {
