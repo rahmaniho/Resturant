@@ -390,15 +390,15 @@ export function buildReportDocument(cfg) {
 /**
  * خروجی PDF یک سند گزارش تمیز (سفید/مشکی + جدول‌ها)
  */
-export async function exportReportPdf(cfg, filename) {
+export async function exportReportPdf(cfg, filename, opts = {}) {
   const doc = buildReportDocument(cfg);
   doc.style.position = 'fixed';
   doc.style.right = '-20000px';
   doc.style.top = '0';
   document.body.appendChild(doc);
   try {
-    // fitPage: کل گزارش در یک برگه A4، بدون شکستن به صفحه بعد
-    await exportElementPdf(doc, filename, { width: 794, margin: 7, fitPage: true });
+    // fitPage پیش‌فرض true است (کل گزارش در یک برگه)؛ با fitPage:false چندصفحه‌ای می‌شود
+    await exportElementPdf(doc, filename, { width: 794, margin: 7, fitPage: opts.fitPage !== false });
   } finally {
     doc.remove();
   }

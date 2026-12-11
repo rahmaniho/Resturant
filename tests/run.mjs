@@ -358,6 +358,30 @@ await test('تأمین‌کننده و ثبت خرید با ورود به انب
   assert.equal(cheese.stock, 5000); // ۵ کیلو → گرم
   assert.ok(Math.abs(cheese.wac - 180) < 0.01, `wac=${cheese.wac}`); // ۹۰۰٬۰۰۰ / ۵٬۰۰۰
 });
+
+await test('ثبت خرید با «مبلغ کل ردیف» → قیمت واحد دقیق (بدون گردش بزرگ) محاسبه می‌شود', async () => {
+  const sup = await pur.addSupplier({ name: 'عمده‌فروشی مبلغ‌کل تست', phone: '09127776655' });
+  const ingTot = await inv.addIngredient({ name: 'پنیر مبلغ‌کل تست', baseUnit: 'گرم', minStock: 0 });
+  const p = await pur.createPurchase({
+    supplierId: sup.id,
+    items: [{ ingredientId: ingTot.id, qty: 3, unit: 'کیلوگرم', total: 1000000 }],
+    paid: 1000000,
+  });
+  const line = p.lines[0];
+  assert.equal(line.total, 1000000);
+  assert.ok(Math.abs(line.unitPrice - 1000000 / 3) < 0.001, `unitPrice=${line.unitPrice}`);
+  const after = (await inv.listIngredients()).find((i) => i.id === ingTot.id);
+  assert.equal(after.stock, 3000, '۳ کیلوگرم = ۳۰۰۰ گرم');
+  assert.ok(Math.abs(after.wac - 1000000 / 3000) < 0.01, `wac=${after.wac}`);
+  // ورود هم‌زمان با مبلغ کل و قیمت واحد — مبلغ کل اولویت دارد
+  const p2 = await pur.createPurchase({
+    supplierId: sup.id,
+    items: [{ ingredientId: ingTot.id, qty: 2, unit: 'کیلوگرم', total: 500000, unitPrice: 999 }],
+    paid: 500000,
+  });
+  assert.equal(p2.lines[0].total, 500000);
+  assert.equal(p2.lines[0].unitPrice, 250000);
+});
 await test('بدهی تأمین‌کننده محاسبه می‌شود', async () => {
   const sups = await pur.listSuppliers();
   const s = sups.find((x) => x.id === supplier.id);
@@ -386,7 +410,8 @@ await test('گزارش روزانه: خریدها با تأمین‌کننده �
 
 await test('حذف سند خرید انبار را بازمی‌گرداند', async () => {
   const purchases = await pur.listPurchases();
-  const p = purchases[0];
+  const p = purchases.find((x) => x.supplierName === 'عمده‌فروشی مرکزی' && (x.lines || []).some((l) => l.ingredientId === ingCheese.id));
+  assert.ok(p, 'سند خرید پنیر یافت نشد');
   await pur.deletePurchase(p.id);
   const cheese = (await inv.listIngredients()).find((i) => i.id === ingCheese.id);
   assert.equal(cheese.stock, 0);
@@ -394,6 +419,58 @@ await test('حذف سند خرید انبار را بازمی‌گرداند', a
 });
 
 /* ============================================================ */
+section('ویرایش و حذف سند انبار (اصلاح گزینهٔ اشتباه)');
+
+await test('حذف سند خروج، موجودی را برمی‌گرداند', async () => {
+  const ing = await inv.addIngredient({ name: 'ماده حذف‌خروج تست', baseUnit: 'گرم', minStock: 0 });
+  await inv.manualIn({ ingredientId: ing.id, qty: 500, unit: 'گرم', unitCost: 250000 });
+  const before = (await inv.listIngredients()).find((i) => i.id === ing.id).stock;
+  const r = await inv.manualOut({ ingredientId: ing.id, qty: 120, unit: 'گرم', note: 'خروج اشتباه' });
+  assert.equal((await inv.listIngredients()).find((i) => i.id === ing.id).stock, before - 120);
+  await inv.deleteMovement(r.movement.id);
+  assert.equal((await inv.listIngredients()).find((i) => i.id === ing.id).stock, before);
+});
+
+await test('حذف سند ورودی که اثرش مصرف شده، موجودی منفی نمی‌سازد', async () => {
+  const ing = await inv.addIngredient({ name: 'ماده حذف‌ورود تست', baseUnit: 'گرم', minStock: 0 });
+  const rIn = await inv.manualIn({ ingredientId: ing.id, qty: 100, unit: 'گرم', unitCost: 200000 });
+  await inv.manualOut({ ingredientId: ing.id, qty: 100, unit: 'گرم', note: 'مصرف' });
+  await assert.rejects(() => inv.deleteMovement(rIn.movement.id), /منفی/);
+});
+
+await test('ویرایش کامل: انتقال سند به مادهٔ دیگر با مقدار/واحد تازه (در یک تراکنش)', async () => {
+  const a = await inv.addIngredient({ name: 'انتقال الف تست', baseUnit: 'گرم', minStock: 0 });
+  const b = await inv.addIngredient({ name: 'انتقال ب تست', baseUnit: 'کیلوگرم', minStock: 0 });
+  const r = await inv.manualIn({ ingredientId: a.id, qty: 1000, unit: 'گرم', unitCost: 500000, note: 'گزینهٔ اشتباه' });
+  const stockA0 = (await inv.listIngredients()).find((i) => i.id === a.id).stock;
+  const res = await inv.editMovementFull(r.movement.id, { ingredientId: b.id, qty: 1, unit: 'کیلوگرم', note: 'اصلاح گزینه' });
+  const afterA = (await inv.listIngredients()).find((i) => i.id === a.id);
+  const afterB = (await inv.listIngredients()).find((i) => i.id === b.id);
+  assert.equal(afterA.stock, stockA0 - 1000, 'اثر ورود از مادهٔ قبلی برگردانده نشد');
+  assert.equal(afterB.stock, 1, '۱ کیلوگرم روی مادهٔ جدید ننشست');
+  assert.equal(res.movement.value, 500000, 'ارزش سند ورود حفظ نشد');
+  assert.equal(res.movement.ingredientId, b.id);
+  assert.ok(String(res.movement.note).includes('اصلاح'));
+});
+
+await test('ویرایش همان ماده با واحد فرعی: ۱ کیلوگرم = ۱۰۰۰ گرم', async () => {
+  const ing = await inv.addIngredient({ name: 'واحد فرعی تست', baseUnit: 'گرم', minStock: 0, units: [{ name: 'کیلوگرم', factor: 1000 }] });
+  const r = await inv.manualIn({ ingredientId: ing.id, qty: 500, unit: 'گرم', unitCost: 100000 });
+  await inv.editMovementFull(r.movement.id, { qty: 1, unit: 'کیلوگرم' });
+  const after = (await inv.listIngredients()).find((i) => i.id === ing.id);
+  assert.equal(after.stock, 1000, 'تبدیل واحد فرعی به پایه انجام نشد');
+});
+
+await test('انتقال سند خروج به ماده‌ای که موجودی کافی ندارد انجام نمی‌شود', async () => {
+  const a = await inv.addIngredient({ name: 'مبدأ خروج تست', baseUnit: 'گرم', minStock: 0 });
+  const b = await inv.addIngredient({ name: 'مقصد خروج تست', baseUnit: 'گرم', minStock: 0 });
+  await inv.manualIn({ ingredientId: a.id, qty: 500, unit: 'گرم', unitCost: 100000 });
+  const r = await inv.manualOut({ ingredientId: a.id, qty: 200, unit: 'گرم' });
+  await assert.rejects(() => inv.editMovementFull(r.movement.id, { ingredientId: b.id, qty: 300, unit: 'گرم' }), /کافی نیست/);
+  // هیچ‌چیز جابه‌جا نشد
+  assert.equal((await inv.listIngredients()).find((i) => i.id === a.id).stock, 300);
+});
+
 section('رسپی و فروش — کسر خودکار انبار');
 
 const rec = await import('../js/services/recipeService.js');
@@ -3537,6 +3614,43 @@ await test('UI انبار: دکمه «مصرف شخصی شریک» از مودا
   await new Promise((r) => setTimeout(r, 350));
   const stock1 = (await inv.listIngredients()).find((i) => i.id === ingEgg.id).stock;
   assert.equal(stock1, stock0 - 1, 'با ثبت از مودال موجودی کم نشد');
+});
+
+section('خروجی PDF «گزارش و خروجی»');
+
+await test('cfg برای هر ۸ نوع گزارش ساخته می‌شود و جدول‌ها ستون/ردیف سازگار دارند', async () => {
+  const svc = await import('../js/services/excelService.js');
+  const m = U.currentJalaliMonth();
+  for (const t of svc.REPORT_TYPES) {
+    const cfg = await svc.reportPdfCfg(t.id, { from: m.from, to: m.to });
+    assert.ok(cfg.title, `${t.id}: عنوان`);
+    assert.ok(cfg.blocks.length >= 2, `${t.id}: بلاک‌ها کم است`);
+    assert.ok(cfg.filename.endsWith('.pdf'), `${t.id}: پسوند فایل`);
+    assert.ok(cfg.brand, `${t.id}: برند`);
+    for (const b of cfg.blocks) {
+      if (b.type === 'table') {
+        assert.ok(Array.isArray(b.rows), `${t.id}/${b.title}: rows`);
+        for (const row of b.rows) assert.equal(row.length, b.columns.length, `${t.id}/${b.title}: ناهمخوانی ستون‌ها`);
+        if (b.totals) assert.equal(b.totals.length, b.columns.length, `${t.id}/${b.title}: ناهمخوانی ردیف جمع`);
+      } else if (b.type === 'kpis') {
+        assert.ok(b.items.length >= 2, `${t.id}: KPIها`);
+      }
+    }
+  }
+});
+
+await test('cfg گزارش PDF بازهٔ نامعتبر و خالی را رد می‌کند', async () => {
+  const svc = await import('../js/services/excelService.js');
+  await assert.rejects(() => svc.reportPdfCfg('sales', { from: '1400-01-01', to: '1399-01-01' }), /بعد از/);
+  await assert.rejects(() => svc.reportPdfCfg('sales', { from: '1999-01-01', to: '1999-01-02' }), /فروشی ثبت نشده/);
+});
+
+await test('UI مرکز گزارش: دکمهٔ خروجی PDF وجود دارد', async () => {
+  await app.navigate('reports');
+  await new Promise((r) => setTimeout(r, 200));
+  const page = document.getElementById('page');
+  assert.ok(page.querySelector('#rp-pdf'), 'دکمهٔ PDF در صفحهٔ گزارش نیست');
+  assert.ok(page.querySelector('#rp-excel') && page.querySelector('#rp-csv'), 'دکمه‌های قبلی حذف شده‌اند');
 });
 
 section('حذف مشتری از دفترچه');

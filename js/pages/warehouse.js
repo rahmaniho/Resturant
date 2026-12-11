@@ -5,7 +5,7 @@
 import {
   listIngredients, listMovements, manualIn, manualOut,
   recordWaste, recordFoodWaste, deleteFoodWaste, applyCount, expiryList, lowStockList, shortageList, updateIngredient,
-  toBaseQty, unitsFor, editMovement,
+  toBaseQty, unitsFor, editMovementFull, deleteMovement,
 } from '../services/inventoryService.js';
 import { listPartners } from '../services/partnerService.js';
 import { recordPersonalWithdrawal } from '../services/withdrawalService.js';
@@ -109,8 +109,9 @@ function renderMovements(el) {
       if (r.kind === 'food' && r.type === 'waste') {
         return `<button class="btn btn-outline btn-sm" data-del-fw="${r.id}" type="button">${icon('trash')} حذف</button>`;
       }
-      return ['manual', 'waste', 'count'].includes(r.refType)
-        ? `<button class="btn btn-outline btn-sm" data-edit="${r.id}" type="button">${icon('edit')} ویرایش</button>`
+      const manageable = ['manual', 'waste', 'count'].includes(r.refType) && r.refType !== 'partnerWithdraw';
+      return manageable
+        ? `<button class="btn btn-outline btn-sm" data-edit="${r.id}" type="button">${icon('edit')} ویرایش</button> <button class="btn btn-ghost btn-sm" data-del-mv="${r.id}" type="button" title="حذف سند و بازگردانی موجودی">${icon('trash')}</button>`
         : '<span class="text-muted text-sm">—</span>';
     },
     rows: ctx.movs.map((m) => ({
@@ -137,6 +138,20 @@ function renderMovements(el) {
     const mv = ctx.movs.find((m) => m.id === b.dataset.edit);
     if (mv) openMovementEdit(mv);
   }));
+  table.querySelectorAll('[data-del-mv]').forEach((b) => b.addEventListener('click', async () => {
+    const mv = ctx.movs.find((m) => m.id === b.dataset.delMv);
+    if (!mv) return;
+    const ok = await confirmDialog(
+      `سند «${mv.ingredientName || 'ماده'} — ${mv.note || mv.type}» حذف شود؟ اثر این سند از موجودی برگردانده می‌شود (قابل بازگشت نیست).`,
+      { title: 'حذف حرکت انبار', danger: true, confirmText: 'حذف سند' },
+    );
+    if (!ok) return;
+    try {
+      await deleteMovement(mv.id);
+      toast('سند حذف و موجودی برگردانده شد');
+      await render(document.getElementById('page'));
+    } catch (e) { toast(e.message, 'error'); }
+  }));
   table.querySelectorAll('[data-del-fw]').forEach((b) => b.addEventListener('click', async () => {
     const mv = ctx.movs.find((m) => m.id === b.dataset.delFw);
     if (!mv) return;
@@ -157,18 +172,39 @@ function renderMovements(el) {
 
 function openMovementEdit(mv) {
   const isCount = mv.type === 'adjust';
-  const ing = ctx.ings.find((i) => i.id === mv.ingredientId);
   const absOld = Math.abs(Number(mv.qty));
   const shown = isCount ? Number(mv.stockAfter) : absOld;
   const content = document.createElement('div');
   content.innerHTML = `
     <div class="form-grid">
+      ${fieldSelect({ id: 'em-ing', label: 'ماده اولیه (گزینهٔ اشتباه را عوض کنید)', options: ctx.ings.map((i) => ({ value: i.id, label: `${i.name} (${fmtQty(i.stock)} ${i.baseUnit})` })), value: mv.ingredientId, placeholder: null })}
+      ${fieldSelect({ id: 'em-unit', label: 'واحد', options: [], placeholder: null })}
       ${fieldNum({ id: 'em-qty', label: isCount ? 'مقدار شمارش‌شده جدید' : 'مقدار جدید', value: String(shown) })}
       ${fieldDate({ id: 'em-date', label: 'تاریخ', value: mv.date })}
     </div>
     <div class="mt-8">${fieldText({ id: 'em-note', label: 'شرح', value: mv.note || '' })}</div>
-    ${ing ? `<div class="alert info mt-8">${icon('info')}<div>موجودی فعلی «${escapeHtml(ing.name)}»: <b>${fmtQty(ing.stock)} ${escapeHtml(ing.baseUnit)}</b> — تفاوت مقدار جدید با مقدار قبلی روی آن اعمال می‌شود.</div></div>` : ''}
-    <div class="alert warn mt-8">${icon('alert')}<div>فقط حرکت‌های دستی، ضایعات و شمارش قابل ویرایش‌اند؛ خرید و فروش از بخش خودشان اصلاح می‌شوند.</div></div>`;
+    <div class="alert info mt-8">${icon('info')}<div id="em-hint"></div></div>
+    <div class="alert warn mt-8">${icon('alert')}<div>فقط حرکت‌های دستی، ضایعات و شمارش قابل ویرایش‌اند؛ خرید و فروش از بخش خودشان اصلاح می‌شوند. با تغییر ماده، اثر فعلی از مادهٔ قبلی برگردانده و روی مادهٔ جدید اعمال می‌شود (در یک تراکنش).</div></div>`;
+
+  const ingSel = content.querySelector('#em-ing');
+  const unitSel = content.querySelector('#em-unit');
+  const emQty = content.querySelector('#em-qty');
+  const emHint = content.querySelector('#em-hint');
+  const syncUnits = () => {
+    const cur = ctx.ings.find((i) => i.id === ingSel.value);
+    if (!cur) return;
+    const umac = mv.unit || cur.baseUnit;
+    const same = ingSel.value === mv.ingredientId;
+    unitSel.innerHTML = unitsFor(cur).map((u) => `<option value="${escapeHtml(u.name)}">${escapeHtml(u.name)}</option>`).join('');
+    // در باز کردن اولیه، واحد اصلی سند انتخاب شود (نه اولین گزینه)
+    if (same && [...unitSel.options].some((o) => o.value === umac)) unitSel.value = umac;
+    emHint.innerHTML = same
+      ? `موجودی فعلی «${escapeHtml(cur.name)}»: <b>${fmtQty(cur.stock)} ${escapeHtml(cur.baseUnit)}</b> — تفاوت مقدار جدید با مقدار قبلی روی آن اعمال می‌شود.`
+      : `انتقال سند به «<b>${escapeHtml(cur.name)}</b>»: اثر از مادهٔ قبلی برگردانده و با مقدار/واحد واردشده روی این ماده اعمال می‌شود.`;
+  };
+  ingSel.addEventListener('change', syncUnits);
+  if (isCount) { ingSel.disabled = true; }
+  setTimeout(syncUnits, 30);
 
   const modal = openModal({
     title: 'ویرایش حرکت انبار',
@@ -178,8 +214,10 @@ function openMovementEdit(mv) {
   modal.foot.querySelector('[data-cancel]').addEventListener('click', modal.close);
   modal.foot.querySelector('[data-save]').addEventListener('click', async () => {
     try {
-      await editMovement(mv.id, {
-        qty: content.querySelector('#em-qty').value,
+      await editMovementFull(mv.id, {
+        ingredientId: ingSel.value,
+        unit: unitSel.value,
+        qty: emQty.value,
         date: toEn(content.querySelector('#em-date').value).trim(),
         note: content.querySelector('#em-note').value,
       });
