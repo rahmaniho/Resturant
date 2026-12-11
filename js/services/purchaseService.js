@@ -102,14 +102,29 @@ export async function createPurchase({
     if (!ing) throw new Error('ماده اولیه یافت نشد');
     const q = num(it.qty, 0);
     if (q <= 0) throw new Error('مقدار خرید باید بزرگ‌تر از صفر باشد');
-    const unitPrice = num(it.unitPrice, 0);
-    if (unitPrice < 0) throw new Error('قیمت واحد نمی‌تواند منفی باشد');
+    // دو روش ورود بها: قیمت واحد (قیمت = مبلغ کل ÷ مقدار محاسبه می‌شود) یا مبلغ کل ردیف
+    // (قیمت واحد به‌صورت دقیق و با اعشار حفظ می‌شود تا رسپی دقیق‌تر شود)
+    const rawPrice = it.unitPrice !== undefined && it.unitPrice !== null && it.unitPrice !== '' ? num(it.unitPrice, 0) : null;
+    const rawTotal = it.total !== undefined && it.total !== null && it.total !== '' ? num(it.total, 0) : null;
+    if (rawPrice != null && rawPrice < 0) throw new Error('قیمت واحد نمی‌تواند منفی باشد');
+    if (rawTotal != null && rawTotal < 0) throw new Error('مبلغ کل ردیف نمی‌تواند منفی باشد');
+    let unitPrice;
+    let total;
+    if (rawTotal != null) {
+      total = roundToman(rawTotal);
+      unitPrice = q > 0 ? Number((total / q).toFixed(4)) : 0;
+    } else if (rawPrice != null) {
+      unitPrice = roundToman(rawPrice);
+      total = roundToman(q * unitPrice);
+    } else {
+      unitPrice = 0;
+      total = 0;
+    }
     const qtyBase = toBaseQty(ing, q, it.unit || ing.baseUnit);
-    const total = roundToman(q * unitPrice);
     lines.push({
       ingredientId: ing.id, ingredientName: ing.name,
       qty: q, unit: it.unit || ing.baseUnit, qtyBase,
-      unitPrice: roundToman(unitPrice), total,
+      unitPrice: num(unitPrice, 0), total,
       wacBefore: num(ing.wac, 0),
     });
   }

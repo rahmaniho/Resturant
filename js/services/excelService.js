@@ -22,7 +22,7 @@ import { cashReport } from './cashService.js';
 import { listIngredients } from './inventoryService.js';
 import {
   num, roundToman, fmtDateShort, weekdayOf, MONTHS,
-  jalaliToDate, addDaysJalali, currentJalaliMonth,
+  jalaliToDate, addDaysJalali, currentJalaliMonth, fmtMoney, fmtQty, toFa,
 } from '../core/utils.js';
 
 const FONT = 'Tahoma';
@@ -797,3 +797,284 @@ export async function exportReportCsv(typeId, opts = {}) {
   return { filename: csvName };
 }
 
+
+/* ============================================================
+   خروجی PDF گزارش‌ها — همان داده‌های Excel، به‌صورت برگه A4 رسمی
+   (بدون فرمول؛ برای حسابداری دقیق همان «دانلود Excel» را بگیرید)
+   ============================================================ */
+
+const faMoney = (n) => fmtMoney(num(n, 0));
+const faInt = (n) => toFa(num(n, 0));
+const faQty = (n) => fmtQty(num(n, 0));
+const faPct = (part, total) => (total > 0 ? `${toFa(Math.round((part / total) * 100))}٪` : '۰٪');
+
+const kpi = (label, value) => ({ label, value });
+/** numFrom: از این اندیس ستون به بعد، تراز عددی (چپ به راست) اعمال می‌شود */
+const tableBlock = (title, columns, rows, totals, numFrom = Infinity) => ({
+  type: 'table',
+  title,
+  columns: columns.map((label, i) => ({ label, align: i >= numFrom ? 'num' : undefined })),
+  rows,
+  totals,
+});
+
+async function mgmtPdf({ from, to }) {
+  const pl = await profitLoss(from, to);
+  const sales = await listSales({ from, to });
+  if (pl.salesCount === 0 && pl.expensesTotal === 0) {
+    throw new Error('در این بازه هیچ داده‌ای (فروش یا هزینه) ثبت نشده است؛ بازه دیگری انتخاب کنید');
+  }
+  const foods = foodsBreakdown(sales);
+  const top = foods.slice(0, 10);
+  const totQty = top.reduce((a, t) => a + t.qty, 0);
+  const totRev = top.reduce((a, t) => a + t.revenue, 0);
+  return { blocks: [
+    { type: 'kpis', items: [
+      kpi('درآمد خالص فروش', `${faMoney(pl.revenue)} تومان`),
+      kpi('سود خالص', `${faMoney(pl.profit.net)} تومان`),
+      kpi('اسناد فروش', `${faInt(pl.salesCount)} سند`),
+      kpi('مجموع هزینه‌ها', `${faMoney(pl.expensesTotal)} تومان`),
+    ] },
+    tableBlock('خلاصه مدیریتی', ['عنوان', 'مبلغ (تومان)'], [
+      ['تعداد سند فروش', faInt(pl.salesCount)],
+      ['جمع فروش (بدون تخفیف)', faMoney(pl.grossSales)],
+      ['تخفیفات', faMoney(pl.discount)],
+      ['درآمد خالص فروش', faMoney(pl.revenue)],
+      ['بهای تمام‌شده', faMoney(pl.cogs)],
+      ['سود ناخالص', faMoney(pl.profit.gross)],
+      ['ضایعات (ارزش)', faMoney(pl.waste)],
+      ['مجموع هزینه‌ها', faMoney(pl.expensesTotal)],
+      ['سود خالص', faMoney(pl.profit.net)],
+    ], undefined, 1),
+    tableBlock('پرفروش‌ترین غذاها (۱۰ قلم)', ['غذا', 'تعداد فروش', 'درآمد (تومان)', 'سهم از درآمد'], top.map((t) => [t.name, faInt(t.qty), faMoney(t.revenue), faPct(t.revenue, pl.revenue)]),
+      top.length ? ['جمع', faInt(totQty), faMoney(totRev), ''] : undefined, 1),
+    { type: 'note', text: 'کامل‌ترین تحلیل (روند روزانه/ماهانه، فرمول‌های زنده و نمودارها) در «دانلود فایل Excel» موجود است.' },
+  ] };
+}
+
+async function salesPdf({ from, to }) {
+  const sales = await listSales({ from, to });
+  if (!sales.length) throw new Error('در این بازه فروشی ثبت نشده است؛ بازه دیگری انتخاب کنید');
+  const rows = sortSalesAsc(sales).map((s) => {
+    const pay = paymentsOf(s);
+    return [
+      s.date, s.time || '—', s.customer?.name || '—',
+      (s.items || []).map((it) => `${it.foodName} ×${num(it.qty, 0)}`).join('، '),
+      num(itemCount(s), 0), pay.cash, pay.card, pay.credit, num(s.total, 0),
+    ];
+  });
+  const sumCash = roundToman(rows.reduce((a, r) => a + r[5], 0));
+  const sumCard = roundToman(rows.reduce((a, r) => a + r[6], 0));
+  const sumCredit = roundToman(rows.reduce((a, r) => a + r[7], 0));
+  const sumTotal = roundToman(rows.reduce((a, r) => a + r[8], 0));
+  const sumItems = rows.reduce((a, r) => a + r[4], 0);
+  const totals = ['جمع', '', '', '', sumItems, sumCash, sumCard, sumCredit, sumTotal];
+  return { blocks: [
+    { type: 'kpis', items: [
+      kpi('تعداد اسناد فروش', `${faInt(sales.length)} سند`),
+      kpi('مجموع اقلام', `${faInt(sumItems)} قلم`),
+      kpi('نقدی + کارت', `${faMoney(roundToman(sumCash + sumCard))} تومان`),
+      kpi('مبلغ کل فروش', `${faMoney(sumTotal)} تومان`),
+    ] },
+    tableBlock('ریز فروش', ['تاریخ', 'ساعت', 'مشتری', 'اقلام فروش', 'قلم', 'نقدی', 'کارت‌خوان', 'نسیه', 'مبلغ کل (تومان)'],
+      rows.map((r, i) => [r[0], r[1], r[2], r[3], faInt(r[4]), faMoney(r[5]), faMoney(r[6]), faMoney(r[7]), faMoney(r[8])]),
+      ['جمع', '', '', '', faInt(totals[4]), faMoney(totals[5]), faMoney(totals[6]), faMoney(totals[7]), faMoney(totals[8])], 4),
+  ] };
+}
+
+async function profitlossPdf({ from, to }) {
+  const pl = await profitLoss(from, to);
+  if (pl.salesCount === 0 && pl.expensesTotal === 0) {
+    throw new Error('در این بازه هیچ داده‌ای (فروش یا هزینه) ثبت نشده است؛ بازه دیگری انتخاب کنید');
+  }
+  const netMargin = pl.revenue > 0 ? Math.round((pl.profit.net / pl.revenue) * 100) : 0;
+  return { blocks: [
+    { type: 'kpis', items: [
+      kpi('درآمد خالص فروش', `${faMoney(pl.revenue)} تومان`),
+      kpi('سود ناخالص', `${faMoney(pl.profit.gross)} تومان`),
+      kpi('سود خالص', `${faMoney(pl.profit.net)} تومان`),
+      kpi('حاشیه سود خالص', `${toFa(netMargin)}٪`),
+    ] },
+    tableBlock('سود و زیان', ['عنوان', 'مبلغ (تومان)'], [
+      ['تعداد سند فروش', faInt(pl.salesCount)],
+      ['جمع فروش (بدون تخفیف)', faMoney(pl.grossSales)],
+      ['تخفیفات', faMoney(pl.discount)],
+      ['درآمد خالص فروش', faMoney(pl.revenue)],
+      ['بهای تمام‌شده', faMoney(pl.cogs)],
+      ['سود ناخالص', faMoney(pl.profit.gross)],
+      ['ضایعات (ارزش)', faMoney(pl.waste)],
+      ['مجموع هزینه‌ها', faMoney(pl.expensesTotal)],
+      ['سود خالص', faMoney(pl.profit.net)],
+    ], undefined, 1),
+    { type: 'note', text: 'برای بازبینی حسابدار با فرمول‌های زنده Excel همین گزارش را «دانلود فایل Excel» بگیرید.' },
+  ] };
+}
+
+async function expensesPdf({ from, to }) {
+  const expenses = await listExpenses({ from, to });
+  if (!expenses.length) throw new Error('در این بازه هزینه‌ای ثبت نشده است؛ بازه دیگری انتخاب کنید');
+  const total = roundToman(expenses.reduce((a, e) => a + num(e.amount, 0), 0));
+  const byCat = new Map();
+  for (const e of expenses) {
+    const cur = byCat.get(e.category) || { name: e.category, count: 0, amount: 0 };
+    cur.count += 1;
+    cur.amount = roundToman(cur.amount + num(e.amount, 0));
+    byCat.set(e.category, cur);
+  }
+  const catRows = [...byCat.values()].sort((a, b) => b.amount - a.amount);
+  return { blocks: [
+    { type: 'kpis', items: [
+      kpi('مجموع هزینه‌ها', `${faMoney(total)} تومان`),
+      kpi('تعداد سند', `${faInt(expenses.length)} سند`),
+      kpi('تعداد دسته', `${faInt(catRows.length)} دسته`),
+    ] },
+    tableBlock('هزینه‌ها به تفکیک دسته', ['دسته هزینه', 'تعداد سند', 'مبلغ (تومان)', 'سهم از کل'],
+      catRows.map((c) => [c.name, faInt(c.count), faMoney(c.amount), faPct(c.amount, total)]),
+      ['جمع', faInt(expenses.length), faMoney(total), '۱۰۰٪'], 1),
+    tableBlock('ریز هزینه‌ها', ['تاریخ', 'دسته', 'شرح', 'منبع پرداخت', 'مبلغ (تومان)'],
+      expenses.map((e) => [e.date, e.category || '—', e.description || `هزینه ${e.category || ''}`.trim(), e.source === 'card' ? 'حساب بانکی' : 'صندوق', faMoney(e.amount)]),
+      [`جمع (${faInt(expenses.length)} سند)`, '', '', '', faMoney(total)], 4),
+  ] };
+}
+
+async function cashboxPdf({ from, to }) {
+  const rep = await cashReport(from, to);
+  if (!rep.count) throw new Error('در این بازه گردش صندوق ثبت نشده است؛ بازه دیگری انتخاب کنید');
+  const blocks = [
+    { type: 'kpis', items: [
+      kpi('مانده ابتدای دوره', `${faMoney(rep.opening)} تومان`),
+      kpi('ورودی دوره', `${faMoney(rep.inTotal)} تومان`),
+      kpi('خروجی دوره', `${faMoney(rep.outTotal)} تومان`),
+      kpi('مانده پایان دوره', `${faMoney(rep.closing)} تومان`),
+    ] },
+    tableBlock('گردش روزانه صندوق', ['تاریخ', 'ورودی (تومان)', 'خروجی (تومان)', 'خالص (تومان)'],
+      rep.byDay.map((d) => [d.date, faMoney(d.in), faMoney(d.out), faMoney(d.net)]),
+      ['جمع دوره', faMoney(rep.inTotal), faMoney(rep.outTotal), faMoney(rep.net)], 1),
+  ];
+  if (rep.byCategoryIn.length) {
+    blocks.push(tableBlock('ورودی‌های صندوق به تفکیک دسته', ['دسته', 'مبلغ (تومان)'],
+      rep.byCategoryIn.map((c) => [c.name, faMoney(c.amount)]), ['جمع', faMoney(rep.inTotal)], 1));
+  }
+  if (rep.byCategoryOut.length) {
+    blocks.push(tableBlock('خروجی‌های صندوق به تفکیک دسته', ['دسته', 'مبلغ (تومان)'],
+      rep.byCategoryOut.map((c) => [c.name, faMoney(c.amount)]), ['جمع', faMoney(rep.outTotal)], 1));
+  }
+  if (rep.terminals?.length) {
+    blocks.push(tableBlock('فروش کارت‌خوان به تفکیک دستگاه', ['دستگاه', 'تعداد فروش', 'مبلغ (تومان)'],
+      rep.terminals.map((t) => [t.name, faInt(t.count), faMoney(t.amount)]),
+      ['جمع', faInt(rep.terminals.reduce((a, t) => a + num(t.count, 0), 0)), faMoney(rep.terminals.reduce((a, t) => a + num(t.amount, 0), 0))], 1));
+  }
+  return { blocks };
+}
+
+async function topfoodsPdf({ from, to }) {
+  const sales = await listSales({ from, to });
+  if (!sales.length) throw new Error('در این بازه فروشی ثبت نشده است؛ بازه دیگری انتخاب کنید');
+  const tops = foodsBreakdown(sales);
+  const totQty = tops.reduce((a, t) => a + t.qty, 0);
+  const totRev = tops.reduce((a, t) => a + t.revenue, 0);
+  return { blocks: [
+    { type: 'kpis', items: [
+      kpi('تعداد اقلام فروخته‌شده', `${faInt(tops.length)} قلم`),
+      kpi('مجموع تعداد', `${faInt(totQty)} عدد`),
+      kpi('مجموع درآمد', `${faMoney(totRev)} تومان`),
+      kpi('پرفروش‌ترین', tops[0]?.name || '—'),
+    ] },
+    tableBlock('پرفروش‌ترین غذاها', ['غذا', 'تعداد فروش', 'درآمد (تومان)', 'سهم از درآمد'],
+      tops.map((t) => [t.name, faInt(t.qty), faMoney(t.revenue), faPct(t.revenue, totRev)]),
+      ['جمع', faInt(totQty), faMoney(totRev), '۱۰۰٪'], 1),
+  ] };
+}
+
+async function inventoryPdf() {
+  const ingredients = await listIngredients();
+  if (!ingredients.length) throw new Error('هیچ مادهٔ اولیه‌ای تعریف نشده است');
+  let totalValue = 0;
+  let low = 0;
+  const rows = ingredients.map((i) => {
+    const value = roundToman(num(i.stock, 0) * num(i.wac, 0));
+    totalValue += value;
+    const isLow = num(i.minStock, 0) > 0 && num(i.stock, 0) <= num(i.minStock, 0);
+    if (isLow) low += 1;
+    return [i.name, i.baseUnit || '—', faQty(i.stock), faMoney(i.wac), faMoney(value), isLow ? 'کم‌موجود' : 'موجود'];
+  });
+  return { blocks: [
+    { type: 'kpis', items: [
+      kpi('تعداد مواد اولیه', `${faInt(ingredients.length)} ماده`),
+      kpi('ارزش کل انبار', `${faMoney(totalValue)} تومان`),
+      kpi('کم‌موجود', `${faInt(low)} مورد`),
+    ] },
+    tableBlock('موجودی انبار (ارزش با میانگین موزون)', ['ماده', 'واحد', 'موجودی', 'بهای میانگین (تومان)', 'ارزش (تومان)', 'وضعیت'],
+      rows, ['جمع', '', '', '', faMoney(totalValue), ''], 2),
+  ] };
+}
+
+async function debtorsPdf({ from, to }) {
+  const { sales } = await outstandingCredits();
+  const inRange = sales.filter((s) => (!from || s.date >= from) && (!to || s.date <= to));
+  if (!inRange.length) throw new Error('در این بازه طلب نسیهٔ بازی ثبت نشده است');
+  const map = new Map();
+  for (const s of inRange) {
+    const key = s.customer?.phone || s.customer?.name || 'بدون نام';
+    const cur = map.get(key) || { name: s.customer?.name || 'بدون نام', phone: s.customer?.phone || '—', count: 0, last: '', credit: 0 };
+    cur.count += 1;
+    cur.credit = roundToman(cur.credit + num(s.creditRemaining, 0));
+    if (String(s.date) > String(cur.last)) cur.last = s.date;
+    map.set(key, cur);
+  }
+  const rows = [...map.values()].sort((a, b) => b.credit - a.credit);
+  const totCredit = roundToman(rows.reduce((a, r) => a + r.credit, 0));
+  const totDocs = rows.reduce((a, r) => a + r.count, 0);
+  return { blocks: [
+    { type: 'kpis', items: [
+      kpi('تعداد بدهکاران', `${faInt(rows.length)} نفر`),
+      kpi('مجموع طلب باز', `${faMoney(totCredit)} تومان`),
+      kpi('اسناد باز', `${faInt(totDocs)} سند`),
+    ] },
+    tableBlock('طلب‌های نسیهٔ باز', ['مشتری', 'تلفن', 'تعداد اسناد', 'آخرین فروش', 'طلب باقی‌مانده (تومان)'],
+      rows.map((r) => [r.name, r.phone, faInt(r.count), r.last || '—', faMoney(r.credit)]),
+      ['جمع', '', faInt(totDocs), '', faMoney(totCredit)], 2),
+  ] };
+}
+
+const PDF_BUILDERS = {
+  management: mgmtPdf,
+  sales: salesPdf,
+  profitloss: profitlossPdf,
+  expenses: expensesPdf,
+  cashbox: cashboxPdf,
+  topfoods: topfoodsPdf,
+  inventory: inventoryPdf,
+  debtors: debtorsPdf,
+};
+
+/**
+ * ساخت تنظیمات برگهٔ PDF یک گزارش (بدون رندر) — برای تست و پیش‌نمایش
+ * @returns {{title, subtitle, range, brand, logo, blocks, filename}}
+ */
+export async function reportPdfCfg(typeId, opts = {}) {
+  const def = REPORT_TYPES.find((t) => t.id === typeId);
+  if (!def) throw new Error('نوع گزارش انتخاب‌شده نامعتبر است');
+  const range = resolveRange(typeId, opts.from, opts.to);
+  const built = await PDF_BUILDERS[typeId](range);
+  const s = getSettings();
+  const rangeTxt = typeId === 'inventory' ? 'موجودی لحظه‌ای (بدون وابستگی به بازه)' : `دوره ${range.from} تا ${range.to}`;
+  return {
+    title: def.label,
+    subtitle: 'گزارش رسمی — خروجی PDF',
+    range: rangeTxt,
+    brand: s.restaurantName || BRAND,
+    logo: s.restaurantLogo || './icons/logo.png',
+    blocks: built.blocks,
+    filename: smartFileName(def.file, range.from, range.to, 'pdf'),
+  };
+}
+
+/** ساخت و دانلود PDF گزارش (چندصفحه‌ای برای جدول‌های بلند؛ تک‌برگه برای خلاصه‌ها) */
+export async function exportReportPdf(typeId, opts = {}) {
+  const cfg = await reportPdfCfg(typeId, opts);
+  const { exportReportPdf: renderPdf } = await import('../core/exporters.js');
+  const rowCount = cfg.blocks.reduce((a, b) => a + (b.rows?.length || 0), 0);
+  await renderPdf(cfg, cfg.filename, { fitPage: rowCount <= 40 });
+  return { filename: cfg.filename };
+}
