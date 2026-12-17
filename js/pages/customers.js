@@ -5,6 +5,7 @@
 import { settleCustomer, CREDIT_RECEIPT_METHODS } from '../services/salesService.js';
 import {
   listMergedCustomers, addCustomer, setSubscription, clearSubscription, countActiveSubs, deleteCustomer,
+  updateCustomerIdentity,
 } from '../services/customerService.js';
 import { icon, toast, buildTable, emptyState, openModal, confirmDialog, fieldNum, fieldText, fieldSelect } from '../ui/components.js';
 import { fmtMoney, fmtDate, toFa, num, escapeHtml, todayJalali, addDaysJalali } from '../core/utils.js';
@@ -78,6 +79,7 @@ function renderTable() {
         ${r.credit > 0 ? `<button class="btn btn-outline btn-sm" data-statement="${escapeHtml(r.key)}" type="button" title="صورت‌حساب بدهکاری مشتری (چاپ/PDF)">${icon('pdf')} صورت‌حساب</button>` : ''}
         <button class="btn btn-outline btn-sm" data-sub="${escapeHtml(r.key)}" type="button">${icon('calendar')} اشتراک</button>
         <button class="btn btn-ghost btn-sm" data-view="${escapeHtml(r.key)}" type="button" title="سوابق">${icon('eye')}</button>
+        <button class="btn btn-ghost btn-sm" data-edit="${escapeHtml(r.key)}" type="button" title="ویرایش مشتری" aria-label="ویرایش مشتری">${icon('edit')}</button>
         <button class="btn btn-ghost btn-sm" data-del="${escapeHtml(r.key)}" type="button" title="حذف از دفترچه مشتریان" aria-label="حذف مشتری">${icon('trash')}</button>
       </div>`,
     onRender: (wrap) => {
@@ -103,6 +105,13 @@ function renderTable() {
         b.addEventListener('click', () => {
           const c = customers.find((x) => x.key === b.dataset.sub);
           if (c) subModal(c);
+        });
+      });
+
+      wrap.querySelectorAll('[data-edit]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const c = customers.find((x) => x.key === b.dataset.edit);
+          if (c) editModal(c);
         });
       });
 
@@ -169,6 +178,39 @@ function addModal() {
     } catch (e) { toast(e.message, 'error'); }
   });
   content.querySelector('#nc-name').focus();
+}
+
+/** مودال ویرایش هویت مشتری — نام/تلفن/نشانی/کد ملی */
+function editModal(c) {
+  const content = document.createElement('div');
+  content.innerHTML = `
+    ${fieldText({ id: 'ec-name', label: 'نام مشتری *', value: c.name || '', placeholder: 'مثلاً علی رضایی' })}
+    <div class="mt-8">${fieldText({ id: 'ec-phone', label: 'تلفن', value: c.phone || '', placeholder: '0912…', type: 'tel', cls: 'dir-ltr' })}</div>
+    <div class="mt-8">${fieldText({ id: 'ec-address', label: 'نشانی', value: c.address || '', placeholder: 'اختیاری — برای فاکتور رسمی' })}</div>
+    <div class="mt-8">${fieldText({ id: 'ec-national', label: 'کد ملی / شناسه ملی', value: c.nationalId || '', placeholder: 'اختیاری', type: 'text' })}</div>
+    <div class="hint text-muted text-sm mt-8">اسناد فروشِ این مشتری هم با هویت جدید به‌روز می‌شوند (حذف نمی‌شوند).</div>`;
+
+  const modal = openModal({
+    title: `ویرایش مشتری — ${c.name || c.phone || 'مشتری'}`,
+    content,
+    footer: `<button class="btn btn-primary" data-save type="button">${icon('check')} ذخیرهٔ تغییرات</button>
+             <button class="btn btn-ghost" data-cancel type="button">انصراف</button>`,
+  });
+  modal.foot.querySelector('[data-cancel]').addEventListener('click', modal.close);
+  modal.foot.querySelector('[data-save]').addEventListener('click', async () => {
+    try {
+      const r = await updateCustomerIdentity(c, {
+        name: content.querySelector('#ec-name').value,
+        phone: content.querySelector('#ec-phone').value,
+        address: content.querySelector('#ec-address').value,
+        nationalId: content.querySelector('#ec-national').value,
+      });
+      modal.close();
+      toast(`مشتری به‌روزرسانی شد${r.salesUpdated ? ` — ${toFa(r.salesUpdated)} سند فروش اصلاح شد` : ''}`, 'success');
+      await render(document.getElementById('page'));
+    } catch (e) { toast(e.message || 'خطا در ویرایش مشتری', 'error'); }
+  });
+  content.querySelector('#ec-name').focus();
 }
 
 /** مودال ثبت/ویرایش اشتراک مشتری */

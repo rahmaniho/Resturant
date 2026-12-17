@@ -3688,6 +3688,53 @@ await test('backfillOfficialNos: فروش‌های قدیمی بدون شمار�
   await db.del('sales', 'legacy-sale-officialno-test');
 });
 
+section('ویرایش مشتری');
+
+await test('ویرایش نام/تلفن/نشانی مشتری: دفترچه و اسناد فروش هماهنگ می‌شوند', async () => {
+  const menuSvc = await import('../js/services/menuService.js');
+  const svc = await import('../js/services/customerService.js');
+  const salesMod = await import('../js/services/salesService.js');
+  const dbMod = await import('../js/core/db.js');
+  const cats = await menuSvc.listCategories();
+  const food = await menuSvc.addFood({ categoryId: cats[0].id, name: 'غذای ویرایش مشتری تست', price: 50000 });
+  await salesMod.createSale({
+    items: [{ foodId: food.id, qty: 2 }],
+    payments: { credit: 100000 },
+    customer: { name: 'مشتری قبل از ویرایش', phone: '09120001111' },
+  });
+  await app.navigate('customers');
+  await new Promise((r) => setTimeout(r, 250));
+  const page = document.getElementById('page');
+  const search = page.querySelector('[data-search]');
+  assert.ok(search, 'کادر جست‌وجو در صفحهٔ مشتریان نیست');
+  search.value = 'مشتری قبل از ویرایش';
+  search.dispatchEvent(new window.Event('input', { bubbles: true }));
+  await new Promise((r) => setTimeout(r, 450));
+  const btn = page.querySelector('tbody tr [data-edit]');
+  assert.ok(btn, 'دکمهٔ ویرایش در ردیف مشتری نیست');
+  btn.click();
+  await new Promise((r) => setTimeout(r, 150));
+  const modal = document.querySelector('.modal-backdrop');
+  assert.ok(modal, 'مودال ویرایش باز نشد');
+  modal.querySelector('#ec-name').value = 'مشتری بعد از ویرایش';
+  modal.querySelector('#ec-phone').value = '09120002222';
+  modal.querySelector('#ec-address').value = 'نشانی ویرایش تست';
+  modal.querySelector('[data-save]').click();
+  await new Promise((r) => setTimeout(r, 300));
+  const merged = await svc.listMergedCustomers();
+  const c = merged.find((x) => x.name === 'مشتری بعد از ویرایش');
+  assert.ok(c, 'مشتری با نام جدید در فهرست نیست');
+  assert.equal(c.phone, '09120002222');
+  assert.equal(c.address, 'نشانی ویرایش تست');
+  assert.equal(c.credit, 100000, 'طلب نسیه پس از ویرایش باید باقی بماند');
+  assert.ok(!merged.some((x) => x.name === 'مشتری قبل از ویرایش'), 'ردیف قدیمیِ نام قبلی باقی مانده');
+  const sale = (await dbMod.getAll('sales')).find((x) => x.customer?.name === 'مشتری بعد از ویرایش');
+  assert.ok(sale, 'سند فروش با هویت جدید یافت نشد');
+  assert.equal(sale.customer.phone, '09120002222');
+  assert.ok((await svc.listRegistry()).some((x) => x.name === 'مشتری بعد از ویرایش' && x.phone === '09120002222'), 'رکورد دفترچه ثبت نشد');
+  document.querySelectorAll('.modal-backdrop').forEach((m) => m.remove());
+});
+
 section('پیش‌فاکتور (شماره مستقل + محاسبات + چرخهٔ تبدیل)');
 
 const pfSvc = await import('../js/services/proformaService.js');

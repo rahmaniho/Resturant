@@ -4,7 +4,7 @@
 
 import * as db from '../core/db.js';
 import { listCustomers } from './salesService.js';
-import { uid, todayJalali, addDaysJalali, roundToman } from '../core/utils.js';
+import { uid, todayJalali, addDaysJalali, roundToman, normalize } from '../core/utils.js';
 
 /** نرمال‌سازی نام برای کلید یکتا */
 function normalizeName(name) {
@@ -47,6 +47,70 @@ export async function addCustomer({ name, phone = '', address = '', nationalId =
   };
   await db.put('customers', rec);
   return rec;
+}
+
+/**
+ * ویرایش هویت مشتری (نام/تلفن/نشانی/کد ملی) — هم روی دفترچه هم روی اسناد فروش.
+ * اسناد فروشِ همان مشتری (تطبیق با همان کلید فهرست مشتریان: تلفن، وگرنه نام نرمال‌شده)
+ * فقط به‌روز می‌شوند؛ هیچ سندی حذف/بی‌اثر نمی‌شود.
+ * @param {{ key:string, registryId?:string|null, name?:string, phone?:string }} row ردیف ادغام‌شده از فهرست مشتریان
+ * @param {{ name:string, phone?:string, address?:string, nationalId?:string }} patch
+ */
+export async function updateCustomerIdentity(row, patch) {
+  const name = normalizeName(patch.name);
+  if (!name) throw new Error('نام مشتری الزامی است');
+  const phone = String(patch.phone ?? '').trim();
+  const pNorm = normalizePhone(phone);
+  if (pNorm && pNorm.length < 8) throw new Error('شماره تلفن معتبر نیست');
+  const address = String(patch.address ?? '').trim();
+  const nationalId = String(patch.nationalId ?? '').trim();
+
+  const registry = await listRegistry();
+  // رکورد دفترچه: اول مستقیم با registryId، وگرنه با تطبیق تلفن/نامِ قبلی
+  let reg = row.registryId ? registry.find((x) => x.id === row.registryId) || null : null;
+  if (!reg) {
+    const oldPhone = normalizePhone(row.phone);
+    const oldName = normalizeName(row.name);
+    reg = (oldPhone && registry.find((x) => normalizePhone(x.phone) === oldPhone))
+      || (oldName && registry.find((x) => normalizeName(x.name) === oldName))
+      || null;
+  }
+  // تلفن جدید نباید متعلق به مشتری دیگری باشد
+  if (pNorm && registry.some((x) => x.id !== reg?.id && normalizePhone(x.phone) === pNorm)) {
+    throw new Error('مشتری با این شماره تلفن قبلاً ثبت شده است');
+  }
+
+  // رکورد دفترچه را بساز یا به‌روزرسانی کن
+  let saved;
+  if (reg) {
+    saved = await updateCustomer(reg.id, { name, phone, address, nationalId });
+  } else {
+    saved = await addCustomer({ name, phone, address, nationalId });
+  }
+
+  // اسناد فروشِ همین مشتری را با هویت جدید به‌روز کن تا فهرست/طلب/صورت‌حساب هماهنگ بمانند
+  const oldKey = row.key;
+  const keyOf = (s) => {
+    const p = normalizePhone(s.customer?.phone);
+    if (p) return p;
+    const n = normalize(String(s.customer?.name || '').trim());
+    return n || null;
+  };
+  const sales = await db.getAll('sales');
+  const toUpdate = sales
+    .filter((s) => keyOf(s) === oldKey)
+    .map((s) => ({ ...s, customer: { ...(s.customer || {}), id: saved.id, name, phone } }));
+  if (toUpdate.length) await db.putMany('sales', toUpdate);
+
+  try {
+    await db.logHistory({
+      entity: 'customers', entityId: saved.id, action: 'update',
+      before: reg || null, after: saved,
+      note: `ویرایش هویت مشتری (${toUpdate.length} سند فروش به‌روز شد)`,
+    });
+  } catch { /* لاگ اختیاری است */ }
+
+  return { record: saved, salesUpdated: toUpdate.length };
 }
 
 /** ویرایش اطلاعات پایه مشتری */
