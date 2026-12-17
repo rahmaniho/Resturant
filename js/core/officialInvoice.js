@@ -99,6 +99,7 @@ export async function buildOfficialInvoice(sale, opts = {}) {
   const s = getSettings();
   const brand = s.restaurantName || 'صبحانه‌سرای آفتاب';
   const logo = s.restaurantLogo || './icons/logo.png';
+  const stamp = s.restaurantStamp || '';
   const officialNo = opts.officialNo ?? sale.officialNo ?? null;
   const vatRate = num(s.vatRate, 9);
   // مبلغ خالص اقلام (پس از تخفیف) — ارزش افزوده روی همین محاسبه و اضافه می‌شود
@@ -223,7 +224,7 @@ export async function buildOfficialInvoice(sale, opts = {}) {
       </section>
 
       <section class="oi-signs">
-        <div class="oi-sign"><div class="oi-sign-line"></div>امضا و مهر فروشنده</div>
+        <div class="oi-sign">${stamp ? `<img class="oi-stamp" src="${escapeHtml(stamp)}" alt="مهر و امضا" />` : ''}<div class="oi-sign-line"></div>امضا و مهر فروشنده</div>
         <div class="oi-sign"><div class="oi-sign-line"></div>امضا و مهر خریدار</div>
       </section>
 

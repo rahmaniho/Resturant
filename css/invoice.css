@@ -229,6 +229,14 @@
   margin-bottom: 7px;
 }
 
+.oi-stamp {
+  display: block;
+  margin: 0 auto 6px;
+  max-height: 72px;
+  max-width: 190px;
+  object-fit: contain;
+}
+
 /* ---------- پانویس ---------- */
 .oi-foot {
   margin-top: 18px;

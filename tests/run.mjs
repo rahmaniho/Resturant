@@ -3735,6 +3735,44 @@ await test('ویرایش نام/تلفن/نشانی مشتری: دفترچه و 
   document.querySelectorAll('.modal-backdrop').forEach((m) => m.remove());
 });
 
+section('مهر و امضای مجموعه روی اسناد چاپی');
+
+await test('مهر و امضا از تنظیمات، روی فاکتور رسمی و پیش‌فاکتور چاپ می‌شود و با حذف ناپدید می‌شود', async () => {
+  const { saveSettings } = await import('../js/core/settings.js');
+  const stamp = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const oi = await import('../js/core/officialInvoice.js');
+  const { buildProformaDocument } = await import('../js/core/proformaDocument.js');
+  const sale = {
+    id: 'sale-stamp-test', date: '1405-09-03', time: '12:00', ts: 1,
+    items: [{ foodName: 'نیمرو مهر تست', qty: 1, unitPrice: 90000, total: 90000 }],
+    subtotal: 90000, discount: 0, total: 90000,
+    payments: { cash: 90000, card: 0, credit: 0 }, creditRemaining: 0,
+  };
+  try {
+    saveSettings({ restaurantStamp: stamp });
+    const el = await oi.buildOfficialInvoice(sale, { officialNo: 7777 });
+    const img = el.querySelector('.oi-stamp');
+    assert.ok(img, 'مهر روی فاکتور رسمی چاپ نشد');
+    assert.equal(img.getAttribute('src'), stamp);
+    // سند پیش‌فاکتور ساختگی — بدون مصرف شماره واقعی سری پیش‌فاکتور
+    const pf = {
+      id: 'pf-stamp-test', number: 9999, date: '1405-09-03', title: 'پیش‌فاکتور',
+      buyer: { type: 'company', name: 'شرکت مهر تست' },
+      lines: [{ name: 'قلم مهر تست', qty: 1, unit: 'عدد', unitPrice: 10000, total: 10000 }],
+      subtotal: 10000, discount: 0, net: 10000, vatEnabled: false, vatRate: 0, vat: 0, payable: 10000,
+      status: 'draft', validUntil: '1405-09-10',
+    };
+    const doc = buildProformaDocument(pf);
+    const img2 = doc.querySelector('.oi-stamp');
+    assert.ok(img2, 'مهر روی پیش‌فاکتور چاپ نشد');
+    assert.equal(img2.getAttribute('src'), stamp);
+  } finally {
+    saveSettings({ restaurantStamp: null });
+  }
+  const clean = await oi.buildOfficialInvoice(sale, { officialNo: 7778 });
+  assert.ok(!clean.querySelector('.oi-stamp'), 'مهر پس از حذف از تنظیمات نباید چاپ شود');
+});
+
 section('پیش‌فاکتور (شماره مستقل + محاسبات + چرخهٔ تبدیل)');
 
 const pfSvc = await import('../js/services/proformaService.js');

@@ -20,6 +20,7 @@ export function buildProformaDocument(pf) {
   const s = getSettings();
   const brand = s.restaurantName || 'صبحانه‌سرای آفتاب';
   const logo = s.restaurantLogo || './icons/logo.png';
+  const stamp = s.restaurantStamp || '';
   const buyer = pf.buyer || {};
   const isCompany = buyer.type !== 'person';
   const items = pf.lines || [];
@@ -129,7 +130,7 @@ export function buildProformaDocument(pf) {
       </section>` : ''}
 
       <section class="oi-signs">
-        <div class="oi-sign"><div class="oi-sign-line"></div>امضا و مهر فروشنده</div>
+        <div class="oi-sign">${stamp ? `<img class="oi-stamp" src="${escapeHtml(stamp)}" alt="مهر و امضا" />` : ''}<div class="oi-sign-line"></div>امضا و مهر فروشنده</div>
         <div class="oi-sign"><div class="oi-sign-line"></div>امضا و مهر خریدار</div>
       </section>
 

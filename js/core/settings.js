@@ -9,6 +9,7 @@ export const DEFAULT_SETTINGS = {
   restaurantPhone: '', // تلفن چاپ‌شونده روی فاکتور
   restaurantAddress: '', // نشانی چاپ‌شونده روی فاکتور
   restaurantLogo: null, // dataURL لوگو (چاپ فاکتور و سربرگ گزارش‌ها)
+  restaurantStamp: null, // dataURL تصویر مهر/امضای مجموعه (فاکتور رسمی و پیش‌فاکتور)
   economicCode: '', // کد اقتصادی (فاکتور رسمی)
   nationalId: '', // شناسه ملی (فاکتور رسمی)
   vatRate: 9, // نرخ ارزش افزوده (٪) در فاکتور رسمی
