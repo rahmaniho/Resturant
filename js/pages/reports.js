@@ -2,7 +2,7 @@
    مرکز گزارش و خروجی — ساخت گزارش‌های Excel حرفه‌ای از داده‌های واقعی
    ============================================================ */
 
-import { REPORT_TYPES, exportReport, exportReportCsv } from '../services/excelService.js';
+import { REPORT_TYPES, exportReport, exportReportCsv, exportReportPdf as exportReportTypePdf } from '../services/excelService.js';
 import { icon, toast, datePickerHTML, setDateValue } from '../ui/components.js';
 import {
   todayJalali, currentJalaliMonth, lastMonths, jalaliMonthRange, toEn, escapeHtml,
@@ -65,6 +65,7 @@ export async function render(root) {
 
           <div class="report-actions">
             <button class="btn btn-gold btn-lg" id="rp-excel" type="button">${icon('excel')} دانلود فایل Excel</button>
+            <button class="btn btn-outline btn-lg" id="rp-pdf" type="button">${icon('pdf')} دانلود PDF</button>
             <button class="btn btn-outline btn-lg" id="rp-csv" type="button">دانلود CSV خام</button>
           </div>
         </div>
@@ -150,6 +151,21 @@ export async function render(root) {
       toast(`فایل «${filename}» ساخته شد`, 'success', 4200);
     } catch (err) {
       toast(err.message || 'خطا در ساخت فایل اکسل', 'error', 4500);
+    } finally {
+      busy(btn, false);
+    }
+  });
+
+  root.querySelector('#rp-pdf').addEventListener('click', async (e) => {
+    const range = currentRange();
+    if (!range) return;
+    const btn = e.currentTarget;
+    busy(btn, true, 'در حال ساخت PDF…');
+    try {
+      const { filename } = await exportReportTypePdf(selectedType, { ...range });
+      toast(`فایل «${filename}» ساخته شد`, 'success', 4200);
+    } catch (err) {
+      toast(err.message || 'خطا در ساخت PDF', 'error', 4500);
     } finally {
       busy(btn, false);
     }

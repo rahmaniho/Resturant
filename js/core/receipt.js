@@ -73,7 +73,7 @@ export function buildReceiptElement(sale) {
       <tbody>
         <tr>
           <td style="${cell};background:#f7f4ec;width:33%"><b>شماره فاکتور</b></td>
-          <td style="${cell}">${toFa(sale.id.slice(-8))}</td>
+          <td style="${cell}"><span dir="ltr">${sale.officialNo != null ? String(sale.officialNo) : '—'}</span></td>
           <td style="${cell};background:#f7f4ec;width:26%"><b>تاریخ صدور</b></td>
           <td style="${cell}">${fmtDateLong(sale.date)} (${weekdayOf(sale.date)})</td>
         </tr>

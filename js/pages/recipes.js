@@ -90,15 +90,16 @@ function renderList() {
         <button class="btn btn-ghost btn-sm" data-edit="${r.id}" type="button">${icon('edit')} رسپی</button>
         ${r.hasRecipe ? `<button class="btn btn-ghost btn-sm text-danger" data-del="${r.id}" type="button">${icon('trash')}</button>` : ''}
       </div>`,
+    onRender: (wrap) => {
+      wrap.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => openRecipe(b.dataset.edit)));
+      wrap.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
+        const ok = await confirmDialog('رسپی این غذا حذف شود؟ فروش‌های قبلی تغییری نمی‌کنند.', { danger: true, confirmText: 'حذف رسپی' });
+        if (!ok) return;
+        try { await deleteRecipe(b.dataset.del); toast('رسپی حذف شد'); await render(document.getElementById('page')); }
+        catch (e) { toast(e.message, 'error'); }
+      }));
+    },
   });
-
-  table.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => openRecipe(b.dataset.edit)));
-  table.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
-    const ok = await confirmDialog('رسپی این غذا حذف شود؟ فروش‌های قبلی تغییری نمی‌کنند.', { danger: true, confirmText: 'حذف رسپی' });
-    if (!ok) return;
-    try { await deleteRecipe(b.dataset.del); toast('رسپی حذف شد'); await render(document.getElementById('page')); }
-    catch (e) { toast(e.message, 'error'); }
-  }));
 
   el.innerHTML = '';
   el.appendChild(table);

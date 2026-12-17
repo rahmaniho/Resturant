@@ -157,6 +157,11 @@ export function confirmDialog(message, { title = 'تأیید عملیات', dang
  * }} cfg
  * @returns {HTMLElement}
  */
+/**
+ * ساخت جدول استاندارد.
+ * @param {object} cfg
+ * @param {Function} [cfg.onRender] — بعد از هر بازساخت داخلی جدول (از جمله جست‌وجو) صدا زده می‌شود؛ بایند دکمه‌های ردیف‌ها را اینجا بگذارید (نه بعد از buildTable) تا بعد از جست‌وجو هم کار کنند.
+ */
 export function buildTable(cfg) {
   const wrap = document.createElement('div');
   const state = { q: '' };
@@ -275,6 +280,8 @@ export function buildTable(cfg) {
         cfg.onRowClick?.(rows[Number(tr.dataset.idx)]);
       });
     });
+    // بایند دکمه‌های داخل ردیف‌ها بعد از هر بازساخت داخلی (مثلاً جست‌وجو) دوباره انجام شود
+    try { cfg.onRender?.(wrap, rows); } catch (err) { console.error('buildTable onRender', err); }
   };
 
   render();

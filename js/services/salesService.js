@@ -7,6 +7,42 @@ import { getRecipe } from './recipeService.js';
 import { toBaseQty } from './inventoryService.js';
 import { validatePayments } from '../core/money.js';
 import { uid, nextTs, num, todayJalali, nowTime, roundToman, normalize } from '../core/utils.js';
+import { getSettings, saveSettings } from '../core/settings.js';
+
+/**
+ * اختصاص شمارهٔ رسمی فروش (فقط عدد، پشت سرهم).
+ * شمارندهٔ بعدی در تنظیمات نگه داشته می‌شود؛ حداقل ۱.
+ */
+export function takeOfficialNo() {
+  const s = getSettings();
+  const cur = Number.isInteger(s.nextOfficialNo) && s.nextOfficialNo >= 1 ? s.nextOfficialNo : 1000;
+  saveSettings({ nextOfficialNo: cur + 1 });
+  return cur;
+}
+
+/**
+ * مهاجرت یک‌باره: به فروش‌های قدیمی که officialNo ندارند، به ترتیب تاریخ/زمان ثبت
+ * شماره اختصاص می‌دهد (بعد از بزرگ‌ترین شمارهٔ موجود / شمارندهٔ تنظیمات).
+ * شماره‌های از قبل ثبت‌شده تغییر نمی‌کنند. ایدمپوتنت است (flag در تنظیمات).
+ */
+export async function backfillOfficialNos() {
+  const s = getSettings();
+  if (s.officialNoBackfillDone) return { done: true, assigned: 0 };
+  const all = await db.getAll('sales');
+  const used = all.map((x) => x.officialNo).filter((n) => Number.isInteger(n) && n >= 1);
+  let next = Math.max(999, ...used, (Number.isInteger(s.nextOfficialNo) ? s.nextOfficialNo - 1 : 999)) + 1;
+  const pending = all
+    .filter((x) => !Number.isInteger(x.officialNo) || x.officialNo < 1)
+    .sort((a, b) => String(a.date).localeCompare(String(b.date)) || (num(a.ts, 0) - num(b.ts, 0)));
+  const ops = [];
+  for (const sale of pending) {
+    ops.push({ store: 'sales', value: { ...sale, officialNo: next, updatedAt: Date.now() } });
+    next += 1;
+  }
+  if (ops.length) await db.writeBatch(ops);
+  saveSettings({ officialNoBackfillDone: true, nextOfficialNo: next });
+  return { done: false, assigned: ops.length };
+}
 
 /**
  * پاک‌سازی و اعتبارسنجی تفکیک مبلغ کارت‌خوان بین دستگاه‌ها.
@@ -140,6 +176,7 @@ export async function createSale(input) {
   }
   const sale = {
     id: uid('sale'),
+    officialNo: takeOfficialNo(),
     date, time: nowTime(), ts: Date.now(),
     cardTerminal,
     cardSplits,

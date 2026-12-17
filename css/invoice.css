@@ -229,6 +229,14 @@
   margin-bottom: 7px;
 }
 
+.oi-stamp {
+  display: block;
+  margin: 0 auto 6px;
+  max-height: 72px;
+  max-width: 190px;
+  object-fit: contain;
+}
+
 /* ---------- پانویس ---------- */
 .oi-foot {
   margin-top: 18px;
@@ -277,3 +285,7 @@
   .oi-table tr { break-inside: avoid; }
   @page { margin: 12mm; size: A4; }
 }
+
+/* ---------- پیش‌فاکتور: یادداشت خط و بلوک‌های متنی ---------- */
+.oi-line-note { font-size: 11px; color: #666; margin-top: 2px; }
+.oi-line-block { font-size: 12px; line-height: 1.9; margin-top: 4px; background: #faf8f2; border: 1px solid #e7e2d2; border-radius: 8px; padding: 8px 12px; }

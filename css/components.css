@@ -1254,3 +1254,9 @@ html.phone-wide .table-toolbar .search-box { min-width: 100%; max-width: none; }
 .rtype-label { font-size: 13.5px; font-weight: 800; color: var(--green-800); }
 .rtype-desc { font-size: 11px; color: var(--muted); margin-top: 2px; line-height: 1.8; }
 .report-actions { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+
+/* روند ماهانه داشبورد — تیک‌های روشن/خاموش سری‌ها */
+.month-toggles { display: flex; gap: 8px; flex-wrap: wrap; margin: 0; padding: 0; overflow: visible; }
+.month-toggle { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; user-select: none; }
+.month-toggle input { accent-color: var(--green-700, #14503d); width: 17px; height: 17px; cursor: pointer; margin: 0; }
+.month-toggle.off { opacity: 0.45; }

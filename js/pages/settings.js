@@ -78,6 +78,18 @@ export async function render(root) {
               </div>
               <span class="hint">تصویر خودکار کوچک می‌شود و فقط روی همین دستگاه می‌ماند؛ در فاکتور چاپی و PDF گزارش‌ها استفاده می‌شود.</span>
             </div>
+            <div class="field" style="grid-column:1/-1">
+              <label>مهر و امضای مجموعه (فاکتور رسمی و پیش‌فاکتور)</label>
+              <div class="flex" style="gap:10px;align-items:center;flex-wrap:wrap">
+                ${s.restaurantStamp
+                  ? `<img id="stamp-preview" src="${escapeHtml(s.restaurantStamp)}" alt="مهر و امضا"
+                     style="max-height:72px;max-width:190px;object-fit:contain;border:1px dashed var(--border,#ccc);border-radius:10px;background:#fff;padding:4px" />`
+                  : '<span id="stamp-empty" class="text-muted text-sm" style="border:1px dashed var(--border,#ccc);border-radius:10px;padding:14px 18px">بدون مهر و امضا</span>'}
+                <input type="file" id="set-stamp" accept="image/*" class="input" style="max-width:250px;padding:7px" />
+                <button class="btn btn-ghost btn-sm" id="stamp-clear" type="button">${icon('trash')} حذف مهر و امضا</button>
+              </div>
+              <span class="hint">تصویر مهر/امضا (ترجیحاً PNG با پس‌زمینهٔ شفاف)؛ هنگام چاپ یا PDF فاکتور رسمی و پیش‌فاکتور روی بخش «امضا و مهر فروشنده» چاپ می‌شود.</span>
+            </div>
           </div>
           <button class="btn btn-primary mt-16" id="save-appearance" type="button">ذخیره تنظیمات</button>
         </div>
@@ -173,6 +185,27 @@ export async function render(root) {
     document.title = `${getSettings().restaurantName} | میزینو`;
     syncBrandLogo();
     toast('تنظیمات ذخیره شد');
+  });
+
+  /* ---------- مهر و امضای مجموعه ---------- */
+  root.querySelector('#set-stamp')?.addEventListener('change', async (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) { toast('یک فایل تصویری انتخاب کنید', 'warn'); return; }
+    try {
+      const dataUrl = await resizeImage(file, 400, true);
+      saveSettings({ restaurantStamp: dataUrl });
+      toast('مهر و امضا ذخیره شد و روی فاکتورها چاپ می‌شود');
+      await render(document.getElementById('page'));
+    } catch {
+      toast('خواندن تصویر ممکن نشد؛ فایل دیگری انتخاب کنید', 'error');
+    }
+  });
+  root.querySelector('#stamp-clear')?.addEventListener('click', async () => {
+    if (!getSettings().restaurantStamp) { toast('مهر و امضایی ثبت نشده', 'info'); return; }
+    saveSettings({ restaurantStamp: null });
+    toast('مهر و امضا حذف شد');
+    await render(document.getElementById('page'));
   });
 
   /* ---------- لوگوی مجموعه ---------- */
@@ -332,7 +365,7 @@ function actionLabel(a) {
 }
 
 /** کوچک‌سازی تصویر لوگو (حداکثر عرض maxW) و تبدیل به dataURL */
-function resizeImage(file, maxW) {
+function resizeImage(file, maxW, keepAlpha = false) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('read-failed'));
@@ -349,10 +382,15 @@ function resizeImage(file, maxW) {
           canvas.height = h;
           const ctx = canvas.getContext('2d');
           if (!ctx) { reject(new Error('canvas-unavailable')); return; }
-          ctx.fillStyle = '#ffffff';
-          ctx.fillRect(0, 0, w, h);
-          ctx.drawImage(img, 0, 0, w, h);
-          resolve(canvas.toDataURL('image/jpeg', 0.85));
+          if (!keepAlpha) {
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, w, h);
+            ctx.drawImage(img, 0, 0, w, h);
+            resolve(canvas.toDataURL('image/jpeg', 0.85));
+          } else {
+            ctx.drawImage(img, 0, 0, w, h); // پس‌زمینهٔ شفاف حفظ می‌شود
+            resolve(canvas.toDataURL('image/png'));
+          }
         } catch (err) { reject(err); }
       };
       img.src = String(reader.result);

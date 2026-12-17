@@ -2,7 +2,7 @@
    Service Worker — اجرای آفلاین پس از اولین بارگذاری
    ============================================================ */
 
-const CACHE = 'aftab-cache-v28';
+const CACHE = 'aftab-cache-v31';
 
 const PRECACHE = [
   './',
@@ -19,6 +19,7 @@ const PRECACHE = [
   './js/core/settings.js',
   './js/core/money.js',
   './js/core/exporters.js',
+  './js/core/proformaDocument.js',
   './js/core/receipt.js',
   './js/core/officialInvoice.js',
   './js/services/customerService.js',
@@ -27,6 +28,7 @@ const PRECACHE = [
   './js/services/recipeService.js',
   './js/services/purchaseService.js',
   './js/services/salesService.js',
+  './js/services/proformaService.js',
   './js/services/cashService.js',
   './js/services/expenseService.js',
   './js/services/personnelService.js',
@@ -43,6 +45,7 @@ const PRECACHE = [
   './js/pages/dashboard.js',
   './js/pages/sales.js',
   './js/pages/invoices.js',
+  './js/pages/proforma.js',
   './js/pages/customers.js',
   './js/pages/menu.js',
   './js/pages/ingredients.js',

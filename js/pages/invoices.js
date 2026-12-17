@@ -106,7 +106,7 @@ function renderTable() {
 
   const table = buildTable({
     columns: [
-      { key: 'number', label: 'شماره فاکتور', cls: 'num', render: (r) => (r.officialNo ? `<b title="شماره فاکتور رسمی">${toFa(r.officialNo)}</b>` : `<span>${toFa(r.id.slice(-8))}</span>`) },
+      { key: 'number', label: 'شماره فاکتور', cls: 'num', render: (r) => (r.officialNo != null ? `<b dir="ltr" title="شماره فاکتور">${String(r.officialNo)}</b>` : '<span>—</span>') },
       { key: 'date', label: 'تاریخ', cls: 'num', render: (r) => fmtDate(r.date) },
       { key: 'customer', label: 'مشتری', render: (r) => escapeHtml(r.customer?.name || '—') },
       { key: 'itemsCount', label: 'اقلام', cls: 'num', render: (r) => toFa((r.items || []).length) },
@@ -114,7 +114,7 @@ function renderTable() {
       { key: 'creditText', label: 'باقی‌مانده', cls: 'num', render: (r) => (num(r.creditRemaining, 0) > 0 ? `<b class="text-danger">${fmtMoney(r.creditRemaining)}</b>` : '—') },
       { key: 'status', label: 'وضعیت', render: (r) => statusBadge(r) },
     ],
-    rows: rows.map((r) => ({ ...r, number: r.id.slice(-8), totalText: fmtMoney(r.total), creditText: fmtMoney(r.creditRemaining) })),
+    rows: rows.map((r) => ({ ...r, number: r.officialNo != null ? String(r.officialNo) : '—', totalText: fmtMoney(r.total), creditText: fmtMoney(r.creditRemaining) })),
     searchKeys: ['number', 'customer', 'date'],
     excel: { filename: `invoices-${range.from}-${range.to}`, sheetName: 'فاکتورها' },
     rowActions: (r) => `
@@ -124,32 +124,33 @@ function renderTable() {
         <button class="btn btn-ghost btn-sm" data-print="${r.id}" type="button" title="چاپ رسید">${icon('pdf')}</button>
         <button class="btn btn-ghost btn-sm" data-pdf="${r.id}" type="button" title="دانلود PDF رسید">${icon('backup')}</button>
       </div>`,
+    onRender: (wrap) => {
+      const find = (id) => rows.find((x) => x.id === id);
+      wrap.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => {
+        const s = find(b.dataset.view);
+        if (s) showSaleDetail(s);
+      }));
+      wrap.querySelectorAll('[data-print]').forEach((b) => b.addEventListener('click', () => {
+        const s = find(b.dataset.print);
+        if (!s) return;
+        try { printReceipt(s); toast('پنجره چاپ باز شد'); }
+        catch (e) { toast(e.message || 'خطا در چاپ', 'error'); }
+      }));
+      wrap.querySelectorAll('[data-pdf]').forEach((b) => b.addEventListener('click', async () => {
+        const s = find(b.dataset.pdf);
+        if (!s) return;
+        try {
+          toast('در حال ساخت رسید…', 'info', 2500);
+          await exportReceipt(s);
+          toast('رسید PDF ساخته شد');
+        } catch (e) { toast(e.message || 'خطا در ساخت PDF', 'error'); }
+      }));
+      wrap.querySelectorAll('[data-official]').forEach((b) => b.addEventListener('click', async () => {
+        const s = find(b.dataset.official);
+        if (s) await officialPreview(s);
+      }));
+    },
   });
-
-  const find = (id) => rows.find((x) => x.id === id);
-  table.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => {
-    const s = find(b.dataset.view);
-    if (s) showSaleDetail(s);
-  }));
-  table.querySelectorAll('[data-print]').forEach((b) => b.addEventListener('click', () => {
-    const s = find(b.dataset.print);
-    if (!s) return;
-    try { printReceipt(s); toast('پنجره چاپ باز شد'); }
-    catch (e) { toast(e.message || 'خطا در چاپ', 'error'); }
-  }));
-  table.querySelectorAll('[data-pdf]').forEach((b) => b.addEventListener('click', async () => {
-    const s = find(b.dataset.pdf);
-    if (!s) return;
-    try {
-      toast('در حال ساخت رسید…', 'info', 2500);
-      await exportReceipt(s);
-      toast('رسید PDF ساخته شد');
-    } catch (e) { toast(e.message || 'خطا در ساخت PDF', 'error'); }
-  }));
-  table.querySelectorAll('[data-official]').forEach((b) => b.addEventListener('click', async () => {
-    const s = find(b.dataset.official);
-    if (s) await officialPreview(s);
-  }));
 
   el.innerHTML = '';
   el.appendChild(table);
@@ -175,7 +176,7 @@ async function officialPreview(sale) {
   wrap.appendChild(sheet);
 
   const modal = openModal({
-    title: `فاکتور فروش رسمی — شماره ${toFa(officialNo)}`,
+    title: `فاکتور فروش رسمی — شماره ${String(officialNo)}`,
     content: wrap,
     size: 'xwide',
     footer: `<button class="btn btn-primary" data-print-official type="button">${icon('pdf')} چاپ</button>

@@ -3,7 +3,7 @@
    ============================================================ */
 
 export const DB_NAME = 'aftab-db';
-export const DB_VERSION = 5;
+export const DB_VERSION = 6;
 
 /** تعریف استورها و ایندکس‌ها */
 const SCHEMA = {
@@ -25,6 +25,7 @@ const SCHEMA = {
   partnerEntries: { indexes: { partnerId: 'partnerId', date: 'date', type: 'type', uniqueKey: 'uniqueKey' } },
   history: { indexes: { at: 'at', entity: 'entity' } },
   distributions: { indexes: { date: 'date' } },
+  proformas: { indexes: { date: 'date', status: 'status' } },
 };
 
 export const STORE_NAMES = Object.keys(SCHEMA);
