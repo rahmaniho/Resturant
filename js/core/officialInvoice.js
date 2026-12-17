@@ -163,7 +163,7 @@ export async function buildOfficialInvoice(sale, opts = {}) {
         </div>
         <div class="oi-title-block">
           <div class="oi-title">فاکتور فروش رسمی</div>
-          <div class="oi-no">شماره: <b dir="ltr">${officialNo ? toFa(officialNo) : toFa(String(sale.id).slice(-8))}</b></div>
+          <div class="oi-no">شماره: <b dir="ltr">${officialNo != null ? String(officialNo) : '—'}</b></div>
           <div class="oi-meta">تاریخ صدور: ${fmtDateLong(sale.date)} (${weekdayOf(sale.date)})</div>
           <div class="oi-meta">ساعت: <span dir="ltr">${toFa(sale.time || '')}</span></div>
         </div>
@@ -229,7 +229,7 @@ export async function buildOfficialInvoice(sale, opts = {}) {
 
       <footer class="oi-foot">
         این فاکتور مطابق صورتحساب معاملات تجاری صادر شده است — ${escapeHtml(brand)}
-        ${officialNo ? ` — شماره رسمی ${toFa(officialNo)}` : ''}
+        ${officialNo != null ? ` — شماره فاکتور ${String(officialNo)}` : ''}
       </footer>
     </div>`;
   return el;
@@ -279,5 +279,5 @@ export async function exportOfficialPdf(sale) {
 
 /** برچسب وضعیت صدور فاکتور رسمی برای جدول فاکتورها */
 export function officialNoText(sale) {
-  return sale.officialNo ? toFa(sale.officialNo) : '—';
+  return sale.officialNo != null ? String(sale.officialNo) : '—';
 }

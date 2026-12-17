@@ -73,10 +73,9 @@ function renderList() {
         <button class="btn btn-ghost btn-sm" data-edit="${r.id}" type="button">${icon('edit')}</button>
         <button class="btn btn-ghost btn-sm text-danger" data-del="${r.id}" type="button">${icon('trash')}</button>
       </div>`,
-  });
-
-  table.querySelectorAll('[data-pay]').forEach((b) => b.addEventListener('click', () => payModal(ctx.staff.find((s) => s.id === b.dataset.pay))));
-  table.querySelectorAll('[data-hist]').forEach((b) => b.addEventListener('click', async () => {
+    onRender: (wrap) => {
+      wrap.querySelectorAll('[data-pay]').forEach((b) => b.addEventListener('click', () => payModal(ctx.staff.find((s) => s.id === b.dataset.pay))));
+      wrap.querySelectorAll('[data-hist]').forEach((b) => b.addEventListener('click', async () => {
     const st = ctx.staff.find((s) => s.id === b.dataset.hist);
     const pays = await staffPayments(st.id);
     const content = document.createElement('div');
@@ -113,14 +112,16 @@ function renderList() {
       try { await deleteSalaryPayment(btn.dataset.delPay); modal.close(); toast('پرداخت حذف شد'); await render(document.getElementById('page')); }
       catch (e) { toast(e.message, 'error'); }
     }));
-  }));
-  table.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => modal(ctx.staff.find((s) => s.id === b.dataset.edit))));
-  table.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
-    const ok = await confirmDialog('این پرسنل حذف شود؟', { danger: true, confirmText: 'حذف' });
-    if (!ok) return;
-    try { await deleteStaff(b.dataset.del); toast('حذف شد'); await render(document.getElementById('page')); }
-    catch (e) { toast(e.message, 'error'); }
-  }));
+      }));
+      wrap.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => modal(ctx.staff.find((s) => s.id === b.dataset.edit))));
+      wrap.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
+        const ok = await confirmDialog('این پرسنل حذف شود؟', { danger: true, confirmText: 'حذف' });
+        if (!ok) return;
+        try { await deleteStaff(b.dataset.del); toast('حذف شد'); await render(document.getElementById('page')); }
+        catch (e) { toast(e.message, 'error'); }
+      }));
+    },
+  });
 
   el.innerHTML = '';
   el.appendChild(table);

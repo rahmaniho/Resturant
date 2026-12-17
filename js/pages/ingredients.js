@@ -104,17 +104,18 @@ function renderList() {
         <button class="btn btn-ghost btn-sm" data-edit="${r.id}" type="button">${icon('edit')}</button>
         <button class="btn btn-ghost btn-sm text-danger" data-del="${r.id}" type="button">${icon('trash')}</button>
       </div>`,
+    onRender: (wrap) => {
+      wrap.querySelectorAll('[data-flow]').forEach((b) => b.addEventListener('click', () => flowModal(b.dataset.flow)));
+      wrap.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => modal(ctx.items.find((i) => i.id === b.dataset.edit))));
+      wrap.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
+        const it = ctx.items.find((x) => x.id === b.dataset.del);
+        const ok = await confirmDialog(`ماده «${it.name}» حذف شود؟ (فقط در صورت نبود گردش انبار)`, { danger: true, confirmText: 'حذف' });
+        if (!ok) return;
+        try { await deleteIngredient(it.id); toast('ماده حذف شد'); await render(document.getElementById('page')); }
+        catch (e) { toast(e.message, 'error'); }
+      }));
+    },
   });
-
-  table.querySelectorAll('[data-flow]').forEach((b) => b.addEventListener('click', () => flowModal(b.dataset.flow)));
-  table.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => modal(ctx.items.find((i) => i.id === b.dataset.edit))));
-  table.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
-    const it = ctx.items.find((x) => x.id === b.dataset.del);
-    const ok = await confirmDialog(`ماده «${it.name}» حذف شود؟ (فقط در صورت نبود گردش انبار)`, { danger: true, confirmText: 'حذف' });
-    if (!ok) return;
-    try { await deleteIngredient(it.id); toast('ماده حذف شد'); await render(document.getElementById('page')); }
-    catch (e) { toast(e.message, 'error'); }
-  }));
 
   el.innerHTML = '';
   el.appendChild(table);

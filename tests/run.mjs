@@ -915,7 +915,7 @@ const app = await import('../js/app.js');
 await test('initApp بدون خطا اجرا می‌شود و سایدبار را می‌سازد', async () => {
   await app.initApp();
   const items = document.querySelectorAll('.nav-item');
-  assert.equal(items.length, 18, `nav items = ${items.length}`);
+  assert.equal(items.length, 19, `nav items = ${items.length}`);
   assert.equal(document.getElementById('page-title').textContent, 'داشبورد');
   assert.ok(document.getElementById('page').innerHTML.length > 200);
 });
@@ -1110,7 +1110,7 @@ await test('راهنمای درون‌برنامه‌ای باز می‌شود �
   const modal = document.querySelector('.modal-backdrop');
   assert.ok(modal, 'مودال راهنما باز نشد');
   assert.ok(modal.textContent.includes('مسیر پیشنهادی راه‌اندازی'));
-  assert.equal(modal.querySelectorAll('[data-goto]').length, 17);
+  assert.equal(modal.querySelectorAll('[data-goto]').length, 18);
 
   modal.querySelector('[data-goto="warehouse"]').click();
   await new Promise((r) => setTimeout(r, 200));
@@ -2405,12 +2405,13 @@ const dbMod = await import('../js/core/db.js');
 const custSvc = await import('../js/services/customerService.js');
 const settingsMod = await import('../js/core/settings.js');
 
-await test('پایگاه داده: استورهای پایه و نسخه ۵', () => {
-  assert.equal(dbMod.DB_VERSION, 5, 'نسخه دیتابیس باید ۵ باشد');
+await test('پایگاه داده: استورهای پایه و نسخه ۶', () => {
+  assert.equal(dbMod.DB_VERSION, 6, 'نسخه دیتابیس باید ۶ باشد');
   assert.ok(dbMod.STORE_NAMES.includes('distributions'), 'استور distributions در SCHEMA نیست');
   assert.ok(dbMod.STORE_NAMES.includes('customers'), 'استور customers در SCHEMA نیست');
   assert.ok(dbMod.STORE_NAMES.includes('partners'), 'استور partners در SCHEMA نیست');
   assert.ok(dbMod.STORE_NAMES.includes('partnerEntries'), 'استور partnerEntries در SCHEMA نیست');
+  assert.ok(dbMod.STORE_NAMES.includes('proformas'), 'استور proformas در SCHEMA نیست');
 });
 
 await test('افزودن مشتری دستی + جلوگیری از تلفن تکراری', async () => {
@@ -3651,6 +3652,156 @@ await test('UI مرکز گزارش: دکمهٔ خروجی PDF وجود دارد'
   const page = document.getElementById('page');
   assert.ok(page.querySelector('#rp-pdf'), 'دکمهٔ PDF در صفحهٔ گزارش نیست');
   assert.ok(page.querySelector('#rp-excel') && page.querySelector('#rp-csv'), 'دکمه‌های قبلی حذف شده‌اند');
+});
+
+section('شماره‌گذاری پشت سرهم فاکتورها');
+
+await test('فروش‌های جدید شماره رسمی عددی می‌گیرند و پشت سرهم‌اند', async () => {
+  const menuSvc = await import('../js/services/menuService.js');
+  const salesSvc = await import('../js/services/salesService.js');
+  const cats = await menuSvc.listCategories();
+  const food = await menuSvc.addFood({ categoryId: cats[0].id, name: 'غذای شماره‌دهی تست', price: 50000 });
+  const r1 = await salesSvc.createSale({ items: [{ foodId: food.id, qty: 1 }], payments: { cash: 50000 } });
+  const r2 = await salesSvc.createSale({ items: [{ foodId: food.id, qty: 1 }], payments: { cash: 50000 } });
+  assert.ok(Number.isInteger(r1.sale.officialNo) && r1.sale.officialNo >= 1, 'شماره رسمی اختصاص نیافت');
+  assert.equal(r2.sale.officialNo, r1.sale.officialNo + 1, 'شماره‌ها پشت سرهم نیستند');
+});
+
+await test('backfillOfficialNos: فروش‌های قدیمی بدون شماره را شماره‌دار می‌کند (یک‌بار و ایدمپوتنت)', async () => {
+  const settingsMod2 = await import('../js/core/settings.js');
+  settingsMod2.saveSettings({ officialNoBackfillDone: false });
+  await db.put('sales', {
+    id: 'legacy-sale-officialno-test', date: '1400-01-01', time: '10:00', ts: 1,
+    items: [], subtotal: 0, discount: 0, total: 0,
+    payments: { cash: 0, card: 0, credit: 0 }, cogs: 0,
+    customer: { id: null, name: '', phone: '' }, received: 0, creditRemaining: 0,
+    warnings: [], createdAt: 1,
+  });
+  const salesSvc = await import('../js/services/salesService.js');
+  const r = await salesSvc.backfillOfficialNos();
+  assert.equal(r.assigned, 1, `assigned=${r.assigned}`);
+  const got = await db.get('sales', 'legacy-sale-officialno-test');
+  assert.ok(Number.isInteger(got.officialNo) && got.officialNo >= 1);
+  const again = await salesSvc.backfillOfficialNos();
+  assert.equal(again.assigned, 0, 'اجرای دوباره نباید چیزی تخصیص دهد');
+  await db.del('sales', 'legacy-sale-officialno-test');
+});
+
+section('پیش‌فاکتور (شماره مستقل + محاسبات + چرخهٔ تبدیل)');
+
+const pfSvc = await import('../js/services/proformaService.js');
+
+await test('پیش‌فاکتور: ساخت با شماره مستقل، تخفیف و ارزش افزوده افزوده', async () => {
+  const a = await pfSvc.createProforma({
+    buyer: { type: 'company', name: 'شرکت نمونه تست', phone: '02100000000', economicId: '411000000000' },
+    items: [{ name: 'بستهٔ پذیرایی سازمانی', qty: 50, unit: 'پرس', unitPrice: 60000 }],
+    discount: 100000, vatEnabled: true, vatRate: 10,
+  });
+  assert.equal(a.number, 1, `number=${a.number}`); // سری مستقل از فاکتور فروش
+  assert.equal(a.subtotal, 3000000);
+  assert.equal(a.net, 2900000);
+  assert.equal(a.vat, 290000);
+  assert.equal(a.payable, 3190000);
+  assert.equal(a.status, 'draft');
+  const b = await pfSvc.createProforma({
+    buyer: { name: 'آقای عادلی' },
+    items: [{ name: 'صبحانه VIP', qty: 2, unit: 'پرس', unitPrice: 250000 }],
+    vatEnabled: false,
+  });
+  assert.equal(b.number, 2);
+  assert.equal(b.payable, 500000);
+  assert.equal(b.vat, 0);
+});
+
+await test('پیش‌فاکتور: اعتبارسنجی ورودی (خریدار، قلم، تعداد، تخفیف، اعتبار)', async () => {
+  await assert.rejects(() => pfSvc.createProforma({ buyer: { name: '  ' }, items: [{ name: 'x', qty: 1, unitPrice: 1 }] }), /نام خریدار/);
+  await assert.rejects(() => pfSvc.createProforma({ buyer: { name: 'الف' }, items: [] }), /حداقل یک قلم/);
+  await assert.rejects(() => pfSvc.createProforma({ buyer: { name: 'الف' }, items: [{ name: 'x', qty: 0, unitPrice: 1 }] }), /بزرگ‌تر از صفر/);
+  await assert.rejects(() => pfSvc.createProforma({ buyer: { name: 'الف' }, items: [{ name: 'x', qty: 1, unitPrice: 10 }], discount: 100 }), /تخفیف/);
+  await assert.rejects(() => pfSvc.createProforma({ buyer: { name: 'الف' }, items: [{ name: 'x', qty: 1, unitPrice: 10 }], validUntil: '1399-01-01', date: '1405-01-01' }), /اعتبار/);
+});
+
+await test('پیش‌فاکتور: ویرایش شماره را ثابت نگه می‌دارد؛ تبدیل‌شده قابل ویرایش/حذف نیست', async () => {
+  const pf = await pfSvc.createProforma({
+    buyer: { name: 'شرکت تبدیل تست' },
+    items: [{ name: 'قلم تبدیل', qty: 1, unit: 'عدد', unitPrice: 10000 }],
+  });
+  const edited = await pfSvc.updateProforma(pf.id, {
+    buyer: { name: 'شرکت تبدیل تست ویرایش' },
+    items: [{ name: 'قلم تبدیل', qty: 3, unit: 'عدد', unitPrice: 10000 }],
+  });
+  assert.equal(edited.number, pf.number, 'شماره سند عوض شد');
+  assert.equal(edited.subtotal, 30000);
+  await pfSvc.markConverted(pf.id, 'sale-test-ref');
+  await assert.rejects(() => pfSvc.updateProforma(pf.id, { buyer: { name: 'x' }, items: [{ name: 'x', qty: 1, unitPrice: 1 }] }), /تبدیل شده/);
+  await assert.rejects(() => pfSvc.removeProforma(pf.id), /تبدیل شده/);
+  const got = await pfSvc.getProforma(pf.id);
+  assert.equal(got.status, 'converted');
+  assert.equal(got.convertedSaleId, 'sale-test-ref');
+});
+
+await test('UI پیش‌فاکتور: صفحه رندر می‌شود و دکمهٔ ثبت سند وجود دارد', async () => {
+  await app.navigate('proforma');
+  await new Promise((r) => setTimeout(r, 250));
+  const page = document.getElementById('page');
+  assert.ok(page.querySelector('#pf-new'), 'دکمهٔ پیش‌فاکتور جدید نیست');
+  assert.ok(page.querySelector('#pf-defaults'), 'دکمهٔ تنظیمات پیش‌فاکتور نیست');
+});
+
+section('صورت‌حساب بدهکاری مشتری');
+
+await test('customerStatementCfg: فاکتورهای باز، اقلام و جمع‌های سازگار', async () => {
+  const menuSvc = await import('../js/services/menuService.js');
+  const salesSvc = await import('../js/services/salesService.js');
+  const cats = await menuSvc.listCategories();
+  const food = await menuSvc.addFood({ categoryId: cats[0].id, name: 'غذای صورت‌حساب تست', price: 70000 });
+  await salesSvc.createSale({
+    items: [{ foodId: food.id, qty: 2 }],
+    payments: { credit: 140000 },
+    customer: { name: 'بدهکار صورت‌حساب تست', phone: '09128887766' },
+  });
+  const merged = await import('../js/services/customerService.js');
+  const list = await merged.listMergedCustomers();
+  const debtor = list.find((c) => (c.name || '').includes('صورت‌حساب تست') && c.credit > 0);
+  assert.ok(debtor, 'مشتری بدهکار در فهرست ادغام‌شده نیست');
+  const svc = await import('../js/core/exporters.js');
+  const cfg = svc.customerStatementCfg(debtor);
+  assert.ok(cfg.filename.endsWith('.pdf'));
+  assert.ok(cfg.brand);
+  const recap = cfg.blocks.find((b) => b.type === 'table' && b.title === 'فاکتورهای تسویه‌نشده');
+  assert.ok(recap, 'جدول فاکتورهای باز نیست');
+  assert.ok(recap.rows.length >= 1);
+  for (const b of cfg.blocks) {
+    if (b.type !== 'table') continue;
+    for (const row of b.rows) assert.equal(row.length, b.columns.length, `${b.title}: ناهمخوانی ستون‌ها`);
+    if (b.totals) assert.equal(b.totals.length, b.columns.length, `${b.title}: ناهمخوانی ردیف جمع`);
+  }
+  const kpi = cfg.blocks.find((b) => b.type === 'kpis');
+  assert.ok(kpi.items.some((i) => i.label.includes('طلب')), 'کارت KPI طلب نیست');
+  assert.ok(cfg.blocks.some((b) => b.type === 'table' && b.title === 'ریز اقلام فاکتورهای باز'), 'جدول ریز اقلام نیست');
+});
+
+await test('UI فاکتورها: بعد از جست‌وجو، دکمه‌های ردیف فعال می‌مانند (onRender)', async () => {
+  const menuSvc = await import('../js/services/menuService.js');
+  const salesSvc = await import('../js/services/salesService.js');
+  const cats = await menuSvc.listCategories();
+  const food = await menuSvc.addFood({ categoryId: cats[0].id, name: 'غذای onRender تست', price: 40000 });
+  const r = await salesSvc.createSale({ items: [{ foodId: food.id, qty: 1 }], payments: { cash: 40000 } });
+  const no = String(r.sale.officialNo);
+  await app.navigate('invoices');
+  await new Promise((res) => setTimeout(res, 300));
+  const page = document.getElementById('page');
+  const search = page.querySelector('[data-search]');
+  assert.ok(search, 'کادر جست‌وجو در صفحهٔ فاکتورها نیست');
+  search.value = no;
+  search.dispatchEvent(new window.Event('input', { bubbles: true }));
+  await new Promise((res) => setTimeout(res, 450));
+  const viewBtn = page.querySelector('tbody tr [data-view]');
+  assert.ok(viewBtn, 'ردیف جست‌وجوشده دکمهٔ جزئیات ندارد');
+  viewBtn.click();
+  await new Promise((res) => setTimeout(res, 150));
+  assert.ok(document.querySelector('.modal-backdrop'), 'بعد از جست‌وجو، دکمهٔ ردیف کار نمی‌کند');
+  document.querySelectorAll('.modal-backdrop').forEach((m) => m.remove());
 });
 
 section('حذف مشتری از دفترچه');

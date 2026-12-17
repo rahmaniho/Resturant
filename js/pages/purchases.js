@@ -115,19 +115,18 @@ function renderPurchases(el) {
         <button class="btn btn-ghost btn-sm" data-view="${r.id}" type="button">${icon('eye')}</button>
         <button class="btn btn-ghost btn-sm text-danger" data-del="${r.id}" type="button">${icon('trash')}</button>
       </div>`,
-  });
+    onRender: (wrap) => {
+      wrap.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
+        const ok = await confirmDialog(
+          'سند خرید حذف و کالاها از انبار برگردانده می‌شود (بازگردانی میانگین موزون). ادامه؟',
+          { danger: true, confirmText: 'حذف سند' }
+        );
+        if (!ok) return;
+        try { await deletePurchase(b.dataset.del); toast('سند حذف و انبار بازگردانی شد'); await render(document.getElementById('page')); }
+        catch (e) { toast(e.message, 'error'); }
+      }));
 
-  table.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
-    const ok = await confirmDialog(
-      'سند خرید حذف و کالاها از انبار برگردانده می‌شود (بازگردانی میانگین موزون). ادامه؟',
-      { danger: true, confirmText: 'حذف سند' }
-    );
-    if (!ok) return;
-    try { await deletePurchase(b.dataset.del); toast('سند حذف و انبار بازگردانی شد'); await render(document.getElementById('page')); }
-    catch (e) { toast(e.message, 'error'); }
-  }));
-
-  table.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => {
+      wrap.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => {
     const p = ctx.purchases.find((x) => x.id === b.dataset.view);
     const content = document.createElement('div');
     content.innerHTML = `
@@ -163,7 +162,9 @@ function renderPurchases(el) {
         <div class="s-row"><span class="label">بدهی باقی‌مانده</span><span class="mono-num text-danger">${fmtMoney(p.remaining)}</span></div>
       </div>`;
     openModal({ title: 'جزئیات سند خرید', content, size: 'wide' });
-  }));
+      }));
+    },
+  });
 
   el.innerHTML = '';
   el.appendChild(table);
@@ -196,16 +197,17 @@ function renderSuppliers(el) {
         <button class="btn btn-ghost btn-sm" data-edit="${r.id}" type="button">${icon('edit')}</button>
         <button class="btn btn-ghost btn-sm text-danger" data-del="${r.id}" type="button">${icon('trash')}</button>
       </div>`,
+    onRender: (wrap) => {
+      wrap.querySelectorAll('[data-pay]').forEach((b) => b.addEventListener('click', () => payModal(ctx.sups.find((s) => s.id === b.dataset.pay))));
+      wrap.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => supModal(ctx.sups.find((s) => s.id === b.dataset.edit))));
+      wrap.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
+        const ok = await confirmDialog('تأمین‌کننده حذف شود؟', { danger: true, confirmText: 'حذف' });
+        if (!ok) return;
+        try { await deleteSupplier(b.dataset.del); toast('حذف شد'); await render(document.getElementById('page')); }
+        catch (e) { toast(e.message, 'error'); }
+      }));
+    },
   });
-
-  table.querySelectorAll('[data-pay]').forEach((b) => b.addEventListener('click', () => payModal(ctx.sups.find((s) => s.id === b.dataset.pay))));
-  table.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => supModal(ctx.sups.find((s) => s.id === b.dataset.edit))));
-  table.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
-    const ok = await confirmDialog('تأمین‌کننده حذف شود؟', { danger: true, confirmText: 'حذف' });
-    if (!ok) return;
-    try { await deleteSupplier(b.dataset.del); toast('حذف شد'); await render(document.getElementById('page')); }
-    catch (e) { toast(e.message, 'error'); }
-  }));
 
   el.innerHTML = '';
   el.appendChild(table);

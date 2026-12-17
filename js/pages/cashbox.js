@@ -177,13 +177,15 @@ async function renderList() {
     excel: { filename: `cash-${todayJalali()}`, sheetName: 'صندوق' },
     rowActions: (r) => (r.refType === 'manual'
       ? `<button class="btn btn-ghost btn-sm text-danger" data-del="${r.id}" type="button">${icon('trash')}</button>` : ''),
+    onRender: (wrap) => {
+      wrap.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
+        const ok = await confirmDialog('این ثبت دستی حذف شود؟', { danger: true, confirmText: 'حذف' });
+        if (!ok) return;
+        try { await deleteCashEntry(b.dataset.del); toast('حذف شد'); await render(document.getElementById('page')); }
+        catch (e) { toast(e.message, 'error'); }
+      }));
+    },
   });
-  table.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
-    const ok = await confirmDialog('این ثبت دستی حذف شود؟', { danger: true, confirmText: 'حذف' });
-    if (!ok) return;
-    try { await deleteCashEntry(b.dataset.del); toast('حذف شد'); await render(document.getElementById('page')); }
-    catch (e) { toast(e.message, 'error'); }
-  }));
   el.innerHTML = '';
   el.appendChild(table);
 }

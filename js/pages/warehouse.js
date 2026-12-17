@@ -131,41 +131,43 @@ function renderMovements(el) {
     searchKeys: ['ingredientName', 'note'],
     excel: { filename: `movements-${todayJalali()}`, sheetName: 'گردش انبار' },
     caption: `${toFa(ctx.movs.length)} حرکت`,
+    onRender: (wrap) => {
+      wrap.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => {
+        const mv = ctx.movs.find((m) => m.id === b.dataset.edit);
+        if (mv) openMovementEdit(mv);
+      }));
+      wrap.querySelectorAll('[data-del-mv]').forEach((b) => b.addEventListener('click', async () => {
+        const mv = ctx.movs.find((m) => m.id === b.dataset.delMv);
+        if (!mv) return;
+        const ok = await confirmDialog(
+          `سند «${mv.ingredientName || 'ماده'} — ${mv.note || mv.type}» حذف شود؟ اثر این سند از موجودی برگردانده می‌شود (قابل بازگشت نیست).`,
+          { title: 'حذف حرکت انبار', danger: true, confirmText: 'حذف سند' },
+        );
+        if (!ok) return;
+        try {
+          await deleteMovement(mv.id);
+          toast('سند حذف و موجودی برگردانده شد');
+          await render(document.getElementById('page'));
+        } catch (e) { toast(e.message, 'error'); }
+      }));
+      wrap.querySelectorAll('[data-del-fw]').forEach((b) => b.addEventListener('click', async () => {
+        const mv = ctx.movs.find((m) => m.id === b.dataset.delFw);
+        if (!mv) return;
+        const ok = await confirmDialog(
+          `سند ضایعات «${mv.foodName || 'غذا'}» حذف شود؟ ارزش آن از سود و زیان خارج می‌شود.`,
+          { title: 'حذف ضایعات غذا', danger: true, confirmText: 'حذف' },
+        );
+        if (!ok) return;
+        try {
+          await deleteFoodWaste(mv.id);
+          toast('سند ضایعات حذف شد');
+          await render(document.getElementById('page'));
+        } catch (e) { toast(e.message, 'error'); }
+      }));
+    },
   });
   el.innerHTML = '';
   el.appendChild(table);
-  table.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => {
-    const mv = ctx.movs.find((m) => m.id === b.dataset.edit);
-    if (mv) openMovementEdit(mv);
-  }));
-  table.querySelectorAll('[data-del-mv]').forEach((b) => b.addEventListener('click', async () => {
-    const mv = ctx.movs.find((m) => m.id === b.dataset.delMv);
-    if (!mv) return;
-    const ok = await confirmDialog(
-      `سند «${mv.ingredientName || 'ماده'} — ${mv.note || mv.type}» حذف شود؟ اثر این سند از موجودی برگردانده می‌شود (قابل بازگشت نیست).`,
-      { title: 'حذف حرکت انبار', danger: true, confirmText: 'حذف سند' },
-    );
-    if (!ok) return;
-    try {
-      await deleteMovement(mv.id);
-      toast('سند حذف و موجودی برگردانده شد');
-      await render(document.getElementById('page'));
-    } catch (e) { toast(e.message, 'error'); }
-  }));
-  table.querySelectorAll('[data-del-fw]').forEach((b) => b.addEventListener('click', async () => {
-    const mv = ctx.movs.find((m) => m.id === b.dataset.delFw);
-    if (!mv) return;
-    const ok = await confirmDialog(
-      `سند ضایعات «${mv.foodName || 'غذا'}» حذف شود؟ ارزش آن از سود و زیان خارج می‌شود.`,
-      { title: 'حذف ضایعات غذا', danger: true, confirmText: 'حذف' },
-    );
-    if (!ok) return;
-    try {
-      await deleteFoodWaste(mv.id);
-      toast('سند ضایعات حذف شد');
-      await render(document.getElementById('page'));
-    } catch (e) { toast(e.message, 'error'); }
-  }));
 }
 
 /* ---------- ویرایش حرکت ---------- */

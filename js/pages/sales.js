@@ -50,21 +50,34 @@ export async function render(root) {
   ]);
 
   // بازیابی پیش‌نویس سبد (فقط اقلامی که هنوز در منو هستند)
-  const draft = loadDraft();
+  let proformaPrefill = null;
+  try {
+    const raw = sessionStorage.getItem('proforma-prefill');
+    if (raw) {
+      proformaPrefill = JSON.parse(raw);
+      sessionStorage.removeItem('proforma-prefill');
+    }
+  } catch { proformaPrefill = null; }
+  const draft = proformaPrefill ? null : loadDraft();
   const draftItems = draft ? draft.items.filter((i) => i.custom || foods.some((f) => f.id === i.foodId)) : [];
 
   state = {
     cats, foods,
     activeCat: 'all',
     search: '',
-    cart: draftItems,
-    discount: draft ? num(draft.discount, 0) : 0,
+    cart: proformaPrefill
+      ? (proformaPrefill.items || []).map((i) => ({ custom: true, foodId: null, name: String(i.name || 'قلم'), price: roundToman(num(i.price, 0)), qty: Math.max(1, Math.round(num(i.qty, 1))) }))
+      : draftItems,
+    discount: proformaPrefill ? num(proformaPrefill.discount, 0) : draft ? num(draft.discount, 0) : 0,
     payments: draft
       ? { cash: num(draft.payments?.cash, 0), card: num(draft.payments?.card, 0), credit: num(draft.payments?.credit, 0) }
       : { cash: 0, card: 0, credit: 0 },
-    customer: draft && draft.customer
-      ? { id: draft.customer.id || null, name: draft.customer.name || '', phone: draft.customer.phone || '' }
-      : { id: null, name: '', phone: '' },
+    customer: proformaPrefill && proformaPrefill.customer
+      ? { id: null, name: String(proformaPrefill.customer.name || ''), phone: String(proformaPrefill.customer.phone || '') }
+      : draft && draft.customer
+        ? { id: draft.customer.id || null, name: draft.customer.name || '', phone: draft.customer.phone || '' }
+        : { id: null, name: '', phone: '' },
+    proformaId: proformaPrefill?.proformaId || null,
     customers,
     terminalId: draft?.terminalId || null,
     cardSplits: draft?.cardSplits && typeof draft.cardSplits === 'object' ? draft.cardSplits : {},
@@ -74,6 +87,9 @@ export async function render(root) {
   };
   if (draftItems.length) {
     setTimeout(() => toast('پیش‌نویس سبد قبلی بازیابی شد', 'info', 3000), 400);
+  }
+  if (proformaPrefill) {
+    setTimeout(() => toast('اقلام پیش‌فاکتور به سبد منتقل شد — پرداخت را کامل کنید', 'info', 4000), 400);
   }
 
   root.innerHTML = `
@@ -728,6 +744,7 @@ function renderCart() {
   });
 
   el.querySelector('#btn-clear-cart')?.addEventListener('click', () => {
+    state.proformaId = null;
     state.cart = [];
     state.discount = 0;
     state.payments = { cash: 0, card: 0, credit: 0 };
@@ -783,6 +800,13 @@ async function submitSale() {
       cardTerminal: cardAmt > 0 && term ? { id: term.id, name: term.name } : null,
       cardSplits,
     });
+    if (state.proformaId) {
+      try {
+        const { markConverted } = await import('../services/proformaService.js');
+        await markConverted(state.proformaId, sale.id);
+      } catch (e) { console.warn('علامت تبدیل پیش‌فاکتور', e); }
+      state.proformaId = null;
+    }
     state.cart = [];
     state.discount = 0;
     state.payments = { cash: 0, card: 0, credit: 0 };
@@ -842,27 +866,28 @@ function renderSalesList() {
         <button class="btn btn-ghost btn-sm text-danger" data-del="${r.id}" type="button" title="حذف">${icon('trash')}</button>
       </div>`,
     caption: fmtDate(state.listDate),
+    onRender: (wrap) => {
+      wrap.querySelectorAll('[data-receive]').forEach((b) => b.addEventListener('click', () => {
+        const s = state.sales.find((x) => x.id === b.dataset.receive);
+        if (s) receiveModal(s);
+      }));
+
+      wrap.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
+        const ok = await confirmDialog('سند فروش حذف و مواد اولیه مصرف‌شده به انبار بازگردانده می‌شود. ادامه می‌دهید؟', { danger: true, confirmText: 'حذف فروش' });
+        if (!ok) return;
+        try {
+          await deleteSale(b.dataset.del);
+          await refreshAfterChange();
+          toast('فروش حذف و انبار بازگردانی شد');
+        } catch (e) { toast(e.message, 'error'); }
+      }));
+
+      wrap.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => {
+        const s = state.sales.find((x) => x.id === b.dataset.view);
+        if (s) showSaleDetail(s);
+      }));
+    },
   });
-
-  table.querySelectorAll('[data-receive]').forEach((b) => b.addEventListener('click', () => {
-    const s = state.sales.find((x) => x.id === b.dataset.receive);
-    if (s) receiveModal(s);
-  }));
-
-  table.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
-    const ok = await confirmDialog('سند فروش حذف و مواد اولیه مصرف‌شده به انبار بازگردانده می‌شود. ادامه می‌دهید؟', { danger: true, confirmText: 'حذف فروش' });
-    if (!ok) return;
-    try {
-      await deleteSale(b.dataset.del);
-      await refreshAfterChange();
-      toast('فروش حذف و انبار بازگردانی شد');
-    } catch (e) { toast(e.message, 'error'); }
-  }));
-
-  table.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => {
-    const s = state.sales.find((x) => x.id === b.dataset.view);
-    if (s) showSaleDetail(s);
-  }));
 
   el.innerHTML = '';
   el.appendChild(table);

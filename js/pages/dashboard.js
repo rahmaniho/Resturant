@@ -12,8 +12,6 @@ export const path = 'dashboard';
 export const title = 'داشبورد';
 export const iconKey = 'dashboard';
 
-let refreshTimer = null;
-
 function skeletonHTML() {
   return `<div class="page-enter" aria-busy="true">
     <div class="section-head"><div class="skel skel-title"></div><div class="spacer"></div><div class="skel skel-btn"></div></div>
@@ -24,8 +22,6 @@ function skeletonHTML() {
 }
 
 export async function render(root) {
-  clearInterval(refreshTimer);
-  refreshTimer = null;
   root.innerHTML = skeletonHTML();
   const d = await dashboardData();
 
@@ -91,6 +87,8 @@ export async function render(root) {
       <div class="section-head">
         <h2>${escapeHtml(fmtDateLong(d.today))} — ${escapeHtml(weekdayOf(d.today))}</h2>
         <div class="spacer"></div>
+        <span class="text-sm text-muted" id="dash-updated" title="زمان آخرین بروزرسانی ارقام"></span>
+        <button class="btn btn-outline btn-sm" id="btn-refresh" type="button" title="تازه‌سازی ارقام داشبورد">${icon('refresh')} تازه‌سازی</button>
         <button class="btn btn-gold" id="btn-new-sale" type="button">${icon('cart')} ثبت فروش سریع</button>
       </div>
 
@@ -194,12 +192,12 @@ export async function render(root) {
   // دکمه تنظیم هدف (در حالت بدون هدف)
   root.querySelector('#btn-set-goal')?.addEventListener('click', () => { window.location.hash = '#/settings'; });
 
-  // تازه‌سازی خودکار هر ۵ دقیقه (تا وقتی صفحه روی داشبورد است)
-  refreshTimer = setInterval(() => {
-    if (!document.body.contains(root)) { clearInterval(refreshTimer); refreshTimer = null; return; }
-    render(root);
-  }, 5 * 60 * 1000);
-  if (refreshTimer && typeof refreshTimer.unref === 'function') refreshTimer.unref();
+  // صفحهٔ داشبورد به‌صورت خودکار رفرش نمی‌شود؛ هر وقت خواستی دکمه «تازه‌سازی» را بزن
+  const upd = root.querySelector('#dash-updated');
+  if (upd) {
+    try { upd.textContent = `بروزرسانی: ${new Intl.DateTimeFormat('fa-IR', { hour: '2-digit', minute: '2-digit' }).format(new Date())}`; } catch { /* noop */ }
+  }
+  root.querySelector('#btn-refresh')?.addEventListener('click', () => { render(root); });
 }
 
 /** ساخت جدول نقشه‌گرمای روز × ساعت */

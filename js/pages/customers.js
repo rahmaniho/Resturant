@@ -75,36 +75,44 @@ function renderTable() {
     rowActions: (r) => `
       <div class="row-actions">
         ${r.credit > 0 ? `<button class="btn btn-gold btn-sm" data-settle="${escapeHtml(r.key)}" type="button">تسویه حساب</button>` : ''}
+        ${r.credit > 0 ? `<button class="btn btn-outline btn-sm" data-statement="${escapeHtml(r.key)}" type="button" title="صورت‌حساب بدهکاری مشتری (چاپ/PDF)">${icon('pdf')} صورت‌حساب</button>` : ''}
         <button class="btn btn-outline btn-sm" data-sub="${escapeHtml(r.key)}" type="button">${icon('calendar')} اشتراک</button>
         <button class="btn btn-ghost btn-sm" data-view="${escapeHtml(r.key)}" type="button" title="سوابق">${icon('eye')}</button>
         <button class="btn btn-ghost btn-sm" data-del="${escapeHtml(r.key)}" type="button" title="حذف از دفترچه مشتریان" aria-label="حذف مشتری">${icon('trash')}</button>
       </div>`,
-  });
+    onRender: (wrap) => {
+      wrap.querySelectorAll('[data-settle]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const c = customers.find((x) => x.key === b.dataset.settle);
+          if (c) settleModal(c);
+        });
+      });
+      wrap.querySelectorAll('[data-statement]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const c = customers.find((x) => x.key === b.dataset.statement);
+          if (c) statementModal(c);
+        });
+      });
+      wrap.querySelectorAll('[data-view]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const c = customers.find((x) => x.key === b.dataset.view);
+          if (c) detailModal(c);
+        });
+      });
+      wrap.querySelectorAll('[data-sub]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const c = customers.find((x) => x.key === b.dataset.sub);
+          if (c) subModal(c);
+        });
+      });
 
-  table.querySelectorAll('[data-settle]').forEach((b) => {
-    b.addEventListener('click', () => {
-      const c = customers.find((x) => x.key === b.dataset.settle);
-      if (c) settleModal(c);
-    });
-  });
-  table.querySelectorAll('[data-view]').forEach((b) => {
-    b.addEventListener('click', () => {
-      const c = customers.find((x) => x.key === b.dataset.view);
-      if (c) detailModal(c);
-    });
-  });
-  table.querySelectorAll('[data-sub]').forEach((b) => {
-    b.addEventListener('click', () => {
-      const c = customers.find((x) => x.key === b.dataset.sub);
-      if (c) subModal(c);
-    });
-  });
-
-  table.querySelectorAll('[data-del]').forEach((b) => {
-    b.addEventListener('click', async () => {
-      const c = customers.find((x) => x.key === b.dataset.del);
-      if (c) await deleteModal(c);
-    });
+      wrap.querySelectorAll('[data-del]').forEach((b) => {
+        b.addEventListener('click', async () => {
+          const c = customers.find((x) => x.key === b.dataset.del);
+          if (c) await deleteModal(c);
+        });
+      });
+    },
   });
 
   el.innerHTML = '';
@@ -282,6 +290,58 @@ async function deleteModal(c) {
   }
 }
 
+/** مودال صورت‌حساب بدهکاری — پیش‌نمایش سند رسمی + چاپ و PDF */
+function statementModal(c) {
+  const outstanding = (c.sales || []).filter((s) => num(s.creditRemaining, 0) > 0);
+  const totalCredit = outstanding.reduce((a, s) => a + num(s.creditRemaining, 0), 0);
+  const content = document.createElement('div');
+  content.innerHTML = `
+    <div class="summary-rows mb-16">
+      <div class="s-row"><span class="label">مشتری</span><span>${escapeHtml(c.name || '—')}${c.phone ? ` — <span dir="ltr">${escapeHtml(c.phone)}</span>` : ''}</span></div>
+      <div class="s-row"><span class="label">تعداد فاکتورهای باز</span><span>${toFa(outstanding.length)} سند</span></div>
+      <div class="s-row neg"><span class="label"><b>مجموع طلب باقی‌مانده</b></span><span class="mono-num"><b>${fmtMoney(totalCredit)} تومان</b></span></div>
+    </div>
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th>فاکتور</th><th>تاریخ</th><th class="num">مبلغ</th><th class="num">باقی‌مانده</th></tr></thead>
+        <tbody>
+          ${outstanding.length ? outstanding.map((s) => `
+            <tr>
+              <td dir="ltr">${s.officialNo != null ? String(s.officialNo) : '—'}</td>
+              <td>${fmtDate(s.date)}</td>
+              <td class="num">${fmtMoney(s.total)}</td>
+              <td class="num"><b class="text-danger">${fmtMoney(s.creditRemaining)}</b></td>
+            </tr>`).join('') : '<tr><td colspan="4" class="text-muted">بدهی بازی برای این مشتری باقی نمانده است</td></tr>'}
+        </tbody>
+      </table>
+    </div>
+    <div class="text-sm text-muted mt-8">ریز اقلام هر فاکتور (نام قلم، تعداد، قیمت واحد، مبلغ) و پرداخت‌های انجام‌شده در برگهٔ چاپ/PDF صورت‌حساب می‌آید.</div>`;
+
+  const modal = openModal({
+    title: `صورت‌حساب بدهکاری — ${c.name || c.phone || 'مشتری'}`,
+    content, size: 'wide',
+    footer: `${outstanding.length ? `<button class="btn btn-primary" data-print-st type="button">${icon('pdf')} چاپ صورت‌حساب</button>
+             <button class="btn btn-gold" data-pdf-st type="button">${icon('backup')} دانلود PDF</button>` : ''}
+             <button class="btn btn-ghost" data-close-st type="button">بستن</button>`,
+  });
+  modal.foot.querySelector('[data-close-st]').addEventListener('click', modal.close);
+  modal.foot.querySelector('[data-print-st]')?.addEventListener('click', async () => {
+    try {
+      const { printCustomerStatement } = await import('../core/exporters.js');
+      await printCustomerStatement(c);
+      toast('پنجره چاپ باز شد');
+    } catch (e) { toast(e.message || 'خطا در چاپ صورت‌حساب', 'error'); }
+  });
+  modal.foot.querySelector('[data-pdf-st]')?.addEventListener('click', async () => {
+    try {
+      toast('در حال ساخت صورت‌حساب…', 'info', 2500);
+      const { exportCustomerStatementPdf } = await import('../core/exporters.js');
+      await exportCustomerStatementPdf(c);
+      toast('PDF صورت‌حساب ساخته شد');
+    } catch (e) { toast(e.message || 'خطا در ساخت PDF', 'error'); }
+  });
+}
+
 /** مودال سوابق خرید مشتری */
 function detailModal(c) {
   const content = document.createElement('div');
@@ -318,7 +378,7 @@ function detailModal(c) {
           ${c.sales.map((s) => `
             <tr>
               <td>${fmtDate(s.date)}</td>
-              <td>${toFa(s.id.slice(-8))}</td>
+              <td dir="ltr">${s.officialNo != null ? String(s.officialNo) : '—'}</td>
               <td class="num">${fmtMoney(s.total)}</td>
               <td class="num">${num(s.creditRemaining, 0) > 0 ? `<b class="text-danger">${fmtMoney(s.creditRemaining)}</b>` : '—'}</td>
             </tr>`).join('')}
@@ -329,9 +389,11 @@ function detailModal(c) {
   const modal = openModal({
     title: `سوابق ${c.name || c.phone || 'مشتری'}`,
     content, size: 'wide',
-    footer: `${c.credit > 0 ? `<button class="btn btn-gold" data-settle2 type="button">${icon('wallet')} تسویه حساب</button>` : ''}
+    footer: `${c.credit > 0 ? `<button class="btn btn-gold" data-settle2 type="button">${icon('wallet')} تسویه حساب</button>
+             <button class="btn btn-outline" data-statement2 type="button">${icon('pdf')} صورت‌حساب بدهکاری</button>` : ''}
              <button class="btn btn-ghost" data-close type="button">بستن</button>`,
   });
   modal.foot.querySelector('[data-close]').addEventListener('click', modal.close);
   modal.foot.querySelector('[data-settle2]')?.addEventListener('click', () => { modal.close(); settleModal(c); });
+  modal.foot.querySelector('[data-statement2]')?.addEventListener('click', () => { modal.close(); statementModal(c); });
 }

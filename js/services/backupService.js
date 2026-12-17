@@ -74,6 +74,13 @@ export async function restoreBackup(obj, mode = 'replace') {
     saveSettings({ ...obj.settings, theme: cur.theme }); // تم دستگاه حفظ می‌شود
   }
 
+  // شماره‌گذاری پشت سرهم فاکتورها بعد از بازیابی: اسناد قدیمی بدون officialNo شماره می‌گیرند
+  try {
+    saveSettings({ officialNoBackfillDone: false });
+    const { backfillOfficialNos } = await import('./salesService.js');
+    await backfillOfficialNos();
+  } catch (e) { console.warn('[restore] شماره‌گذاری فاکتورها', e); }
+
   const afterCounts = {};
   for (const s of STORE_NAMES) afterCounts[s] = await db.count(s);
   await db.logHistory({

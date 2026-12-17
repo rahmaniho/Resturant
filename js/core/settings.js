@@ -13,6 +13,11 @@ export const DEFAULT_SETTINGS = {
   nationalId: '', // شناسه ملی (فاکتور رسمی)
   vatRate: 9, // نرخ ارزش افزوده (٪) در فاکتور رسمی
   nextOfficialNo: 1000, // شماره رسمی بعدی فاکتورها
+  officialNoBackfillDone: false, // مهاجرت یک‌باره: تخصیص شماره به فروش‌های قدیمی بدون officialNo
+  nextProformaNo: 1, // شمارهٔ پیش‌فاکتور بعدی (سری مستقل از فاکتور)
+  proformaValidityDays: 7, // اعتبار پیش‌فرض پیش‌فاکتور (روز)
+  proformaTerms: '', // متن شروط استاندارد درج‌شونده در پیش‌فاکتور (پیش‌فرض قابل ویرایش در هر سند)
+  proformaFooterNote: '', // پانوشت پیش‌فرض پیش‌فاکتور
   theme: 'light', // light | dark
   initialCash: 0, // موجودی ابتدای صندوق (تومان)
   expenseCategories: ['اجاره', 'حقوق', 'قبوض', 'حمل‌ونقل', 'تعمیرات', 'لوازم آشپزخانه', 'بهداشتی', 'متفرقه'],
