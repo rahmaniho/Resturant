@@ -26,6 +26,7 @@ const define = (k, v) => {
 define('window', dom.window);
 define('document', dom.window.document);
 define('localStorage', dom.window.localStorage);
+define('sessionStorage', dom.window.sessionStorage);
 define('navigator', dom.window.navigator);
 define('HTMLElement', dom.window.HTMLElement);
 define('Node', dom.window.Node);
@@ -3746,6 +3747,38 @@ await test('UI پیش‌فاکتور: صفحه رندر می‌شود و دکم�
   const page = document.getElementById('page');
   assert.ok(page.querySelector('#pf-new'), 'دکمهٔ پیش‌فاکتور جدید نیست');
   assert.ok(page.querySelector('#pf-defaults'), 'دکمهٔ تنظیمات پیش‌فاکتور نیست');
+});
+
+
+await test('پیش‌فاکتور → تبدیل به فروش: سبد POS پیش‌پر می‌شود و پس از ثبت فروش «تبدیل‌شده» می‌شود', async () => {
+  const pf = await pfSvc.createProforma({
+    buyer: { name: 'شرکت تبدیل کلیک تست', phone: '02111111111' },
+    items: [{ name: 'قلم تبدیل کلیک', qty: 2, unit: 'عدد', unitPrice: 75000 }],
+    discount: 10000,
+  });
+  await app.navigate('proforma');
+  await new Promise((r) => setTimeout(r, 250));
+  const page = document.getElementById('page');
+  const btn = page.querySelector(`[data-convert="${pf.id}"]`);
+  assert.ok(btn, 'دکمه تبدیل در ردیف پیش‌فاکتور نیست');
+  btn.click();
+  await new Promise((r) => setTimeout(r, 150));
+  const yes = document.querySelector('.modal-backdrop [data-yes]');
+  assert.ok(yes, 'مودال تأیید تبدیل باز نشد');
+  yes.click();
+  await new Promise((r) => setTimeout(r, 400));
+  assert.equal(document.getElementById('page-title').textContent, 'ثبت فروش');
+  const salesPage = document.getElementById('page');
+  const line = salesPage.querySelector('.cart-line');
+  assert.ok(line, 'سبد فروش پیش‌پر نشد');
+  assert.ok(line.textContent.includes('قلم تبدیل کلیک'), 'قلم پیش‌فاکتور در سبد نیست');
+  salesPage.querySelector('#pay-full').click();
+  salesPage.querySelector('#btn-submit-sale').click();
+  await new Promise((r) => setTimeout(r, 300));
+  const got = await pfSvc.getProforma(pf.id);
+  assert.equal(got.status, 'converted', `status=${got.status}`);
+  assert.ok(got.convertedSaleId, 'فروش ثبت‌شده به پیش‌فاکتور وصل نشد');
+  assert.equal(sessionStorage.getItem('proforma-prefill'), null, 'prefill پاک نشد');
 });
 
 section('صورت‌حساب بدهکاری مشتری');
