@@ -2741,7 +2741,9 @@ await test('UI دخل و صندوق: فروش نقدی و کارت‌خوان د
   const page = document.getElementById('page');
   assert.equal(document.getElementById('page-title').textContent, 'دخل و صندوق');
   const kpis = [...page.querySelectorAll('.kpi-label')].map((x) => x.textContent.trim());
-  assert.ok(kpis.some((k) => k.includes('کارت‌خوان')), 'KPI فروش کارت‌خوان نیست');
+  assert.ok(kpis.some((k) => k.includes('حساب بانکی')), 'KPI مانده حساب بانکی نیست');
+  assert.ok(kpis.some((k) => k.includes('نقدی دخل')), 'KPI موجودی نقدی دخل نیست');
+  assert.ok(kpis.some((k) => k.includes('جمع کل دخل')), 'KPI جمع کل دخل نیست');
   const bodyText = page.querySelector('#list').textContent;
   assert.ok(bodyText.includes('فروش کارت‌خوان'), 'ردیف فروش کارت‌خوان در گردش صندوق نیست');
   assert.ok(bodyText.includes('فروش نقدی') || bodyText.includes('دریافت نسیه'), 'حرکات نقدی در جدول نیست');
@@ -4196,6 +4198,128 @@ await test('UI مشتریان: دکمهٔ حذف دفترچه + تأیید با 
   await new Promise((r) => setTimeout(r, 300));
   assert.ok(!document.getElementById('page').textContent.includes('حذفی رابط تست'), 'مشتری از فهرست حذف نشد');
   assert.ok(!(await svc.listRegistry()).some((c) => c.name === 'حذفی رابط تست'), 'رکورد دفترچه هنوز هست');
+});
+
+section('تفکیک نقد دخل / حساب بانکی');
+
+await test('ensureAccountSplit: سندهای قدیمی بر اساس نوع تفکیک می‌شوند (یک‌بار و ایدمپوتنت)', async () => {
+  const cashMod = await import('../js/services/cashService.js');
+  const settingsMod = await import('../js/core/settings.js');
+  const dbMod3 = await import('../js/core/db.js');
+  const expSvc = await import('../js/services/expenseService.js');
+
+  // سند دستیِ بدون account (شبیه اسناد قدیمی)
+  await dbMod3.put('cashEntries', { id: 'split-legacy-manual', date: '1405-09-01', time: '10:00', ts: 1, type: 'in', amount: 500000, category: 'دستی', description: 'x', refType: 'manual', refId: null });
+  // هزینهٔ بانکی (source=card) بدون account
+  const bankExp = await expSvc.addExpense({ category: 'تعمیرات تفکیک', amount: 100000, description: 'تعمیر', source: 'card' });
+  const linked = (await dbMod3.getAll('cashEntries')).find((e) => e.refType === 'expense' && e.refId === bankExp.id);
+  // پاک کردن account برای شبیه‌سازی سند قدیمی
+  const { account, ...plain } = linked;
+  await dbMod3.put('cashEntries', plain);
+
+  settingsMod.saveSettings({ accountSplitDone: false });
+  const r = await cashMod.ensureAccountSplit();
+  assert.ok(r.assigned >= 2, `assigned=${r.assigned}`);
+  const manual = await dbMod3.get('cashEntries', 'split-legacy-manual');
+  assert.equal(manual.account, 'cash');
+  const afterLinked = (await dbMod3.getAll('cashEntries')).find((e) => e.refType === 'expense' && e.refId === bankExp.id);
+  assert.equal(afterLinked.account, 'bank');
+  const again = await cashMod.ensureAccountSplit();
+  assert.equal(again.assigned, 0, 'اجرای دوباره نباید چیزی تخصیص دهد');
+
+  await dbMod3.del('cashEntries', 'split-legacy-manual');
+  await expSvc.deleteExpense(bankExp.id);
+  settingsMod.saveSettings({ accountSplitDone: true });
+});
+
+await test('فروش ترکیبی: نقدی به «نقد دخل» و کارت به «حساب بانکی» می‌رود', async () => {
+  const cashMod = await import('../js/services/cashService.js');
+  const salesSvc4 = await import('../js/services/salesService.js');
+  const b0 = await cashMod.accountBalances();
+  const { sale } = await salesSvc4.createSale({
+    items: [{ custom: true, customName: 'قلم تفکیک فروش', qty: 1, unitPrice: 200000 }],
+    payments: { cash: 120000, card: 80000 },
+  });
+  const b1 = await cashMod.accountBalances();
+  assert.equal(b1.cash - b0.cash, 120000, 'نباید نقدیِ فروش غیر از ۱۲۰k برود');
+  assert.equal(b1.bank - b0.bank, 80000, 'باید کارت‌خوان ۸۰k به بانک برود');
+  assert.equal(b1.total - b0.total, 200000);
+  await salesSvc4.deleteSale(sale.id);
+});
+
+await test('هزینه با منبع بانک از حساب بانکی کسر می‌شود (نه از نقد دخل)', async () => {
+  const cashMod = await import('../js/services/cashService.js');
+  const expSvc = await import('../js/services/expenseService.js');
+  const b0 = await cashMod.accountBalances();
+  const e = await expSvc.addExpense({ category: 'قبوض تفکیک', amount: 150000, description: 'قبض', source: 'card' });
+  const b1 = await cashMod.accountBalances();
+  assert.equal(b1.bank - b0.bank, -150000, 'هزینه بانکی باید از بانک کم شود');
+  assert.equal(b1.cash - b0.cash, 0, 'هزینه بانکی نباید از نقد دخل کم شود');
+  assert.equal(b1.total - b0.total, -150000, 'جمع کل دخل باید کم شود');
+  const toCash = await expSvc.updateExpense(e.id, { source: 'cash' });
+  assert.equal(toCash.source, 'cash');
+  const b2 = await cashMod.accountBalances();
+  assert.equal(b2.bank - b1.bank, 150000, 'با تغییر منبع به نقد، مبلغ به بانک برمی‌گردد');
+  assert.equal(b2.cash - b1.cash, -150000, 'و از نقد دخل کم می‌شود');
+  await expSvc.deleteExpense(e.id);
+  assert.equal((await cashMod.accountBalances()).total, b0.total);
+});
+
+await test('خرید با منبع «حساب بانکی/کارت» از حساب بانکی کسر و بدهی باقی می‌ماند', async () => {
+  const cashMod = await import('../js/services/cashService.js');
+  const purSvc = await import('../js/services/purchaseService.js');
+  const inv = await import('../js/services/inventoryService.js');
+  const ing = await inv.addIngredient({ name: 'ماده خرید بانکی تست', baseUnit: 'kg', stock: 0, wac: 0 });
+  const b0 = await cashMod.accountBalances();
+  const p = await purSvc.createPurchase({
+    supplierId: null, date: U.todayJalali(),
+    items: [{ ingredientId: ing.id, qty: 1, unit: 'kg', unitPrice: 100000 }],
+    paid: 60000, paymentSource: 'card',
+  });
+  assert.equal(p.paymentSource, 'card');
+  assert.equal(p.remaining, 40000, 'باقی بدهی تأمین‌کننده');
+  const b1 = await cashMod.accountBalances();
+  assert.equal(b1.bank - b0.bank, -60000, 'پرداخت بانکی باید از بانک کم شود');
+  assert.equal(b1.cash - b0.cash, 0);
+  await purSvc.deletePurchase(p.id);
+});
+
+await test('انتقال نقد↔بانک: مانده‌ها جابه‌جا می‌شوند، جمع کل و گردش گزارش ثابت می‌ماند', async () => {
+  const cashMod = await import('../js/services/cashService.js');
+  const b0 = await cashMod.accountBalances();
+  const rep0 = await cashMod.cashReport('1300-01-01', U.todayJalali());
+  const { transferId } = await cashMod.createTransfer({ amount: 250000, direction: 'toBank', note: 'واریز تستی' });
+  const b1 = await cashMod.accountBalances();
+  assert.equal(b1.cash - b0.cash, -250000);
+  assert.equal(b1.bank - b0.bank, 250000);
+  assert.equal(b1.total, b0.total, 'جمع کل نباید تغییر کند');
+
+  const rep1 = await cashMod.cashReport('1300-01-01', U.todayJalali());
+  assert.equal(rep1.inTotal, rep0.inTotal, 'انتقال نباید در ورودی گزارش بنشیند');
+  assert.equal(rep1.outTotal, rep0.outTotal, 'انتقال نباید در خروجی گزارش بنشیند');
+
+  await cashMod.deleteTransfer(transferId);
+  const b2 = await cashMod.accountBalances();
+  assert.equal(b2.cash, b0.cash);
+  assert.equal(b2.bank, b0.bank);
+});
+
+await test('editSalePayments: سند جدیدِ کارت‌خوان با حساب «بانک» ساخته می‌شود', async () => {
+  const cashMod = await import('../js/services/cashService.js');
+  const salesSvc5 = await import('../js/services/salesService.js');
+  const { sale } = await salesSvc5.createSale({
+    items: [{ custom: true, customName: 'قلم اصلاح حساب', qty: 1, unitPrice: 90000 }],
+    payments: { cash: 90000 },
+  });
+  const b0 = await cashMod.accountBalances();
+  await salesSvc5.editSalePayments(sale.id, { cash: 0, card: 90000 });
+  const dbMod4 = await import('../js/core/db.js');
+  const cardEntry = (await dbMod4.getAll('cashEntries')).find((e) => e.refType === 'saleCard' && e.refId === sale.id);
+  assert.equal(cardEntry.account, 'bank', 'سند جدید کارت‌خوان باید حساب بانک بگیرد');
+  const b1 = await cashMod.accountBalances();
+  assert.equal(b1.cash, b0.cash - 90000, 'نقد باید کمتر شود');
+  assert.equal(b1.bank, b0.bank + 90000, 'بانک باید بیشتر شود');
+  await salesSvc5.deleteSale(sale.id);
 });
 
 /* ============================================================ */

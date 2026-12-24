@@ -168,6 +168,7 @@ export async function addPartnerEntry({ partnerId, type, amount, date = todayJal
         time: entry.time,
         ts: Date.now(),
         type: isIn ? 'in' : 'out',
+        account: 'cash',
         amount: Math.abs(amt),
         category: `شریک: ${def.label}`,
         description: `${partner.name}${entry.note ? ` — ${entry.note}` : ''}`,

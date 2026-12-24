@@ -7,10 +7,144 @@ import { getSettings, saveSettings } from '../core/settings.js';
 import { uid, num, todayJalali, nowTime, roundToman } from '../core/utils.js';
 
 /**
- * مانده صندوق = ورودی‌های نقدی − خروجی‌های نقدی
- * (فروش کارت‌خوان با excludeFromCashbox ثبت می‌شود و در گردش صندوق لحاظ نمی‌شود)
+ * تفکیک دو بخش دخل: «نقد داخل دخل» و «حساب بانکی» (حساب متصل به دستگاه‌های کارتخوان).
+ * هر سند دخل با فیلد account = 'cash' | 'bank' مشخص می‌شود؛ سندهای قدیمی با مهاجرت خودکار تفکیک می‌شوند.
  */
-export async function cashBalance() {
+export const ACCOUNTS = [
+  { value: 'cash', label: 'نقد دخل' },
+  { value: 'bank', label: 'حساب بانکی' },
+];
+
+/** حساب یک سند دخل (سندهای بدون account، نقدی فرض می‌شوند) */
+export function entryAccount(e) {
+  return e?.account === 'bank' ? 'bank' : 'cash';
+}
+
+const sumsAccount = (entries, account) => {
+  let bal = 0;
+  for (const e of entries) {
+    if (e.excludeFromCashbox) continue;
+    if (entryAccount(e) !== account) continue;
+    bal += e.type === 'in' ? num(e.amount, 0) : -num(e.amount, 0);
+  }
+  return roundToman(bal);
+};
+
+/** ماندهٔ یک بخش دخل ('cash' | 'bank') — بدون آرگومان: کل دخل (هر دو بخش) */
+export async function accountBalance(account) {
+  const entries = await db.getAll('cashEntries');
+  if (account === 'cash' || account === 'bank') return sumsAccount(entries, account);
+  return roundToman(sumsAccount(entries, 'cash') + sumsAccount(entries, 'bank'));
+}
+
+/** ماندهٔ هر دو بخش + جمع کل (با یک بار خواندن) */
+export async function accountBalances() {
+  const entries = await db.getAll('cashEntries');
+  const cash = sumsAccount(entries, 'cash');
+  const bank = sumsAccount(entries, 'bank');
+  return { cash, bank, total: roundToman(cash + bank) };
+}
+
+/**
+ * مهاجرت یک‌بارهٔ تفکیک نقد/بانک: هر سند صندوقِ بدون فیلد account را بر اساس نوع می‌سنجد:
+ *  - فروش کارت‌خوان (saleCard) و دریافت نسیهٔ کارتی/انتقالی → بانک
+ *  - هزینه‌های ثبت‌شده با منبع «حساب بانکی» (source=card) → بانک
+ *  - خریدهای ثبت‌شده با منبع بانکی → بانک
+ *  - بقیه (نقدی، شریک، حقوق، تأمین‌کننده و…) → نقد داخل دخل
+ * ایدمپوتنت است (flag در تنظیمات).
+ */
+export async function ensureAccountSplit() {
+  const st = getSettings();
+  if (st.accountSplitDone) return { done: true, assigned: 0 };
+  const [entries, expenses, purchases] = await Promise.all([
+    db.getAll('cashEntries'),
+    db.getAll('expenses'),
+    db.getAll('purchases'),
+  ]);
+  const expById = new Map(expenses.map((e) => [e.id, e]));
+  const purById = new Map(purchases.map((p) => [p.id, p]));
+  const ops = [];
+  for (const e of entries) {
+    if (e.account === 'cash' || e.account === 'bank') continue;
+    let account = 'cash';
+    switch (e.refType) {
+      case 'saleCard':
+        account = 'bank';
+        break;
+      case 'creditPayment':
+        account = (e.method === 'card' || e.method === 'transfer') ? 'bank' : 'cash';
+        break;
+      case 'expense':
+      case 'staffPayment':
+        account = expById.get(e.refId)?.source === 'card' ? 'bank' : 'cash';
+        break;
+      case 'purchase': {
+        const src = purById.get(e.refId)?.paymentSource;
+        account = (src === 'card' || src === 'bank') ? 'bank' : 'cash';
+        break;
+      }
+      default:
+        account = 'cash';
+    }
+    ops.push({ store: 'cashEntries', value: { ...e, account } });
+  }
+  if (ops.length) await db.writeBatch(ops);
+  if (ops.length) {
+    await db.logHistory({
+      entity: 'cashEntries', entityId: 'account-split', action: 'update',
+      note: `مهاجرت تفکیک نقد/بانک: ${ops.length} سند دخل با حساب مشخص شد (کارت‌خوان و هزینه‌های بانکی ← بانک؛ بقیه ← نقد)`,
+    });
+  }
+  saveSettings({ accountSplitDone: true });
+  return { done: false, assigned: ops.length };
+}
+
+/** انتقال پول بین دو بخش دخل (انتقال به/از بانک) — بدون اثر روی جمع کل */
+export async function createTransfer({ amount, direction = 'toBank', note = '', date = todayJalali() }) {
+  const amt = roundToman(num(amount, 0));
+  if (amt <= 0) throw new Error('مبلغ انتقال باید بزرگ‌تر از صفر باشد');
+  const toBank = direction !== 'toCash';
+  const label = toBank ? 'انتقال نقد به حساب بانکی' : 'برداشت از حساب بانکی به نقد';
+  const transferId = uid('tr');
+  const ts = Date.now();
+  const desc = String(note || '').trim() || label;
+  const outEntry = {
+    id: uid('cash'), date, time: nowTime(), ts,
+    type: 'out', account: toBank ? 'cash' : 'bank', amount: amt,
+    category: 'انتقال نقد↔بانک', description: desc,
+    refType: 'transfer', refId: transferId,
+  };
+  const inEntry = {
+    id: uid('cash'), date, time: outEntry.time, ts: ts + 1,
+    type: 'in', account: toBank ? 'bank' : 'cash', amount: amt,
+    category: 'انتقال نقد↔بانک', description: desc,
+    refType: 'transfer', refId: transferId,
+  };
+  await db.writeBatch([
+    { store: 'cashEntries', value: outEntry },
+    { store: 'cashEntries', value: inEntry },
+  ]);
+  await db.logHistory({ entity: 'cashEntries', entityId: transferId, action: 'create', after: { out: outEntry, in: inEntry }, note: label });
+  return { transferId, outEntry, inEntry };
+}
+
+/** حذف یک انتقال (هر دو سمت) — با تأیید کاربر در رابط */
+export async function deleteTransfer(transferId) {
+  const entries = await db.getAll('cashEntries');
+  const legs = entries.filter((e) => e.refType === 'transfer' && e.refId === transferId);
+  if (!legs.length) throw new Error('انتقالی با این شناسه یافت نشد');
+  const ops = legs.map((e) => ({ store: 'cashEntries', delete: e.id }));
+  await db.writeBatch(ops);
+  await db.logHistory({ entity: 'cashEntries', entityId: transferId, action: 'delete', before: legs, note: 'حذف انتقال نقد↔بانک' });
+  return true;
+}
+
+/**
+ * ماندهٔ دخل = ورودی‌ها − خروجی‌ها (اسناد excludeFromCashbox شمرده نمی‌شوند).
+ * بدون آرگومان: کل دخل (نقدی + حساب بانکی). با 'cash'/'bank': همان بخش.
+ */
+export async function cashBalance(account) {
+  if (account === 'cash' || account === 'bank') return accountBalance(account);
   const entries = await db.getAll('cashEntries');
   let bal = 0;
   for (const e of entries) {
@@ -21,11 +155,12 @@ export async function cashBalance() {
 }
 
 /** مانده صندوق تا پایان یک تاریخ */
-export async function cashBalanceTo(date) {
+export async function cashBalanceTo(date, account) {
   const entries = await db.getAll('cashEntries');
   let bal = 0;
   for (const e of entries) {
     if (e.excludeFromCashbox || e.date > date) continue;
+    if (account && entryAccount(e) !== account) continue;
     bal += e.type === 'in' ? num(e.amount, 0) : -num(e.amount, 0);
   }
   return roundToman(bal);
@@ -101,6 +236,7 @@ export async function listCashEntries(filters = {}) {
   if (filters.to) rows = rows.filter((e) => e.date <= filters.to);
   if (filters.date) rows = rows.filter((e) => e.date === filters.date);
   if (filters.type) rows = rows.filter((e) => e.type === filters.type);
+  if (filters.account === 'cash' || filters.account === 'bank') rows = rows.filter((e) => entryAccount(e) === filters.account);
   if (filters.search) {
     const q = filters.search.trim().toLowerCase();
     rows = rows.filter((e) =>
@@ -112,13 +248,14 @@ export async function listCashEntries(filters = {}) {
 }
 
 /** ثبت دستی در صندوق */
-export async function addCashEntry({ type, amount, category = 'دستی', description = '', date = todayJalali() }) {
+export async function addCashEntry({ type, amount, category = 'دستی', description = '', date = todayJalali(), account = 'cash' }) {
   if (type !== 'in' && type !== 'out') throw new Error('نوع تراکنش نامعتبر است');
   const amt = roundToman(num(amount, 0));
   if (amt <= 0) throw new Error('مبلغ باید بزرگ‌تر از صفر باشد');
   const entry = {
     id: uid('cash'), date, time: nowTime(), ts: Date.now(),
     type, amount: amt,
+    account: account === 'bank' ? 'bank' : 'cash',
     category: String(category || 'دستی').trim(),
     description: String(description || '').trim(),
     refType: 'manual', refId: null,
@@ -131,6 +268,9 @@ export async function addCashEntry({ type, amount, category = 'دستی', descri
 export async function deleteCashEntry(id) {
   const before = await db.get('cashEntries', id);
   if (!before) throw new Error('سند یافت نشد');
+  if (before.refType === 'transfer') {
+    throw new Error('برای حذف انتقال، از گزینهٔ «حذف انتقال» استفاده کنید');
+  }
   if (['sale', 'saleCard', 'creditPayment', 'purchase', 'expense', 'supplierPayment', 'staffPayment', 'partner', 'initial'].includes(before.refType)) {
     throw new Error('این سند به یک عملیات اصلی متصل است؛ از همان بخش قابل حذف/انصراف است');
   }
@@ -200,7 +340,7 @@ export async function cardTerminalsFlow(from, to) {
  * (همان قاعده مانده صندوق: اسناد excludeFromCashbox نادیده گرفته می‌شوند)
  */
 export async function cashReport(from, to) {
-  const entries = (await db.getAll('cashEntries')).filter((e) => !e.excludeFromCashbox);
+  const entries = (await db.getAll('cashEntries')).filter((e) => !e.excludeFromCashbox && e.refType !== 'transfer');
   const inRange = (d) => (!from || d >= from) && (!to || d <= to);
   const signed = (e) => (e.type === 'in' ? num(e.amount, 0) : -num(e.amount, 0));
 
@@ -252,7 +392,7 @@ export async function cashFlow(from, to) {
   const rows = await listCashEntries({ from, to });
   let inc = 0, out = 0;
   for (const e of rows) {
-    if (e.excludeFromCashbox) continue;
+    if (e.excludeFromCashbox || e.refType === 'transfer') continue;
     if (e.type === 'in') inc += num(e.amount, 0);
     else out += num(e.amount, 0);
   }
