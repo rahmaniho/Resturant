@@ -633,7 +633,7 @@ const exp = await import('../js/services/expenseService.js');
 await test('ثبت هزینه و اتصال به صندوق', async () => {
   const e = await exp.addExpense({ category: 'اجاره', amount: 5000000, description: 'اجاره ماه', source: 'cash' });
   assert.ok(e.uniqueKey);
-  const list = await exp.listExpenses({});
+  const list = (await exp.listExpenses({})).filter((x) => x.expenseKind !== 'purchase');
   assert.equal(list.length, 1);
 });
 await test('قالب دوره‌ای و عدم ایجاد تکراری', async () => {
@@ -4320,6 +4320,56 @@ await test('editSalePayments: سند جدیدِ کارت‌خوان با حسا�
   assert.equal(b1.cash, b0.cash - 90000, 'نقد باید کمتر شود');
   assert.equal(b1.bank, b0.bank + 90000, 'بانک باید بیشتر شود');
   await salesSvc5.deleteSale(sale.id);
+});
+
+section('هزینهٔ خودکار خرید');
+
+await test('ثبت خرید، سند هزینهٔ خودکار می‌سازد؛ در هزینهٔ ماه دیده می‌شود ولی سود و زیان را تغییر نمی‌دهد', async () => {
+  const purSvc = await import('../js/services/purchaseService.js');
+  const expSvc = await import('../js/services/expenseService.js');
+  const repSvc = await import('../js/services/reportService.js');
+  const inv = await import('../js/services/inventoryService.js');
+  const ing = await inv.addIngredient({ name: 'ماده هزینه خودکار تست', baseUnit: 'kg', stock: 0, wac: 0 });
+  const today = U.todayJalali();
+  const plBefore = await repSvc.profitLoss(today, today);
+  const expBefore = (await expSvc.listExpenses({})).length;
+
+  const p = await purSvc.createPurchase({
+    supplierId: null, date: today,
+    items: [{ ingredientId: ing.id, qty: 1, unit: 'kg', unitPrice: 70000 }],
+    paid: 30000, paymentSource: 'card',
+  });
+  const list = await expSvc.listExpenses({});
+  const auto = list.find((e) => e.purchaseId === p.id);
+  assert.ok(auto, 'سند هزینهٔ خودکار ساخته نشد');
+  assert.equal(auto.amount, 70000, 'مبلغ هزینهٔ خودکار باید کل مبلغ خرید باشد');
+  assert.equal(auto.category, 'خرید کالا');
+  assert.equal(auto.expenseKind, 'purchase');
+  assert.equal(list.length, expBefore + 1, 'تعداد اسناد هزینه باید یکی بیشتر شود');
+
+  const plAfter = await repSvc.profitLoss(today, today);
+  assert.equal(plAfter.expensesTotal, plBefore.expensesTotal, 'سود و زیان نباید هزینهٔ خرید را بشمارد');
+
+  await purSvc.deletePurchase(p.id);
+  const list2 = await expSvc.listExpenses({});
+  assert.ok(!list2.some((e) => e.purchaseId === p.id), 'با حذف خرید، سند هزینهٔ خودکار باید حذف شود');
+});
+
+await test('سند هزینهٔ خودکار خرید قابل ویرایش/حذف مستقیم نیست و بک‌فیل ایدمپوتنت است', async () => {
+  const purSvc = await import('../js/services/purchaseService.js');
+  const expSvc = await import('../js/services/expenseService.js');
+  const settingsMod4 = await import('../js/core/settings.js');
+  const auto = (await expSvc.listExpenses({})).find((e) => e.expenseKind === 'purchase' || e.purchaseId);
+  if (auto) {
+    await assert.rejects(() => expSvc.updateExpense(auto.id, { amount: 1000 }), /خرید/);
+    await assert.rejects(() => expSvc.deleteExpense(auto.id), /خرید/);
+  }
+  settingsMod4.saveSettings({ purchaseExpensesBackfillDone: false });
+  const r1 = await purSvc.ensurePurchaseExpenses();
+  assert.ok(r1.created >= 0);
+  const r2 = await purSvc.ensurePurchaseExpenses();
+  assert.equal(r2.created, 0, 'بک‌فیل دوباره نباید چیزی بسازد');
+  settingsMod4.saveSettings({ purchaseExpensesBackfillDone: true });
 });
 
 /* ============================================================ */

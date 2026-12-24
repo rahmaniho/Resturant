@@ -17,6 +17,7 @@ export const DEFAULT_SETTINGS = {
   officialNoBackfillDone: false, // مهاجرت یک‌باره: تخصیص شماره به فروش‌های قدیمی بدون officialNo
   mojoodiRestoreDone: false, // مهاجرت یک‌باره: برگرداندن سند دستی «موجودی صندوق» به گردش دخل
   accountSplitDone: false, // مهاجرت یک‌باره: تفکیک اسناد دخل به «نقد دخل» / «حساب بانکی»
+  purchaseExpensesBackfillDone: false, // مهاجرت یک‌باره: ساخت سند هزینهٔ خودکار برای خریدهای قدیمی
   nextProformaNo: 1, // شمارهٔ پیش‌فاکتور بعدی (سری مستقل از فاکتور)
   proformaValidityDays: 7, // اعتبار پیش‌فرض پیش‌فاکتور (روز)
   proformaTerms: '', // متن شروط استاندارد درج‌شونده در پیش‌فاکتور (پیش‌فرض قابل ویرایش در هر سند)

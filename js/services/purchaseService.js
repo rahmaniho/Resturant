@@ -7,6 +7,7 @@ import { toBaseQty } from './inventoryService.js';
 import { reversePurchaseLine } from './inventoryService.js';
 import { wacIn } from '../core/money.js';
 import { uid, nextTs, num, todayJalali, nowTime, roundToman } from '../core/utils.js';
+import { getSettings, saveSettings } from '../core/settings.js';
 
 /* ---------- تأمین‌کنندگان ---------- */
 
@@ -209,9 +210,54 @@ export async function createPurchase({
       },
     });
   }
+  // «هر خریدی هزینه محسوب می‌شود» — سند هزینهٔ خودکار هم ساخته می‌شود؛
+  // این سند فقط نمایش/آمار هزینه‌هاست و در سود و زیان حساب نمی‌شود (بهای تمام‌شده جداگانه لحاظ می‌شود)
+  // و هیچ اثر مضاعفی روی دخل ندارد (سند دخل خرید جداگانه فقط برای مبلغ پرداخت‌شدهٔ هم‌اکنون ساخته می‌شود).
+  ops.push({ store: 'expenses', value: purchaseExpenseRecord(purchase) });
   await db.writeBatch(ops);
   await db.logHistory({ entity: 'purchases', entityId: purchase.id, action: 'create', after: purchase });
   return purchase;
+}
+
+/** سند هزینهٔ خودکار خرید (نمایشی/آماری؛ بدون اثر روی سود و زیان و دخل) */
+function purchaseExpenseRecord(purchase) {
+  return {
+    id: uid('exp'),
+    date: purchase.date, time: purchase.time, ts: purchase.ts || Date.now(),
+    category: 'خرید کالا',
+    amount: roundToman(num(purchase.total, 0)),
+    description: `خرید${purchase.lines?.length ? ` (${purchase.lines.length} قلم)` : ''}${purchase.supplierName && purchase.supplierName !== '—' ? ` از ${purchase.supplierName}` : ''}`,
+    source: 'purchase',
+    staffId: null, recurringId: null, month: null,
+    expenseKind: 'purchase', purchaseId: purchase.id,
+    uniqueKey: `purchase:${purchase.id}`,
+    createdAt: Date.now(),
+  };
+}
+
+/**
+ * مهاجرت یک‌باره: برای خریدهای قدیمی که سند هزینهٔ خودکار ندارند، یکی می‌سازد.
+ * Idempotent (پرچم purchaseExpensesBackfillDone در تنظیمات + uniqueKey).
+ */
+export async function ensurePurchaseExpenses() {
+  const st = getSettings();
+  if (st.purchaseExpensesBackfillDone) return { done: true, created: 0 };
+  const purchases = await db.getAll('purchases');
+  let created = 0;
+  for (const p of purchases) {
+    const dup = await db.getByIndex('expenses', 'uniqueKey', `purchase:${p.id}`);
+    if (dup.length) continue;
+    await db.put('expenses', purchaseExpenseRecord(p));
+    created += 1;
+  }
+  saveSettings({ purchaseExpensesBackfillDone: true });
+  if (created) {
+    await db.logHistory({
+      entity: 'expenses', entityId: 'purchase-expenses-backfill', action: 'create',
+      note: `طبق قاعدهٔ «هر خریدی هزینه محسوب می‌شود»: ${created} سند هزینهٔ خودکار برای خریدهای قبلی ساخته شد`,
+    });
+  }
+  return { done: false, created };
 }
 
 export async function listPurchases(filters = {}) {
@@ -249,6 +295,12 @@ export async function deletePurchase(id) {
   for (const c of cash) {
     if (c.refType === 'purchase' && c.refId === id) ops.push({ store: 'cashEntries', delete: c.id });
   }
+  // حذف سند هزینهٔ خودکار مرتبط
+  const expRows = await db.getByIndex('expenses', 'uniqueKey', `purchase:${id}`);
+  for (const e of expRows) {
+    if (e.expenseKind === 'purchase' || e.purchaseId === id) ops.push({ store: 'expenses', delete: e.id });
+  }
+
   // حذف حرکت حساب شریک مرتبط (اگر خرید از طرف شریک بوده است)
   const partnerRows = await db.getAll('partnerEntries');
   for (const e of partnerRows) {

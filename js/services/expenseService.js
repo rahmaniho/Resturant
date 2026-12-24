@@ -79,6 +79,10 @@ export async function addExpense({ date = todayJalali(), category, amount, descr
 export async function updateExpense(id, patch) {
   const before = await db.get('expenses', id);
   if (!before) throw new Error('سند هزینه یافت نشد');
+  // اسناد خرید خودکار‌ساخته با سند خرید مدیریت می‌شوند؛ ویرایش دستی آن‌ها ممنوع است
+  if (before.expenseKind === 'purchase' || before.purchaseId) {
+    throw new Error('این هزینه خودکار از سند خرید ساخته شده؛ از صفحه «خریدها» مدیریت می‌شود');
+  }
   // اسناد حقوق اجزای فیش (مزایا/کسورات) و ماه یکتا دارند؛ ویرایش دستی آن‌ها را ناهم‌گام می‌کند
   if (before.staffId) {
     throw new Error('سند حقوق از صفحه «پرسنل» مدیریت می‌شود؛ برای اصلاح، پرداخت را حذف و دوباره ثبت کنید');
@@ -122,6 +126,9 @@ export async function updateExpense(id, patch) {
 export async function deleteExpense(id) {
   const before = await db.get('expenses', id);
   if (!before) throw new Error('سند هزینه یافت نشد');
+  if (before.expenseKind === 'purchase' || before.purchaseId) {
+    throw new Error('این هزینه خودکار از سند خرید ساخته شده؛ با حذف سند خرید، حذف می‌شود');
+  }
   const ops = [{ store: 'expenses', delete: id }];
   const cash = await db.getAll('cashEntries');
   for (const c of cash) {

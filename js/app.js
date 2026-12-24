@@ -193,6 +193,11 @@ export async function initApp() {
       const sp = await ensureAccountSplit();
       if (sp.assigned) console.log(`[boot] تفکیک نقد/بانک روی ${sp.assigned} سند دخل اعمال شد`);
     } catch (e) { console.warn('[boot] تفکیک نقد/بانک', e); }
+    try {
+      const { ensurePurchaseExpenses } = await import('./services/purchaseService.js');
+      const pe = await ensurePurchaseExpenses();
+      if (pe.created) console.log(`[boot] ${pe.created} سند هزینهٔ خودکار برای خریدهای قبلی ساخته شد`);
+    } catch (e) { console.warn('[boot] هزینه‌های خودکار خرید', e); }
     const { ensureNoNegativeStock } = await import('./services/inventoryService.js');
     await ensureNoNegativeStock();
   } catch (e) {

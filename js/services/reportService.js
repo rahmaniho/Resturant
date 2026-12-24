@@ -311,6 +311,9 @@ export async function wasteValueBetween(from, to, movsPre = null) {
 
 /* ---------- خلاصه مالی یک بازه ---------- */
 
+/** هزینه‌های مؤثر برای سود و زیان (هزینه‌های خودکار خرید مستثنا — بهای تمام‌شده جداگانه لحاظ می‌شود) */
+const businessExpenses = (rows) => rows.filter((x) => x.expenseKind !== 'purchase' && !x.purchaseId);
+
 async function rangeCore(from, to, pre = null) {
   const preSales = pre?.sales, preExpenses = pre?.expenses;
   const [sales, expenses] = (preSales && preExpenses)
@@ -318,7 +321,7 @@ async function rangeCore(from, to, pre = null) {
     : await Promise.all([preSales || db.getAll('sales'), preExpenses || db.getAll('expenses')]);
   const inRange = (d) => d >= from && d <= to;
   const s = sales.filter((x) => inRange(x.date));
-  const e = expenses.filter((x) => inRange(x.date));
+  const e = businessExpenses(expenses).filter((x) => inRange(x.date));
 
   const revenue = roundToman(s.reduce((sum, x) => sum + num(x.total, 0), 0));
   const grossSales = roundToman(s.reduce((sum, x) => sum + num(x.subtotal, 0), 0));
@@ -363,7 +366,7 @@ export async function monthlyTrend(count = 12) {
     const s = sales.filter((x) => inRange(x.date));
     const revenue = roundToman(s.reduce((a, x) => a + num(x.total, 0), 0));
     const cogs = roundToman(s.reduce((a, x) => a + num(x.cogs, 0), 0));
-    const ex = roundToman(expenses.filter((x) => inRange(x.date)).reduce((a, x) => a + num(x.amount, 0), 0));
+    const ex = roundToman(businessExpenses(expenses).filter((x) => inRange(x.date)).reduce((a, x) => a + num(x.amount, 0), 0));
     const purchasesTotal = roundToman(purchases.filter((x) => inRange(x.date)).reduce((a, x) => a + num(x.total, 0), 0));
     const waste = roundToman(movs.filter((x) => x.type === 'waste' && inRange(x.date)).reduce((a, x) => a + Math.abs(num(x.value, 0)), 0));
     const [jy] = m.key.split('-');
@@ -393,7 +396,7 @@ export async function profitLoss(from, to) {
   for (const m of months) {
     const rev = roundToman(sales.filter((s) => s.date >= m.from && s.date <= m.to).reduce((a, s) => a + num(s.total, 0), 0));
     const cg = roundToman(sales.filter((s) => s.date >= m.from && s.date <= m.to).reduce((a, s) => a + num(s.cogs, 0), 0));
-    const ex = roundToman(expenses.filter((s) => s.date >= m.from && s.date <= m.to).reduce((a, s) => a + num(s.amount, 0), 0));
+    const ex = roundToman(businessExpenses(expenses).filter((s) => s.date >= m.from && s.date <= m.to).reduce((a, s) => a + num(s.amount, 0), 0));
     trend.push({ label: m.label, key: m.key, revenue: rev, cogs: cg, expenses: ex, net: rev - cg - ex });
   }
   return { ...core, trend };
