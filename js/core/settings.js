@@ -22,7 +22,6 @@ export const DEFAULT_SETTINGS = {
   proformaValidityDays: 7, // اعتبار پیش‌فرض پیش‌فاکتور (روز)
   proformaTerms: '', // متن شروط استاندارد درج‌شونده در پیش‌فاکتور (پیش‌فرض قابل ویرایش در هر سند)
   proformaFooterNote: '', // پانوشت پیش‌فرض پیش‌فاکتور
-  theme: 'light', // light | dark
   initialCash: 0, // موجودی ابتدای صندوق (تومان)
   expenseCategories: ['اجاره', 'حقوق', 'قبوض', 'حمل‌ونقل', 'تعمیرات', 'لوازم آشپزخانه', 'بهداشتی', 'متفرقه'],
   cardTerminals: [], // دستگاه‌های کارتخوان تعریف‌شده توسط مدیر
@@ -73,9 +72,59 @@ export function syncBrandLogo() {
   el.src = logo || './icons/logo.png';
 }
 
+/* ---------- موتور تم (مستقل از تنظیمات مالی؛ کلید aftab.theme.v1) ---------- */
+
+export const THEMES = [
+  {
+    id: 'light',
+    name: 'میزینو — پیش‌فرض',
+    desc: 'تم کلاسیک روشن — ظاهر تمیز با کنتراست بالا؛ همان تم پیش‌فرض برنامه.',
+    badge: 'پیش‌فرض برنامه',
+  },
+  {
+    id: 'dark',
+    name: 'میزینو — پیش‌فرض تاریک',
+    desc: 'تم کلاسیک تاریک — نسخهٔ شبانهٔ همان تم پیش‌فرض برنامه.',
+    badge: 'پیش‌فرض برنامه',
+  },
+  {
+    id: 'skeuomorphism-premium',
+    name: 'میزینو — Skeuomorphism Premium',
+    desc: 'طراحی واقع‌گرایانه با الهام از تجهیزات حسابداری، سطوح فیزیکی و کنترل‌های سه‌بعدی.',
+    badge: 'پریمیوم',
+  },
+];
+
+const THEME_KEY = 'aftab.theme.v1';
+const themeIds = () => THEMES.map((t) => t.id);
+const META_COLOR = { light: '#0f3d2e', dark: '#0a1712', 'skeuomorphism-premium': '#25221f' };
+
+/** تم فعال — با مهاجرت یک‌باره از تنظیمات قدیمی */
+export function getTheme() {
+  let id = null;
+  try { id = localStorage.getItem(THEME_KEY); } catch { /* noop */ }
+  if (!themeIds().includes(id)) {
+    try {
+      const legacy = JSON.parse(localStorage.getItem('aftab.settings.v1') || '{}');
+      id = legacy?.theme;
+    } catch { id = null; }
+    if (!themeIds().includes(id)) id = 'light';
+    try { localStorage.setItem(THEME_KEY, id); } catch { /* noop */ }
+  }
+  return id;
+}
+
+/** اعمال تم روی <html> + رنگ مرورگر */
 export function applyTheme(theme) {
-  const t = theme === 'dark' ? 'dark' : 'light';
+  const t = themeIds().includes(theme) ? theme : 'light';
   document.documentElement.setAttribute('data-theme', t);
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t === 'dark' ? '#0a1712' : '#0f3d2e');
-  saveSettings({ theme: t });
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', META_COLOR[t]);
+  return t;
+}
+
+/** ذخیرهٔ تم (فقط کلید تم) و اعمال فوری */
+export function saveTheme(id) {
+  const t = themeIds().includes(id) ? id : 'light';
+  try { localStorage.setItem(THEME_KEY, t); } catch { /* noop */ }
+  return applyTheme(t);
 }

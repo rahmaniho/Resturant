@@ -1,0 +1,684 @@
+/* ============================================================
+   MIZINO — Skeuomorphism Premium
+   تم اسکیومورفیک واقع‌گرایانه: تجهیزات حسابداری لوکس، چرم، فلز، برنج
+   همهٔ تغییرات فقط لایهٔ Presentation است؛ هیچ منطق مالی دست نمی‌خورد.
+   بافت‌ها: فقط گرادیان‌های CSS و SVG نویز کوچک (آفلاین، بدون تصویر خارجی)
+   ============================================================ */
+
+/* ---------- Design Tokens ---------- */
+[data-theme='skeuomorphism-premium'] {
+  /* هویت رنگی */
+  --charcoal: #25221F;
+  --leather: #594331;
+  --leather-deep: #463325;
+  --brass: #C5A46D;
+  --brass-light: #E4C98F;
+  --brass-deep: #8F7140;
+  --cream: #E9DFC9;
+  --cream-light: #F4ECDD;
+  --cream-deep: #D8CCAF;
+  --olive: #8B9870;
+  --border-soft: #C9BCA0;
+  --hover: #DCD2B8;
+  --muted-red: #A84D43;
+  --metal: #A7A9A7;
+
+  /* نگاشت روی توکن‌های پایه برنامه */
+  --bg: #DCD0B6;
+  --bg-soft: #CBBFA1;
+  --surface: #E9DFC9;
+  --surface-2: #D9CDAF;
+  --text: #25221F;
+  --text-soft: #463F36;
+  --muted: #6E6656;
+  --border: #A9997C;
+  --border-strong: #8F8368;
+
+  --sidebar-bg: #4a3728;
+  --sidebar-text: #E9DFC9;
+  --sidebar-muted: #B9A276;
+  --sidebar-active: rgba(197, 164, 109, 0.28);
+  --sidebar-hover: rgba(233, 223, 201, 0.08);
+
+  --gold-600: #8F7140;
+  --gold-500: #C5A46D;
+  --gold-400: #E4C98F;
+  --gold-100: #EDE0BE;
+  --gold-text: #6d5620;
+  --cream-100: #F4ECDD;
+  --cream-200: #E9DFC9;
+
+  --green-800: #463325;
+  --green-700: #594331;
+  --green-100: #E4E0CE;
+
+  /* رنگ‌های وضعیت */
+  --success: #6F7D4E;   /* سبز زیتونی */
+  --success-soft: #E2E5D2;
+  --warning: #A0781E;   /* طلایی */
+  --warning-soft: #EFE3C0;
+  --danger: #A84D43;    /* قرمز مات */
+  --danger-soft: #EDD5CF;
+  --info: #5F7285;      /* آبی خاکستری */
+  --info-soft: #DDE2E8;
+
+  --overlay: rgba(28, 24, 18, 0.62);
+  --chart-grid: rgba(37, 34, 31, 0.14);
+  --chart-text: #4A4439;
+
+  --radius-sm: 10px;
+  --radius: 14px;
+  --radius-lg: 18px;
+
+  /* سایه‌های چندلایه فیزیکی */
+  --shadow-sm: 0 1px 1px rgba(37, 34, 31, 0.35), 0 3px 8px rgba(37, 34, 31, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.75), inset 0 -1px 0 rgba(37, 34, 31, 0.18);
+  --shadow:    0 2px 2px rgba(37, 34, 31, 0.30), 0 10px 22px rgba(37, 34, 31, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.8),  inset 0 -2px 0 rgba(37, 34, 31, 0.22);
+  --shadow-lg: 0 6px 10px rgba(37, 34, 31, 0.35), 0 26px 48px rgba(28, 24, 18, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+
+  --grad-gold: linear-gradient(160deg, #F0DCA8 0%, #C5A46D 42%, #A8874F 72%, #8F7140 100%);
+  --grad-green: linear-gradient(160deg, #594331 0%, #463325 100%);
+  --grad-leather: linear-gradient(160deg, #6A5040 0%, #594331 45%, #463325 100%);
+  --grad-charcoal: linear-gradient(160deg, #37322D 0%, #25221F 55%, #1A1815 100%);
+  --grad-panel: linear-gradient(160deg, #F4ECDD 0%, #E9DFC9 55%, #DED1B4 100%);
+  --grad-metal: linear-gradient(180deg, #F2EEE2 0%, #C9C9C4 18%, #A7A9A7 45%, #8E908E 60%, #C9C9C4 85%, #E9E9E4 100%);
+
+  --noise: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/></filter><rect width='160' height='160' filter='url(%23n)' opacity='0.055'/></svg>");
+
+  color-scheme: light;
+}
+
+/* ---------- پس‌زمینهٔ کاغذی گرم ---------- */
+[data-theme='skeuomorphism-premium'] body {
+  background:
+    var(--noise),
+    radial-gradient(1400px 700px at 85% -10%, #EFE7D6 0%, transparent 55%),
+    radial-gradient(1000px 600px at -10% 110%, #C7B998 0%, transparent 55%),
+    linear-gradient(160deg, #E4D9C0 0%, #DCD0B6 45%, #CEC1A0 100%);
+}
+
+/* ---------- سایدبار: پنل کنترلِ چرمی ---------- */
+[data-theme='skeuomorphism-premium'] #sidebar {
+  background:
+    var(--noise),
+    repeating-linear-gradient(112deg, rgba(255,255,255,0.035) 0 2px, transparent 2px 8px),
+    repeating-linear-gradient(-68deg, rgba(0,0,0,0.055) 0 2px, transparent 2px 10px),
+    radial-gradient(900px 320px at 50% -60px, rgba(228, 201, 143, 0.22), transparent 60%),
+    var(--grad-leather);
+  border-left: 1px solid #2c211a;
+  box-shadow: inset -1px 0 0 rgba(255,255,255,0.09), inset 1px 0 0 rgba(0,0,0,0.35);
+}
+
+[data-theme='skeuomorphism-premium'] .brand {
+  border-bottom: 2px ridge var(--brass-deep);
+  padding: 16px 18px;
+}
+
+[data-theme='skeuomorphism-premium'] .brand-logo {
+  border-radius: 12px;
+  border: 2px solid #2c211a;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.35), 0 6px 14px rgba(0,0,0,0.45), 0 0 0 1px var(--brass-deep);
+}
+
+[data-theme='skeuomorphism-premium'] .brand-title {
+  color: #F4ECDD;
+  text-shadow: 0 -1px 1px rgba(0,0,0,0.6), 0 1px 0 rgba(255,255,255,0.14);
+  letter-spacing: 0.3px;
+}
+
+[data-theme='skeuomorphism-premium'] .nav-group-label {
+  color: var(--brass);
+  font-size: 10.5px;
+  letter-spacing: 1.6px;
+  font-weight: 800;
+  opacity: 0.9;
+  text-shadow: 0 -1px 1px rgba(0,0,0,0.55);
+  border-bottom: 1px solid rgba(197, 164, 109, 0.22);
+  margin: 8px 6px 6px;
+  padding-bottom: 4px;
+}
+
+/* کلیدهای پنل: برجسته؛ حالت فعال = کلید فرورفتهٔ روشن */
+[data-theme='skeuomorphism-premium'] .nav-item {
+  border-radius: 12px;
+  color: #DCCFAE;
+  border: 1px solid transparent;
+  margin-bottom: 5px;
+  padding: 10px 12px;
+  text-shadow: 0 -1px 1px rgba(0,0,0,0.5);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.10), inset 0 -2px 3px rgba(0,0,0,0.35), 0 2px 3px rgba(0,0,0,0.35);
+  background: linear-gradient(180deg, rgba(255,255,255,0.055), rgba(0,0,0,0.10));
+}
+[data-theme='skeuomorphism-premium'] .nav-item:hover {
+  background: linear-gradient(180deg, rgba(255,255,255,0.10), rgba(0,0,0,0.06));
+  color: #F4ECDD;
+}
+[data-theme='skeuomorphism-premium'] .nav-item.active {
+  background:
+    radial-gradient(140px 60px at 78% 50%, rgba(228,201,143,0.35), transparent 70%),
+    linear-gradient(180deg, #33261D 0%, #241A13 100%);
+  border-color: #2c211a;
+  color: #F0DCA8;
+  box-shadow: inset 0 3px 8px rgba(0,0,0,0.65), inset 0 -1px 0 rgba(255,255,255,0.10), 0 1px 0 rgba(255,255,255,0.10);
+  font-weight: 800;
+}
+[data-theme='skeuomorphism-premium'] .nav-item.active .nav-icon {
+  color: #F0DCA8;
+  filter: drop-shadow(0 0 7px rgba(228, 201, 143, 0.55));
+}
+[data-theme='skeuomorphism-premium'] .nav-icon {
+  color: #B9A276;
+  filter: drop-shadow(0 -1px 1px rgba(0,0,0,0.7)) drop-shadow(0 1px 0 rgba(255,255,255,0.10));
+}
+
+[data-theme='skeuomorphism-premium'] .sidebar-foot {
+  border-top: 2px ridge var(--brass-deep);
+  color: #B9A276;
+  font-size: 11px;
+  letter-spacing: 0.2px;
+}
+
+/* ---------- نوار بالا: فلز برس‌خورده ---------- */
+[data-theme='skeuomorphism-premium'] #topbar {
+  background:
+    var(--noise),
+    repeating-linear-gradient(2deg, rgba(255,255,255,0.28) 0 1px, transparent 1px 5px),
+    linear-gradient(180deg, #F2EEE2 0%, #DCD8CC 38%, #B9B7AF 82%, #8E908E 100%);
+  border-bottom: 1px solid #6b655c;
+  box-shadow: 0 2px 6px rgba(37,34,31,0.35), inset 0 1px 0 #FFFFFF;
+}
+[data-theme='skeuomorphism-premium'] .topbar-title {
+  color: #25221F;
+  text-shadow: 0 1px 0 rgba(255,255,255,0.85);
+  font-weight: 900;
+  letter-spacing: 0.2px;
+}
+[data-theme='skeuomorphism-premium'] .topbar-date {
+  background: linear-gradient(180deg, #C9C7BC 0%, #E4E2D8 100%);
+  border: 1px solid #8E908E;
+  color: #3A362F;
+  box-shadow: inset 0 2px 4px rgba(37,34,31,0.35), inset 0 -1px 0 rgba(255,255,255,0.85);
+  font-weight: 700;
+}
+[data-theme='skeuomorphism-premium'] .topbar-backup {
+  background: linear-gradient(180deg, #C9C7BC, #E4E2D8);
+  border: 1px solid #8E908E;
+  box-shadow: inset 0 2px 4px rgba(37,34,31,0.3);
+  color: #3A362F;
+}
+
+/* ---------- کارت‌ها و KPI: پنل‌های برجسته با چهار پیچ برنجی ---------- */
+[data-theme='skeuomorphism-premium'] .card,
+[data-theme='skeuomorphism-premium'] .kpi {
+  background:
+    var(--noise),
+    var(--grad-panel);
+  border: 1px solid #8F8368;
+  box-shadow: var(--shadow);
+  position: relative;
+}
+[data-theme='skeuomorphism-premium'] .card {
+  background-image:
+    radial-gradient(circle at 11px 11px, #8F7140 1.35px, #E4C98F 1.6px, transparent 2.6px),
+    radial-gradient(circle at calc(100% - 11px) 11px, #8F7140 1.35px, #E4C98F 1.6px, transparent 2.6px),
+    radial-gradient(circle at 11px calc(100% - 11px), #8F7140 1.35px, #E4C98F 1.6px, transparent 2.6px),
+    radial-gradient(circle at calc(100% - 11px) calc(100% - 11px), #8F7140 1.35px, #E4C98F 1.6px, transparent 2.6px),
+    var(--noise),
+    var(--grad-panel);
+  padding: 20px;
+}
+
+[data-theme='skeuomorphism-premium'] .card-title,
+[data-theme='skeuomorphism-premium'] .kpi-label {
+  color: #3A362F;
+  text-shadow: 0 1px 0 rgba(255,255,255,0.8);
+  letter-spacing: 0.2px;
+}
+
+[data-theme='skeuomorphism-premium'] .kpi::after {
+  background: var(--grad-gold);
+  opacity: 0.85;
+  width: 5px;
+  box-shadow: 1px 0 2px rgba(37,34,31,0.3);
+}
+
+[data-theme='skeuomorphism-premium'] .kpi-value,
+[data-theme='skeuomorphism-premium'] .mono-num {
+  color: #25221F;
+  text-shadow: 0 1px 0 rgba(255,255,255,0.75), 0 -1px 1px rgba(37,34,31,0.25);
+  font-variant-numeric: tabular-nums;
+}
+[data-theme='skeuomorphism-premium'] .kpi.good .kpi-value { color: #5B6A3E; }
+[data-theme='skeuomorphism-premium'] .kpi.bad .kpi-value { color: #A84D43; }
+[data-theme='skeuomorphism-premium'] .kpi.gold .kpi-value { color: #6D5620; }
+
+/* ---------- دکمه‌ها: سه خانوادهٔ فیزیکی ---------- */
+/* Raised Button — دکمهٔ برجستهٔ لمس‌پذیر */
+[data-theme='skeuomorphism-premium'] .btn {
+  background: var(--grad-panel);
+  border: 1px solid #8F8368;
+  border-radius: 12px;
+  color: #25221F;
+  font-weight: 800;
+  text-shadow: 0 1px 0 rgba(255,255,255,0.75);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,0.9),
+    inset 0 -2px 3px rgba(37,34,31,0.28),
+    0 3px 5px rgba(37,34,31,0.38),
+    0 1px 1px rgba(37,34,31,0.3);
+  transition: box-shadow 0.12s ease, transform 0.12s ease, filter 0.12s ease;
+}
+[data-theme='skeuomorphism-premium'] .btn:hover { filter: brightness(1.04); }
+[data-theme='skeuomorphism-premium'] .btn:active,
+[data-theme='skeuomorphism-premium'] .btn.is-pressed {
+  transform: translateY(2px);
+  box-shadow:
+    inset 0 3px 8px rgba(37,34,31,0.45),
+    inset 0 -1px 0 rgba(255,255,255,0.55),
+    0 1px 1px rgba(37,34,31,0.25);
+}
+[data-theme='skeuomorphism-premium'] .btn:disabled { opacity: 0.55; box-shadow: none; transform: none; }
+
+/* Metallic Button — دکمهٔ فلزی با لبهٔ تراش‌خورده (اکشن اصلی) */
+[data-theme='skeuomorphism-premium'] .btn-primary,
+[data-theme='skeuomorphism-premium'] .btn-gold {
+  background: var(--grad-metal);
+  border: 1px solid #57584F;
+  border-radius: 14px;
+  color: #25221F;
+  text-shadow: 0 1px 0 rgba(255,255,255,0.9);
+  box-shadow:
+    inset 0 1px 0 #FFFFFF,
+    inset 0 -3px 5px rgba(0,0,0,0.30),
+    inset 2px 0 3px rgba(255,255,255,0.5),
+    inset -2px 0 3px rgba(0,0,0,0.18),
+    0 4px 8px rgba(37,34,31,0.45);
+}
+[data-theme='skeuomorphism-premium'] .btn-primary:hover,
+[data-theme='skeuomorphism-premium'] .btn-gold:hover { filter: brightness(1.05); }
+[data-theme='skeuomorphism-premium'] .btn-primary {
+  background: var(--grad-charcoal);
+  color: #F0DCA8;
+  border-color: #141210;
+  text-shadow: 0 -1px 1px rgba(0,0,0,0.7), 0 1px 0 rgba(255,255,255,0.12);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,0.22),
+    inset 0 -2px 4px rgba(0,0,0,0.6),
+    0 0 0 1px rgba(228,201,143,0.35) inset,
+    0 5px 10px rgba(28,24,18,0.55);
+}
+[data-theme='skeuomorphism-premium'] .btn-gold {
+  background: var(--grad-gold);
+  border-color: #57500F;
+  color: #241a02;
+}
+
+/* Recessed Button — دکمهٔ فرورفته در پنل */
+[data-theme='skeuomorphism-premium'] .btn-outline {
+  background: #D8CCAF;
+  border: 1px solid #8F8368;
+  box-shadow:
+    inset 0 2px 6px rgba(37,34,31,0.35),
+    inset 0 -1px 0 rgba(255,255,255,0.75),
+    0 1px 0 rgba(255,255,255,0.6);
+  color: #3A362F;
+}
+[data-theme='skeuomorphism-premium'] .btn-outline:hover { background: #CFC2A0; filter: none; }
+[data-theme='skeuomorphism-premium'] .btn-ghost {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: #463F36;
+}
+[data-theme='skeuomorphism-premium'] .btn-ghost:hover {
+  background: rgba(37,34,31,0.08);
+  box-shadow: inset 0 1px 3px rgba(37,34,31,0.25);
+}
+[data-theme='skeuomorphism-premium'] .btn:focus-visible,
+[data-theme='skeuomorphism-premium'] .input:focus-visible,
+[data-theme='skeuomorphism-premium'] .select:focus-visible {
+  outline: 2px solid var(--brass);
+  outline-offset: 2px;
+}
+
+/* ---------- جداول: دفتر حسابداری کاغذی ---------- */
+[data-theme='skeuomorphism-premium'] .table-wrap {
+  background: var(--noise), linear-gradient(180deg, #FAF3E4 0%, #F1E8D6 100%);
+  border: 1px solid #8F8368;
+  box-shadow: var(--shadow), inset 0 1px 0 rgba(255,255,255,0.85);
+  border-radius: 14px;
+}
+[data-theme='skeuomorphism-premium'] table.data th {
+  background:
+    var(--noise),
+    var(--grad-leather);
+  color: #E9DFC9;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  text-shadow: 0 -1px 1px rgba(0,0,0,0.6);
+  border-bottom: 2px ridge var(--brass-deep);
+}
+[data-theme='skeuomorphism-premium'] table.data td {
+  border-bottom: 1px solid #D8CCAF;
+  color: #2E2A24;
+}
+[data-theme='skeuomorphism-premium'] table.data tbody tr:nth-child(even) td {
+  background: rgba(197, 164, 109, 0.07);
+}
+[data-theme='skeuomorphism-premium'] table.data tbody tr:hover td {
+  background: rgba(197, 164, 109, 0.22);
+  box-shadow: inset 0 0 0 999px rgba(228, 201, 143, 0.15);
+}
+[data-theme='skeuomorphism-premium'] table.data tbody tr.selected td,
+[data-theme='skeuomorphism-premium'] table.data tr.clickable:hover {
+  background: rgba(197, 164, 109, 0.28);
+}
+
+/* ---------- فرم‌ها: فیلدهای فرورفته در پنل ---------- */
+[data-theme='skeuomorphism-premium'] .input,
+[data-theme='skeuomorphism-premium'] .select,
+[data-theme='skeuomorphism-premium'] .textarea {
+  background: #D9CDAF;
+  border: 1.5px solid #8F8368;
+  border-radius: 12px;
+  color: #25221F;
+  font-weight: 600;
+  box-shadow:
+    inset 0 2px 6px rgba(37,34,31,0.4),
+    inset 0 -1px 0 rgba(255,255,255,0.8);
+}
+[data-theme='skeuomorphism-premium'] .input:focus,
+[data-theme='skeuomorphism-premium'] .select:focus,
+[data-theme='skeuomorphism-premium'] .textarea:focus {
+  background: #E2D7BC;
+  border-color: var(--brass-deep);
+  box-shadow:
+    inset 0 2px 6px rgba(37,34,31,0.35),
+    0 0 0 3px rgba(197, 164, 109, 0.45),
+    0 0 18px rgba(197, 164, 109, 0.35);
+  outline: none;
+}
+[data-theme='skeuomorphism-premium'] .input::placeholder,
+[data-theme='skeuomorphism-premium'] .textarea::placeholder,
+[data-theme='skeuomorphism-premium'] .select option { color: #6E6656; }
+[data-theme='skeuomorphism-premium'] .field label {
+  color: #3A362F;
+  text-shadow: 0 1px 0 rgba(255,255,255,0.7);
+  letter-spacing: 0.2px;
+}
+[data-theme='skeuomorphism-premium'] .field .hint { color: #6E6656; }
+[data-theme='skeuomorphism-premium'] .checkbox-row input { accent-color: #594331; }
+
+/* ---------- چیپ‌ها و برچسب‌های فیزیکی ---------- */
+[data-theme='skeuomorphism-premium'] .chip,
+[data-theme='skeuomorphism-premium'] .cust-chip {
+  background: var(--grad-panel);
+  border: 1px solid #8F8368;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.85), inset 0 -1px 2px rgba(37,34,31,0.22), 0 2px 3px rgba(37,34,31,0.3);
+  color: #3A362F;
+  font-weight: 700;
+}
+[data-theme='skeuomorphism-premium'] .chip.active {
+  background: linear-gradient(180deg, #33261D, #241A13);
+  color: #F0DCA8;
+  border-color: #2c211a;
+  box-shadow: inset 0 3px 8px rgba(0,0,0,0.6), 0 1px 0 rgba(255,255,255,0.35);
+}
+[data-theme='skeuomorphism-premium'] .badge {
+  background: linear-gradient(180deg, #EDE4CE, #D9CDAF);
+  border: 1px solid #8F8368;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.85), 0 1px 2px rgba(37,34,31,0.3);
+  color: #3A362F;
+}
+[data-theme='skeuomorphism-premium'] .badge.gold  { background: var(--grad-gold); border-color: #57500F; color: #241a02; }
+[data-theme='skeuomorphism-premium'] .badge.green { background: linear-gradient(180deg, #9AA87B, #6F7D4E); border-color: #46502E; color: #F4ECDD; }
+[data-theme='skeuomorphism-premium'] .badge.red   { background: linear-gradient(180deg, #C0786D, #A84D43); border-color: #5f2c26; color: #FBE9E4; }
+[data-theme='skeuomorphism-premium'] .badge.blue  { background: linear-gradient(180deg, #8698AB, #5F7285); border-color: #37424D; color: #EDF1F5; }
+[data-theme='skeuomorphism-premium'] .badge.warn  { background: linear-gradient(180deg, #D9BC6F, #A0781E); border-color: #5f4a10; color: #241a02; }
+
+/* ---------- تب‌ها: شکاف فرورفته با لامپ برنجی ---------- */
+[data-theme='skeuomorphism-premium'] .tabs {
+  border-bottom: 2px solid #8F8368;
+  gap: 8px;
+}
+[data-theme='skeuomorphism-premium'] .tab {
+  background: linear-gradient(180deg, #E4D9BE, #D3C6A6);
+  border: 1px solid #8F8368;
+  border-bottom: none;
+  border-radius: 12px 12px 0 0;
+  margin-bottom: -2px;
+  padding: 8px 14px;
+  box-shadow: inset 0 -1px 0 rgba(255,255,255,0.5);
+  color: #463F36;
+}
+[data-theme='skeuomorphism-premium'] .tab.active {
+  background: linear-gradient(180deg, #33261D, #241A13);
+  color: #F0DCA8;
+  border-color: #2c211a;
+  box-shadow: inset 0 3px 8px rgba(0,0,0,0.55);
+}
+[data-theme='skeuomorphism-premium'] .tab.active { border-bottom: 3px solid var(--brass); }
+
+/* ---------- مودال: قاب فلزی + سطح کرم + Header چرمی ---------- */
+[data-theme='skeuomorphism-premium'] .modal-backdrop {
+  background: var(--overlay);
+  background-image: radial-gradient(1200px 800px at 50% 40%, rgba(28,24,18,0) 0%, rgba(28,24,18,0.55) 100%);
+}
+[data-theme='skeuomorphism-premium'] .modal {
+  background: var(--noise), var(--grad-panel);
+  border: 2px solid #6b5b3e;
+  border-radius: 18px;
+  box-shadow:
+    0 0 0 1px rgba(228,201,143,0.35) inset,
+    var(--shadow-lg);
+}
+[data-theme='skeuomorphism-premium'] .modal-head {
+  background: var(--noise), var(--grad-leather);
+  border-bottom: 2px ridge var(--brass-deep);
+  border-radius: 15px 15px 0 0;
+  padding: 15px 20px;
+}
+[data-theme='skeuomorphism-premium'] .modal-head h3 {
+  color: #F4ECDD;
+  text-shadow: 0 -1px 1px rgba(0,0,0,0.6);
+  letter-spacing: 0.3px;
+}
+[data-theme='skeuomorphism-premium'] .modal-close {
+  background: linear-gradient(180deg, #D9CDAF, #B9AC93);
+  border: 1px solid #57584F;
+  color: #25221F;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.7), 0 2px 3px rgba(0,0,0,0.3);
+}
+[data-theme='skeuomorphism-premium'] .modal-close:hover { background: #C9BC98; color: #A84D43; }
+[data-theme='skeuomorphism-premium'] .modal-foot {
+  background: linear-gradient(180deg, #D9CDAF, #CFC2A0);
+  border-top: 2px ridge var(--brass-deep);
+  border-radius: 0 0 15px 15px;
+}
+
+/* ---------- Toast: پلاک چرمی ---------- */
+[data-theme='skeuomorphism-premium'] .toast {
+  background: var(--noise), linear-gradient(160deg, #4A3728 0%, #33261D 100%);
+  border: 1px solid #141210;
+  border-right: 6px solid var(--brass);
+  color: #EFE3C0;
+  border-radius: 14px;
+  box-shadow: var(--shadow-lg), inset 0 1px 0 rgba(255,255,255,0.14);
+  text-shadow: 0 -1px 1px rgba(0,0,0,0.5);
+}
+[data-theme='skeuomorphism-premium'] .toast.success { border-right-color: var(--olive); }
+[data-theme='skeuomorphism-premium'] .toast.error   { border-right-color: var(--muted-red); }
+[data-theme='skeuomorphism-premium'] .toast.warn    { border-right-color: var(--brass); }
+[data-theme='skeuomorphism-premium'] .toast.info    { border-right-color: #8698AB; }
+
+/* ---------- هشدارها: پلاک لعاب‌دار ---------- */
+[data-theme='skeuomorphism-premium'] .alert {
+  border: 1px solid #8F8368;
+  border-radius: 14px;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.6), 0 2px 4px rgba(37,34,31,0.3);
+}
+[data-theme='skeuomorphism-premium'] .alert.info    { background: linear-gradient(180deg, #E3E7EC, #D2D8E0); color: #37424D; }
+[data-theme='skeuomorphism-premium'] .alert.warn    { background: linear-gradient(180deg, #F3E8C4, #E4D5A1); color: #5f4a10; }
+[data-theme='skeuomorphism-premium'] .alert.danger  { background: linear-gradient(180deg, #F2D8D2, #E2B8AE); color: #5f2c26; }
+[data-theme='skeuomorphism-premium'] .alert.success { background: linear-gradient(180deg, #E6E9D6, #CFD4B4); color: #46502E; }
+
+/* ---------- ماژول فروش: دستگاه فروش حرفه‌ای ---------- */
+[data-theme='skeuomorphism-premium'] .food-card {
+  background: var(--noise), var(--grad-panel);
+  border: 1px solid #8F8368;
+  border-radius: 14px;
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+[data-theme='skeuomorphism-premium'] .food-card:hover {
+  box-shadow: var(--shadow);
+  border-color: var(--brass-deep);
+  transform: translateY(-2px);
+}
+[data-theme='skeuomorphism-premium'] .food-card:active { transform: translateY(1px) scale(0.99); }
+[data-theme='skeuomorphism-premium'] .food-card .fc-name {
+  color: #25221F;
+  text-shadow: 0 1px 0 rgba(255,255,255,0.7);
+}
+[data-theme='skeuomorphism-premium'] .food-card .fc-price {
+  color: #6D5620;
+  font-weight: 900;
+  text-shadow: 0 1px 0 rgba(255,255,255,0.7);
+}
+[data-theme='skeuomorphism-premium'] .food-card img {
+  border: 1px solid #8F8368;
+  box-shadow: 0 3px 6px rgba(37,34,31,0.35), inset 0 0 0 1px rgba(255,255,255,0.5);
+}
+
+[data-theme='skeuomorphism-premium'] .cart-panel,
+[data-theme='skeuomorphism-premium'] .cart-lines {
+  background: #D9CDAF;
+  border-radius: 14px;
+}
+[data-theme='skeuomorphism-premium'] .cart-panel {
+  border: 1px solid #8F8368;
+  box-shadow: inset 0 3px 10px rgba(37,34,31,0.4), var(--shadow-sm);
+}
+[data-theme='skeuomorphism-premium'] .cart-line {
+  background: rgba(255, 255, 255, 0.35);
+  border: 1px solid rgba(143, 131, 104, 0.45);
+  border-radius: 10px;
+  margin-bottom: 6px;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.6);
+}
+[data-theme='skeuomorphism-premium'] #cart-fab {
+  background: var(--grad-charcoal);
+  border: 1px solid #141210;
+  color: #F0DCA8;
+  box-shadow: 0 8px 20px rgba(28,24,18,0.6), inset 0 1px 0 rgba(255,255,255,0.18);
+}
+[data-theme='skeuomorphism-premium'] #cart-fab .fab-count {
+  background: var(--grad-gold);
+  color: #241a02;
+  box-shadow: 0 2px 4px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.7);
+}
+
+/* ---------- صندوق و ماشین‌حساب: دکمه‌های عددی برجسته ---------- */
+[data-theme='skeuomorphism-premium'] #topbar .btn-ghost.btn-icon,
+[data-theme='skeuomorphism-premium'] .icon-btn {
+  background: var(--grad-panel);
+  border: 1px solid #8F8368;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.85), 0 2px 4px rgba(37,34,31,0.35);
+}
+[data-theme='skeuomorphism-premium'] .summary-rows {
+  background: #D9CDAF;
+  border: 1px solid #8F8368;
+  border-radius: 14px;
+  padding: 14px;
+  box-shadow: inset 0 2px 6px rgba(37,34,31,0.3);
+}
+[data-theme='skeuomorphism-premium'] .summary-rows .s-row { border-bottom: 1px dashed #A9997C; }
+[data-theme='skeuomorphism-premium'] .summary-rows .s-row:last-child { border-bottom: none; }
+[data-theme='skeuomorphism-premium'] .summary-rows .s-row.total { border-top: 2px ridge var(--brass-deep); padding-top: 10px; }
+
+/* ---------- اسکرول‌بار و انتخاب ---------- */
+[data-theme='skeuomorphism-premium'] ::-webkit-scrollbar-track { background: #CFC2A0; }
+[data-theme='skeuomorphism-premium'] ::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, #C5A46D, #8F7140);
+  border: 2px solid #CFC2A0;
+  background-clip: padding-box;
+}
+[data-theme='skeuomorphism-premium'] ::selection {
+  background: rgba(197, 164, 109, 0.45);
+  color: #25221F;
+}
+
+/* ---------- موبایل: سایه‌ها سبک، لمس‌پذیری حفظ شود ---------- */
+@media (max-width: 560px) {
+  [data-theme='skeuomorphism-premium'] .card,
+  [data-theme='skeuomorphism-premium'] .kpi,
+  [data-theme='skeuomorphism-premium'] .food-card {
+    box-shadow: var(--shadow-sm);
+  }
+  [data-theme='skeuomorphism-premium'] .nav-item { box-shadow: none; }
+}
+
+/* ---------- چاپ و PDF: کاملاً خنثی (مستقل از تم) ---------- */
+@media print {
+  [data-theme='skeuomorphism-premium'] body { background: #fff !important; }
+  [data-theme='skeuomorphism-premium'] .card,
+  [data-theme='skeuomorphism-premium'] .kpi,
+  [data-theme='skeuomorphism-premium'] .table-wrap,
+  [data-theme='skeuomorphism-premium'] .modal,
+  [data-theme='skeuomorphism-premium'] .food-card,
+  [data-theme='skeuomorphism-premium'] .btn,
+  [data-theme='skeuomorphism-premium'] .toast {
+    background: #fff !important;
+    box-shadow: none !important;
+    border: 1px solid #ddd !important;
+    color: #000 !important;
+  }
+  [data-theme='skeuomorphism-premium'] #sidebar,
+  [data-theme='skeuomorphism-premium'] #topbar,
+  [data-theme='skeuomorphism-premium'] #cart-fab { display: none !important; }
+}
+
+/* ---------- تکمیلی POS: استپر تعداد فلزی + دکمهٔ نهایی ثبت فروش ---------- */
+[data-theme='skeuomorphism-premium'] .qty-box {
+  background: #D9CDAF;
+  border: 1px solid #8F8368;
+  box-shadow: inset 0 2px 4px rgba(37,34,31,0.35), inset 0 -1px 0 rgba(255,255,255,0.7);
+}
+[data-theme='skeuomorphism-premium'] .qty-box button {
+  background: linear-gradient(180deg, #F2EEE2, #C9C9C4);
+  border: 1px solid #57584F;
+  color: #25221F;
+  font-weight: 900;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.9), 0 1px 1px rgba(37,34,31,0.3);
+}
+[data-theme='skeuomorphism-premium'] .qty-box button:hover { filter: brightness(1.05); }
+[data-theme='skeuomorphism-premium'] .qty-box span {
+  min-width: 34px;
+  text-align: center;
+  font-weight: 900;
+  color: #25221F;
+  text-shadow: 0 1px 0 rgba(255,255,255,0.7);
+}
+
+[data-theme='skeuomorphism-premium'] #btn-submit-sale {
+  font-size: 16px;
+  padding: 15px 22px;
+  letter-spacing: 0.2px;
+  border-radius: 16px;
+  box-shadow:
+    inset 0 2px 0 rgba(255,255,255,0.75),
+    inset 0 -3px 6px rgba(0,0,0,0.28),
+    0 6px 14px rgba(28,24,18,0.55),
+    0 0 24px rgba(197,164,109,0.4);
+}
+[data-theme='skeuomorphism-premium'] #btn-submit-sale:active { transform: translateY(2px) scale(0.99); }
+
+/* ---------- انتخاب تم (کارت‌های پریمیوم در خود تم پریمیوم) ---------- */
+[data-theme='skeuomorphism-premium'] .theme-card {
+  background: #D9CDAF;
+  border-color: #8F8368;
+}
+[data-theme='skeuomorphism-premium'] .theme-card:hover { border-color: var(--brass-deep); }
+[data-theme='skeuomorphism-premium'] .theme-card.active {
+  border-color: var(--brass);
+  box-shadow: 0 0 0 3px rgba(197,164,109,0.4), var(--shadow);
+}
