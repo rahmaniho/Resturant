@@ -114,7 +114,7 @@ export async function listTransactions(filters = {}) {
   }
 
   // ---------- خریدها (منبع تأمین مالی ثبت‌شده) ----------
-  const PUR_ACC = { cash: ACCOUNT_CASH, 'personal-capital': 'partner:capital', 'personal-loan': 'partner:loan' };
+  const PUR_ACC = { cash: ACCOUNT_CASH, bank: ACCOUNT_BANK, 'personal-capital': 'partner:capital', 'personal-loan': 'partner:loan' };
   for (const p of purchases) {
     if (!inRange(p.date)) continue;
     const acc = PUR_ACC[p.paymentSource] || ACCOUNT_CASH;
@@ -123,7 +123,7 @@ export async function listTransactions(filters = {}) {
       rows.push({
         id: `purchase:${p.id}`, refId: p.id, date: p.date, time: p.time || '', ts: p.ts || 0,
         typeGroup: 'purchase', kind: 'purchase', title: 'خرید کالا',
-        description: `از ${p.supplierName || '—'} — ${(p.lines || []).length} قلم${p.paymentSource && p.paymentSource !== 'cash' ? ' (تأمین از حساب شریک)' : ''}`,
+        description: `از ${p.supplierName || '—'} — ${(p.lines || []).length} قلم${p.paymentSource === 'bank' ? ' (تأمین از حساب بانکی)' : p.paymentSource && p.paymentSource !== 'cash' ? ' (تأمین از حساب شریک)' : ''}`,
         counterparty: p.supplierName || '',
         amount: paidAmount,
         direction: 'out',
@@ -244,6 +244,7 @@ export function editableAccountOptions(row) {
     case 'purchase':
       return [
         { value: 'cash', label: 'صندوق (نقدی)' },
+        { value: 'bank', label: 'حساب بانکی/کارت' },
         { value: 'partner:capital', label: 'شریک — آوردهٔ سرمایه' },
         { value: 'partner:loan', label: 'شریک — قرض شریک' },
       ];
@@ -298,6 +299,11 @@ export async function changeAccount(row, choice, extra = {}) {
         else if (paid > 0) {
           ops.push({ store: 'cashEntries', value: { id: uid('cash'), date: p.date, time: p.time || nowTime(), ts: now, type: 'out', amount: paid, category: 'خرید کالا', description: `پرداخت به ${p.supplierName || '—'}`, refType: 'purchase', refId: p.id } });
         }
+      } else if (choice === 'bank') {
+        // انتقال به حساب بانکی: مبلغ را بانک می‌پردازد؛ سند دخل (در صورت وجود) از دخل خارج می‌شود
+        patch = { paymentSource: 'bank', partnerId: null, partnerName: null };
+        if (linkedPE) ops.push({ store: 'partnerEntries', delete: linkedPE.id });
+        if (linked) ops.push({ store: 'cashEntries', value: { ...linked, excludeFromCashbox: true } });
       } else if (choice === 'partner:capital' || choice === 'partner:loan') {
         const partnerId = String(extra.partnerId || '').trim();
         if (!partnerId) throw new Error('شریکی که مبلغ به حساب او می‌رود را انتخاب کنید');

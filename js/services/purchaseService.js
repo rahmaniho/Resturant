@@ -66,7 +66,8 @@ export async function deleteSupplier(id) {
  *  - 'cash'             → پرداخت از صندوق کسب‌وکار (بقیه بدهی به تأمین‌کننده)
  *  - 'personal-capital' → حساب شخصی؛ مبلغ به «سرمایه (آورده)» شریک/سرمایه‌گذار اضافه می‌شود
  *  - 'personal-loan'    → حساب شخصی؛ مبلغ «بدهی کسب‌وکار به شریک» می‌شود
- * در دو حالت شخصی، پولی از صندوق خارج نمی‌شود و بدهی تأمین‌کننده صفر است.
+ *  - 'bank'             → پرداخت از حساب بانکی/کارت؛ نه دخل کسر می‌شود، نه شریک، نه بدهی تأمین‌کننده
+ * در حالت‌های شخصی و بانکی، پولی از صندوق خارج نمی‌شود و بدهی تأمین‌کننده صفر است.
  * buyer = چه کسی خرید را انجام داده است: {type:'partner'|'staff'|'other', id, name}
  * @param {{supplierId:string, date:string, items:Array, paid:number, note?:string,
  *          paymentSource?:string, partnerId?:string, buyer?:object}} input
@@ -82,8 +83,10 @@ export async function createPurchase({
   // سازگاری با مقادیر قدیمی
   const legacy = { 'partner-capital': 'personal-capital', 'partner-loan': 'personal-loan' };
   const rawSource = legacy[paymentSource] || paymentSource;
-  const source = ['cash', 'personal-capital', 'personal-loan'].includes(rawSource) ? rawSource : 'cash';
-  const byPartner = source !== 'cash';
+  const source = ['cash', 'personal-capital', 'personal-loan', 'bank'].includes(rawSource) ? rawSource : 'cash';
+  const byPartner = source === 'personal-capital' || source === 'personal-loan';
+  const byBank = source === 'bank';
+  const byExternal = byPartner || byBank; // تأمین خارج از دخل: نه دخل کسر می‌شود نه بدهی تأمین‌کننده
   let partner = null;
   if (byPartner) {
     if (!partnerId) throw new Error('شریک/سرمایه‌گذاری که مبلغ به حساب او اضافه می‌شود را انتخاب کنید');
@@ -130,10 +133,10 @@ export async function createPurchase({
   }
 
   const total = roundToman(lines.reduce((s, l) => s + l.total, 0));
-  // در خرید شریکی، شریک کل مبلغ را پرداخت کرده است → بدون بدهی به تأمین‌کننده
-  const paidN = byPartner ? total : roundToman(num(paid, 0));
-  if (!byPartner && paidN < 0) throw new Error('مبلغ پرداخت‌شده نمی‌تواند منفی باشد');
-  if (!byPartner && paidN > total) throw new Error('مبلغ پرداخت‌شده از کل خرید بیشتر است');
+  // در خرید شریکی یا بانکی، کل مبلغ از منبع بیرونی تسویه شده است → بدون بدهی به تأمین‌کننده
+  const paidN = byExternal ? total : roundToman(num(paid, 0));
+  if (!byExternal && paidN < 0) throw new Error('مبلغ پرداخت‌شده نمی‌تواند منفی باشد');
+  if (!byExternal && paidN > total) throw new Error('مبلغ پرداخت‌شده از کل خرید بیشتر است');
   const remaining = total - paidN;
 
   const purchase = {
@@ -172,7 +175,7 @@ export async function createPurchase({
       },
     });
   }
-  if (!byPartner && paidN > 0) {
+  if (!byExternal && paidN > 0) {
     ops.push({
       store: 'cashEntries',
       value: {

@@ -106,7 +106,9 @@ function renderPurchases(el) {
         ? `حساب شخصی: ${p.partnerName || '—'} (سرمایه)`
         : p.paymentSource === 'partner-loan' || p.paymentSource === 'personal-loan'
           ? `حساب شخصی: ${p.partnerName || '—'} (بدهی)`
-          : 'صندوق کسب‌وکار',
+          : p.paymentSource === 'bank'
+            ? 'حساب بانکی/کارت'
+            : 'صندوق کسب‌وکار',
     })),
     searchKeys: ['supplierName', 'linesText', 'note', 'buyerText'],
     excel: { filename: `purchases-${todayJalali()}`, sheetName: 'خریدها' },
@@ -139,7 +141,9 @@ function renderPurchases(el) {
             ? `حساب شخصی — ${escapeHtml(p.partnerName || '—')} (افزوده به سرمایه)`
             : p.paymentSource === 'personal-loan' || p.paymentSource === 'partner-loan'
               ? `حساب شخصی — ${escapeHtml(p.partnerName || '—')} (بدهی کسب‌وکار)`
-              : 'صندوق کسب‌وکار (نقدی)'
+              : p.paymentSource === 'bank'
+                ? 'حساب بانکی/کارت'
+                : 'صندوق کسب‌وکار (نقدی)'
         }</span></div>
         ${p.note ? `<div class="s-row"><span class="label">یادداشت</span><span>${escapeHtml(p.note)}</span></div>` : ''}
       </div>
@@ -293,9 +297,10 @@ function purchaseModal() {
       ${fieldText({ id: 'pu-buyer-name', label: 'نام خریدار', placeholder: 'نام و نام خانوادگی', cls: '' })}
       ${fieldSelect({ id: 'pu-src', label: 'منبع تأمین مبلغ', options: [
         { value: 'cash', label: 'صندوق کسب‌وکار (نقدی)' },
+        { value: 'bank', label: 'حساب بانکی/کارت' },
         { value: 'personal-capital', label: 'حساب شخصی — افزودن به سرمایه شریک' },
         { value: 'personal-loan', label: 'حساب شخصی — بدهی کسب‌وکار به شریک' },
-      ], value: 'cash', placeholder: null, hint: 'اگر از حساب شخصی پرداخت شده، پولی از صندوق خارج نمی‌شود' })}
+      ], value: 'cash', placeholder: null, hint: 'اگر از حساب بانکی یا حساب شخصی پرداخت شده، پولی از دخل خارج نمی‌شود' })}
       ${fieldSelect({ id: 'pu-partner', label: 'افزودن به حساب کدام شریک/سرمایه‌گذار', options: ctx.partners.map((p) => ({ value: p.id, label: `${p.name}${p.active ? '' : ' (غیرفعال)'}` })), placeholder: '— انتخاب شریک —', hint: 'در حالت حساب شخصی، مبلغ به سرمایه یا بدهی این شریک اضافه می‌شود' })}
     </div>
     <div class="alert info mt-8 hidden" id="pu-partner-hint">${icon('info')}<div id="pu-partner-hint-text"></div></div>
@@ -427,21 +432,25 @@ function purchaseModal() {
     buyerNameField.style.display = isOther ? '' : 'none';
     // اگر خریدار شریک است، همان شریک به‌عنوان حساب مقصد پیش‌فرض می‌شود
     const pid = buyerPartnerId();
-    if (pid && srcSel.value !== 'cash') partnerSel.value = pid;
+    if (pid && (srcSel.value === 'personal-capital' || srcSel.value === 'personal-loan')) partnerSel.value = pid;
   };
 
   const syncSource = () => {
     const src = srcSel.value;
-    const byPartner = src !== 'cash';
-    paidField.style.display = byPartner ? 'none' : '';
+    const byPartner = src === 'personal-capital' || src === 'personal-loan';
+    const byBank = src === 'bank';
+    const external = byPartner || byBank;
+    paidField.style.display = external ? 'none' : '';
     partnerField.style.display = byPartner ? '' : 'none';
-    partnerHint.classList.toggle('hidden', !byPartner);
+    partnerHint.classList.toggle('hidden', !external);
     if (byPartner) {
       const pid = buyerPartnerId();
       if (pid) partnerSel.value = pid;
       partnerHintText.innerHTML = src === 'personal-loan'
         ? 'پرداخت از <b>حساب شخصی</b> بوده؛ کل مبلغ خرید به‌عنوان <b>بدهی کسب‌وکار به شریک</b> ثبت می‌شود. بدهی تأمین‌کننده صفر است و پولی از صندوق خارج نمی‌شود.'
         : 'پرداخت از <b>حساب شخصی</b> بوده؛ کل مبلغ خرید به <b>سرمایه (آورده) شریک</b> اضافه می‌شود. بدهی تأمین‌کننده صفر است و پولی از صندوق خارج نمی‌شود.';
+    } else if (byBank) {
+      partnerHintText.innerHTML = 'پرداخت از <b>حساب بانکی/کارت</b> بوده؛ کل مبلغ خرید از حساب بانکی تسویه شده فرض می‌شود. بدهی تأمین‌کننده صفر است، پولی از دخل خارج نمی‌شود و حرکت شریکی ثبت نمی‌شود.';
     }
   };
 
@@ -462,7 +471,7 @@ function purchaseModal() {
       if (!items.length) throw new Error('حداقل یک قلم با مقدار معتبر وارد کنید');
       const source = srcSel.value;
       if (!buyerSel.value) throw new Error('خریدار (چه کسی خرید کرد) را انتخاب کنید');
-      if (source !== 'cash' && !partnerSel.value) throw new Error('شریکی که مبلغ به حساب او اضافه می‌شود را انتخاب کنید');
+      if ((source === 'personal-capital' || source === 'personal-loan') && !partnerSel.value) throw new Error('شریکی که مبلغ به حساب او اضافه می‌شود را انتخاب کنید');
       const [bType, bId] = buyerSel.value.split(':');
       const buyerName = buyerSel.value === 'other'
         ? contentText('pu-buyer-name')
@@ -477,11 +486,13 @@ function purchaseModal() {
         paid: content.querySelector('#pu-paid').value || 0,
         note: content.querySelector('#pu-note').value,
         paymentSource: source,
-        partnerId: source === 'cash' ? null : partnerSel.value,
+        partnerId: source === 'cash' || source === 'bank' ? null : partnerSel.value,
         buyer: { type: buyerSel.value === 'other' ? 'other' : bType, id: bId || null, name: buyerName },
       });
       modal.close();
-      toast(source === 'cash' ? 'خرید ثبت و کالاها وارد انبار شد' : 'خرید ثبت و مبلغ به حساب شریک اضافه شد');
+      toast(source === 'cash' ? 'خرید ثبت و کالاها وارد انبار شد'
+        : source === 'bank' ? 'خرید ثبت و مبلغ از حساب بانکی تسویه شد'
+          : 'خرید ثبت و مبلغ به حساب شریک اضافه شد');
       await render(document.getElementById('page'));
     } catch (e) { toast(e.message, 'error'); }
   });

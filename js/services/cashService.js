@@ -20,38 +20,6 @@ export async function cashBalance() {
   return roundToman(bal);
 }
 
-/**
- * سندهای «غیرنقدی» برای تفکیک موجودی فیزیکی دخل:
- * - پرچم دستی excludeFromCashbox (مثلاً هزینه‌ای که با حساب بانکی پرداخت شده)
- * - فروش کارت‌خوان (refType=saleCard)
- * - دریافت طلب نسیه با روش غیرنقدی (کارت‌خوان/انتقال)
- */
-export const NOT_PHYSICAL_CASH = (e) =>
-  !!e.excludeFromCashbox
-  || e.refType === 'saleCard'
-  || (e.refType === 'creditPayment' && e.method && e.method !== 'cash');
-
-/**
- * تفکیک «موجودی نقدی» (فقط پول فیزیکی دخل؛ کارت‌خوان و رسید غیرنقدی حتی اگر پرچم نداشته باشند مستثنا):
- * موجودی ابتدای صندوق + جمع ورودی‌های نقدی − جمع خروجی‌های نقدی.
- * @returns {{balance:number, initial:number, totalIn:number, totalOut:number}}
- */
-export async function cashBreakdown() {
-  const entries = await db.getAll('cashEntries');
-  let initial = 0, totalIn = 0, totalOut = 0;
-  for (const e of entries) {
-    if (NOT_PHYSICAL_CASH(e)) continue;
-    const amt = num(e.amount, 0);
-    if (e.type === 'in') {
-      totalIn = roundToman(totalIn + amt);
-      if (e.refType === 'initial') initial = roundToman(initial + amt);
-    } else {
-      totalOut = roundToman(totalOut + amt);
-    }
-  }
-  return { balance: roundToman(totalIn - totalOut), initial, totalIn, totalOut };
-}
-
 /** مانده صندوق تا پایان یک تاریخ */
 export async function cashBalanceTo(date) {
   const entries = await db.getAll('cashEntries');

@@ -1779,23 +1779,6 @@ await test('UI صندوق: مودال گزارش صندوق با بازه، می
   assert.ok(!document.querySelector('.modal-backdrop'), 'مودال بسته نشد');
 });
 
-await test('صفحه دخل و صندوق: کارت «موجودی نقدی» (فیزیکی) رندر می‌شود و کارت‌خوان از دخل جداست', async () => {
-  const svc = await import('../js/services/cashService.js');
-  const br = await svc.cashBreakdown();
-  assert.equal(br.balance, br.totalIn - br.totalOut);
-  await app.navigate('cashbox');
-  await new Promise((r) => setTimeout(r, 350));
-  const hero = document.getElementById('cash-hero');
-  assert.ok(hero, 'کارت موجودی نقدی نیست');
-  assert.ok(hero.textContent.includes('موجودی نقدی'), 'عنوان کارت نیست');
-  assert.ok(hero.querySelector('.hero-balance'), 'عدد موجودی نقدی نیست');
-  assert.ok(hero.textContent.includes('موجودی ابتدای صندوق'), 'سطر سرمایهٔ اولیه نیست');
-  assert.ok(hero.textContent.includes('خروجی‌های نقدی'), 'سطر خروجی نقدی نیست');
-  const termSub = [...document.querySelectorAll('.kpi-sub')].map((x) => x.textContent).join(' ');
-  assert.ok(!termSub.includes('در گردش صندوق'), 'برچسب گمراه‌کنندهٔ «در گردش صندوق» هنوز هست');
-  assert.ok(termSub.includes('خارج از دخل'), 'برچسب کارت‌خوان «خارج از دخل» نشده');
-});
-
 await test('صفحه دخل و صندوق: کارت تفکیک کارت‌خوان‌ها با مبلغ هر دستگاه', async () => {
   await app.navigate('cashbox');
   await new Promise((r) => setTimeout(r, 350));
@@ -4203,6 +4186,47 @@ await test('UI گزارش تراکنش‌ها: جدول رندر می‌شود �
   assert.ok(modal, 'مودال تغییر حساب باز نشد');
   assert.ok(modal.textContent.includes('به کدام حساب'), 'محتوای مودال نیست');
   modal.querySelector('[data-cancel]').click();
+});
+
+await test('خرید با «حساب بانکی»: دخل کسر نمی‌شود، بدهی صفر و شریک ثبت نمی‌شود', async () => {
+  const ing = await inv.addIngredient({ name: 'روغن تست حساب بانکی', baseUnit: 'لیتر' });
+  const cash0 = await cashSvc.cashBalance();
+  const p = await pur.createPurchase({
+    supplierId: supplier.id,
+    items: [{ ingredientId: ing.id, qty: 2, unit: 'لیتر', unitPrice: 300000 }],
+    paid: 999999, // نادیده گرفته می‌شود — کل مبلغ بانک تسویه می‌کند
+    paymentSource: 'bank',
+  });
+  assert.equal(p.paid, 600000, 'در خرید بانکی کل مبلغ تسویه‌شده ثبت می‌شود');
+  assert.equal(p.remaining, 0, 'بدهی تأمین‌کننده نباید ثبت شود');
+  assert.equal(p.paymentSource, 'bank');
+  assert.equal(await cashSvc.cashBalance(), cash0, 'پولی نباید از دخل خارج شود');
+  const hasPartnerEntry = (await prt.listPartnerEntries({})).some((x) => x.refType === 'purchase' && x.refId === p.id);
+  assert.equal(hasPartnerEntry, false, 'حرکت شریک نباید ثبت شود');
+});
+
+await test('تغییر حساب خرید: صندوق → حساب بانکی → صندوق (برگشت کامل)', async () => {
+  const ing = await inv.addIngredient({ name: 'آرد تست تغییر حساب بانکی', baseUnit: 'کیلوگرم' });
+  const p = await pur.createPurchase({
+    supplierId: supplier.id,
+    items: [{ ingredientId: ing.id, qty: 1, unit: 'کیلوگرم', unitPrice: 77000 }],
+    paid: 77000,
+  });
+  const bal0 = await cashSvc.cashBalance();
+  let tx = await acctSvc.listTransactions({});
+  const row = tx.rows.find((r) => r.kind === 'purchase' && r.refId === p.id);
+  assert.equal(row.accountId, 'cash', 'خرید نقدی باید حساب صندوق باشد');
+  await acctSvc.changeAccount(row, 'bank');
+  let after = await db.get('purchases', p.id);
+  assert.equal(after.paymentSource, 'bank');
+  assert.equal(await cashSvc.cashBalance(), bal0 + 77000, 'سند دخل خرید باید از گردش دخل خارج شود');
+  tx = await acctSvc.listTransactions({});
+  const rowBank = tx.rows.find((r) => r.kind === 'purchase' && r.refId === p.id);
+  assert.equal(rowBank.accountId, 'bank', 'بعد از تغییر، حساب باید بانک نشان دهد');
+  await acctSvc.changeAccount(rowBank, 'cash');
+  after = await db.get('purchases', p.id);
+  assert.equal(after.paymentSource, 'cash');
+  assert.equal(await cashSvc.cashBalance(), bal0, 'بازگشت به صندوق باید دخل را دقیقاً برگرداند');
 });
 
 /* ============================================================ */
