@@ -166,7 +166,7 @@ function renderList(el) {
       <div class="row-actions">
         ${r.staffId
           ? '<span class="text-muted text-sm" title="فیش حقوق از صفحه پرسنل مدیریت می‌شود">حقوق</span>'
-          : `<button class="btn btn-ghost btn-sm" data-edit="${r.id}" type="button">${icon('edit')}</button>`}
+          : `<button class="btn btn-outline btn-sm" data-edit="${r.id}" type="button" title="اصلاح هزینه — جابه‌جایی بین صندوق و حساب بانکی (بدون تغییر در دخل)">${icon('edit')} اصلاح</button>`}
         <button class="btn btn-ghost btn-sm text-danger" data-del="${r.id}" type="button">${icon('trash')}</button>
       </div>`,
     onRender: (wrap) => {

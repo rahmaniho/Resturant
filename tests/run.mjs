@@ -2677,6 +2677,29 @@ await test('هر هزینه — حتی با منبع بانکی — از صند�
   assert.equal(await cashMod.cashBalance(), bal0, 'حذف هزینه باید مبلغ را به صندوق برگرداند');
 });
 
+await test('اصلاح منبع پرداخت هزینه (صندوق ↔ بانک) — اثر دخل ثابت می‌ماند', async () => {
+  const cashMod2 = await import('../js/services/cashService.js');
+  const expMod2 = await import('../js/services/expenseService.js');
+  const bal0 = await cashMod2.cashBalance();
+  const e = await expMod2.addExpense({ category: 'تعمیرات اصلاح منبع', amount: 120000, description: 'تعمیر یخچال', source: 'cash' });
+  const bal1 = await cashMod2.cashBalance();
+  assert.equal(bal0 - bal1, 120000, 'هزینه از صندوق کسر نشد');
+
+  const toCard = await expMod2.updateExpense(e.id, { source: 'card' });
+  assert.equal(toCard.source, 'card');
+  assert.equal(await cashMod2.cashBalance(), bal1, 'تغییر منبع نباید دخل را تغییر دهد');
+  const linked = (await db.getAll('cashEntries')).find((c) => c.refType === 'expense' && c.refId === e.id);
+  assert.ok(linked, 'سند صندوق مرتبط یافت نشد');
+  assert.equal(linked.amount, 120000, 'مبلغ سند صندوق باید هم‌گام بماند');
+
+  const toCash = await expMod2.updateExpense(e.id, { source: 'cash' });
+  assert.equal(toCash.source, 'cash');
+  assert.equal(await cashMod2.cashBalance(), bal1, 'بازگردانی منبع هم نباید دخل را تغییر دهد');
+
+  await expMod2.deleteExpense(e.id);
+  assert.equal(await cashMod2.cashBalance(), bal0, 'حذف هزینه باید مبلغ را به صندوق برگرداند');
+});
+
 await test('دریافت طلب نسیه تنها راه ورود نسیه به صندوق است', async () => {
   const cashMod = await import('../js/services/cashService.js');
   const { sale } = await sales.createSale({
