@@ -150,24 +150,26 @@ function renderList(el) {
       { key: 'date', label: 'تاریخ', cls: 'num', width: '95px' },
       { key: 'category', label: 'دسته' },
       { key: 'description', label: 'شرح' },
-      { key: 'sourceLabel', label: 'منبع پرداخت', render: (r) => (r.source === 'cash' ? '<span class="badge green">صندوق</span>' : '<span class="badge blue">بانک</span>') },
+      { key: 'sourceLabel', label: 'منبع پرداخت', render: (r) => (r.expenseKind === 'purchase' || r.purchaseId ? '<span class="badge gold">خرید</span>' : r.source === 'cash' ? '<span class="badge green">صندوق</span>' : '<span class="badge blue">بانک</span>') },
       { key: 'typeLabel', label: 'نوع', render: (r) => (r.recurringId ? '<span class="badge gold">دوره‌ای</span>' : '') },
       { key: 'amountText', label: 'مبلغ', cls: 'num' },
     ],
     rows: ctx.expenses.map((e) => ({
       ...e,
       amountText: fmtMoney(e.amount),
-      sourceLabel: e.source === 'cash' ? 'صندوق' : 'بانک',
+      sourceLabel: e.expenseKind === 'purchase' || e.purchaseId ? 'خرید کالا' : e.source === 'cash' ? 'صندوق' : 'بانک',
       typeLabel: e.recurringId ? 'دوره‌ای' : 'عادی',
     })),
     searchKeys: ['description', 'category'],
     excel: { filename: `expenses-${ctx.month}`, sheetName: 'هزینه‌ها' },
     rowActions: (r) => `
       <div class="row-actions">
-        ${r.staffId
+        ${(r.expenseKind === 'purchase' || r.purchaseId)
+          ? '<span class="text-muted text-sm" title="سند خودکار خرید — مدیریت از صفحهٔ «خریدها»">خرید</span>'
+          : r.staffId
           ? '<span class="text-muted text-sm" title="فیش حقوق از صفحه پرسنل مدیریت می‌شود">حقوق</span>'
           : `<button class="btn btn-outline btn-sm" data-edit="${r.id}" type="button" title="اصلاح هزینه — جابه‌جایی بین صندوق و حساب بانکی (بدون تغییر در دخل)">${icon('edit')} اصلاح</button>`}
-        <button class="btn btn-ghost btn-sm text-danger" data-del="${r.id}" type="button">${icon('trash')}</button>
+        ${(r.expenseKind === 'purchase' || r.purchaseId) ? '' : `<button class="btn btn-ghost btn-sm text-danger" data-del="${r.id}" type="button">${icon('trash')}</button>`}
       </div>`,
     onRender: (wrap) => {
       wrap.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => expenseModal(ctx.expenses.find((x) => x.id === b.dataset.edit))));
