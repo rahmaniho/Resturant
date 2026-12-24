@@ -262,6 +262,119 @@ export async function createSale(input) {
 }
 
 /**
+ * اصلاح تفکیک پرداخت یک سند فروش ثبت‌شده: جابه‌جایی بین «نقدی» و «کارت‌خوان»
+ * (برای وقتی که اشتباهاً پرداخت با روش نادرست ثبت شده).
+ *
+ * قاعده‌ها:
+ * - مبلغ نسیه (credit) و مبلغ کل فروش تغییر نمی‌کنند؛ جمع «نقدی + کارت‌خوان» باید دقیقاً ثابت بماند.
+ * - اسناد صندوق به‌روز می‌شوند؛ اگر بخشی صفر شود همان سند حذف می‌شود (createSale هم سند صفر ثبت نمی‌کند).
+ * - اگر مبلغ کارت عوض شد، تفکیک دستگاه‌ها (cardSplits) هم‌خوان می‌شود؛ کسر دستگاه‌ها فقط با انتخاب صریح ترمینال حفظ/ست می‌شود.
+ * - پرچم‌های قدیمی excludeFromCashbox روی سند‌های موجود حفظ می‌شوند؛ سند جدید (مثلاً نقدی→کارت) بدون پرچم ساخته می‌شود.
+ */
+export async function editSalePayments(saleId, { cash, card, cardTerminalId } = {}) {
+  const sale = await db.get('sales', saleId);
+  if (!sale) throw new Error('سند فروش یافت نشد');
+  const oldCash = roundToman(num(sale.payments?.cash, 0));
+  const oldCard = roundToman(num(sale.payments?.card, 0));
+  const credit = roundToman(num(sale.payments?.credit, 0));
+  const newCash = roundToman(num(cash, NaN));
+  const newCard = roundToman(num(card, NaN));
+  if (!Number.isFinite(newCash) || !Number.isFinite(newCard)) throw new Error('مبلغ‌ها را درست وارد کنید');
+  if (newCash < 0 || newCard < 0) throw new Error('مبلغ‌ها نمی‌توانند منفی باشند');
+  const oldSum = roundToman(oldCash + oldCard);
+  const newSum = roundToman(newCash + newCard);
+  if (Math.abs(newSum - oldSum) > 0.5) {
+    throw new Error(`جمع نقدی و کارت‌خوان (${fmtMoneyLocal(newSum)}) باید برابر جمع فعلیِ همین دو بخش (${fmtMoneyLocal(oldSum)}) باشد؛ برای تغییر نسیه این ابزار نیست`);
+  }
+  const totalQty = (sale.items || []).reduce((sum, i) => sum + num(i.qty, 0), 0);
+
+  // هم‌خوانی تفکیک دستگاه‌های کارت‌خوان با مبلغ جدید کارت
+  let cardTerminal = sale.cardTerminal || null;
+  let cardSplits = Array.isArray(sale.cardSplits) ? [...sale.cardSplits] : [];
+  if (newCard !== oldCard) {
+    cardSplits = [];
+    if (cardTerminalId !== undefined) {
+      if (!cardTerminalId) {
+        cardTerminal = null;
+      } else {
+        const t = (getSettings().cardTerminals || []).find((x) => x.id === cardTerminalId);
+        cardTerminal = t ? { id: t.id, name: t.name } : null;
+      }
+    } else if (newCard === 0) {
+      cardTerminal = null;
+    }
+    // در غیر این صورت ترمینال ثبت‌شدهٔ فروش حفظ می‌شود
+  } else if (newCard > 0 && cardTerminalId !== undefined && cardTerminalId !== (sale.cardTerminal?.id || '')) {
+    // حتی با تغییر نکردن مبلغ، کاربر می‌تواند دستگاه را صریح اصلاح کند
+    if (!cardTerminalId) cardTerminal = null;
+    else {
+      const t = (getSettings().cardTerminals || []).find((x) => x.id === cardTerminalId);
+      cardTerminal = t ? { id: t.id, name: t.name } : null;
+    }
+    cardSplits = [];
+  }
+
+  const cashEntries = await db.getAll('cashEntries');
+  const findEntry = (refType) => cashEntries.find((e) => e.refType === refType && e.refId === sale.id);
+  const ops = [];
+
+  const cashEntry = findEntry('sale');
+  if (newCash > 0) {
+    if (cashEntry) {
+      ops.push({ store: 'cashEntries', value: { ...cashEntry, amount: newCash, updatedAt: Date.now() } });
+    } else {
+      ops.push({
+        store: 'cashEntries',
+        value: {
+          id: uid('cash'), date: sale.date, time: sale.time, ts: Date.now(),
+          type: 'in', amount: newCash, category: 'فروش نقدی',
+          description: `فروش ${totalQty} قلم غذا`, refType: 'sale', refId: sale.id,
+        },
+      });
+    }
+  } else if (cashEntry) {
+    ops.push({ store: 'cashEntries', delete: cashEntry.id });
+  }
+
+  const cardEntry = findEntry('saleCard');
+  if (newCard > 0) {
+    const termName = cardSplits.length > 1 ? 'چند کارتخوان' : (cardSplits[0]?.name || cardTerminal?.name || '');
+    const desc = `کارت‌خوان${termName ? ' ' + termName : ''} — فروش ${totalQty} قلم`;
+    if (cardEntry) {
+      ops.push({ store: 'cashEntries', value: { ...cardEntry, amount: newCard, description: newCard !== oldCard ? desc : cardEntry.description, updatedAt: Date.now() } });
+    } else {
+      ops.push({
+        store: 'cashEntries',
+        value: {
+          id: uid('cash'), date: sale.date, time: sale.time, ts: Date.now(),
+          type: 'in', amount: newCard, category: 'فروش کارت‌خوان',
+          description: desc, refType: 'saleCard', refId: sale.id,
+        },
+      });
+    }
+  } else if (cardEntry) {
+    ops.push({ store: 'cashEntries', delete: cardEntry.id });
+  }
+
+  const receiptsSum = (sale.creditReceipts || []).reduce((sum, r) => sum + num(r.amount, 0), 0);
+  const after = {
+    ...sale,
+    payments: { cash: newCash, card: newCard, credit },
+    cardSplits,
+    cardTerminal,
+    received: roundToman(newCash + newCard + receiptsSum),
+    updatedAt: Date.now(),
+  };
+  ops.push({ store: 'sales', value: after });
+  await db.writeBatch(ops);
+  await db.logHistory({
+    entity: 'sales', entityId: sale.id, action: 'update', before: sale, after,
+    note: `اصلاح تفکیک پرداخت — نقدی: ${oldCash} ← ${newCash} | کارت‌خوان: ${oldCard} ← ${newCard}`,
+  });
+  return { sale: after };
+}
+
+/**
  * دریافت طلب نسیه از مشتری
  * مبلغ دریافتی وارد صندوق می‌شود و طلب باقی‌مانده فروش کاهش می‌یابد
  */

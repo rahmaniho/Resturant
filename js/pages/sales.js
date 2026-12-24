@@ -3,7 +3,7 @@
    ============================================================ */
 
 import { listCategories, listFoods } from '../services/menuService.js';
-import { createSale, listSales, deleteSale, receiveCredit, outstandingCredits, CREDIT_RECEIPT_METHODS } from '../services/salesService.js';
+import { createSale, listSales, deleteSale, receiveCredit, outstandingCredits, CREDIT_RECEIPT_METHODS, editSalePayments } from '../services/salesService.js';
 import { listMergedCustomers, addCustomer, normalizePhone } from '../services/customerService.js';
 import { ICONS, icon, toast, confirmDialog, buildTable, emptyState, openModal, datePickerHTML, fieldText, fieldNum, fieldSelect } from '../ui/components.js';
 import { getSettings } from '../core/settings.js';
@@ -893,6 +893,79 @@ function renderSalesList() {
   el.appendChild(table);
 }
 
+/**
+ * مودال اصلاح تفکیک پرداخت فاکتور ثبت‌شده: جابه‌جایی بین «نقدی» و «کارت‌خوان».
+ * مبلغ نسیه و مبلغ کل فاکتور تغییر نمی‌کند؛ جمع نقدی+کارت‌خوان باید دقیقاً ثابت بماند.
+ */
+function paymentEditModal(s, onSaved) {
+  const cashNow = num(s.payments?.cash, 0);
+  const cardNow = num(s.payments?.card, 0);
+  const creditNow = num(s.payments?.credit, 0);
+  const fixedSum = roundToman(cashNow + cardNow);
+  const terminals = (getSettings().cardTerminals || []);
+  const curTermId = s.cardTerminal?.id || '';
+
+  const content = document.createElement('div');
+  content.innerHTML = `
+    <div class="alert info mb-16">${icon('info')}<div>
+      برای وقتی که مبلغ «اشتباهاً نقدی» ثبت شده و باید به <b>حساب بانکی / کارت‌خوان</b> منتقل شود.<br/>
+      مبلغ نسیه و مبلغ کل فاکتور تغییر نمی‌کنند؛ فقط بین نقدی و کارت‌خوان جابه‌جا می‌کنید.
+    </div></div>
+    ${fieldNum({ id: 'pe-cash', label: 'مبلغ نقدی (تومان)', value: cashNow })}
+    ${fieldNum({ id: 'pe-card', label: 'مبلغ کارت‌خوان / بانک (تومان)', value: cardNow })}
+    ${terminals.length ? fieldSelect({ id: 'pe-term', label: 'دستگاه کارت‌خوان', options: terminals.map((t) => ({ value: t.id, label: t.name })), value: curTermId, placeholder: 'نامشخص' }) : ''}
+    <div class="summary-rows mt-16">
+      <div class="s-row"><span class="label">مجموع نقدی + کارت‌خوان (ثابت)</span><span class="mono-num" id="pe-sum-total">${fmtMoney(fixedSum)}</span></div>
+      <div class="s-row"><span class="label">نسیه (بدون تغییر)</span><span class="mono-num">${fmtMoney(creditNow)}</span></div>
+    </div>
+    <div class="hint mt-8" id="pe-sum-hint" style="min-height:1.4em"></div>`;
+
+  const footer = `<button class="btn btn-outline" data-cancel type="button">انصراف</button>
+                  <button class="btn btn-primary" id="pe-save" type="button">${icon('check')} ذخیره اصلاح</button>`;
+  const modal = openModal({ title: 'اصلاح تفکیک پرداخت فاکتور', content, footer, size: '' });
+  modal.foot.querySelector('[data-cancel]').addEventListener('click', modal.close);
+
+  const hint = modal.body.querySelector('#pe-sum-hint');
+  const saveBtn = modal.foot.querySelector('#pe-save');
+  const cashEl = modal.body.querySelector('#pe-cash');
+  const cardEl = modal.body.querySelector('#pe-card');
+
+  const recheck = () => {
+    const c = num(cashEl.value, 0);
+    const cd = num(cardEl.value, 0);
+    const sum = roundToman(c + cd);
+    const ok = Math.abs(sum - fixedSum) <= 0.5 && c >= 0 && cd >= 0;
+    hint.textContent = ok
+      ? `مجموع درست است (${fmtMoney(sum)}) — می‌توانید ذخیره کنید`
+      : `مجموع نقدی + کارت‌خوان باید ${fmtMoney(fixedSum)} بماند؛ الان ${fmtMoney(sum)} است`;
+    hint.classList.toggle('text-danger', !ok);
+    hint.classList.toggle('text-success', ok);
+    saveBtn.disabled = !ok;
+    return ok;
+  };
+  cashEl.addEventListener('input', recheck);
+  cardEl.addEventListener('input', recheck);
+  recheck();
+
+  saveBtn.addEventListener('click', async () => {
+    if (!recheck()) return;
+    const termEl = modal.body.querySelector('#pe-term');
+    const payload = { cash: num(cashEl.value, 0), card: num(cardEl.value, 0) };
+    if (termEl) payload.cardTerminalId = termEl.value || '';
+    saveBtn.disabled = true;
+    try {
+      const { sale: after } = await editSalePayments(s.id, payload);
+      Object.assign(s, after);
+      toast('تفکیک پرداخت فاکتور اصلاح شد');
+      modal.close();
+      if (typeof onSaved === 'function') onSaved();
+    } catch (e) {
+      toast(e.message || 'خطا در اصلاح پرداخت', 'error');
+      saveBtn.disabled = false;
+    }
+  });
+}
+
 export function showSaleDetail(s) {
   const content = document.createElement('div');
   content.innerHTML = `
@@ -933,6 +1006,7 @@ export function showSaleDetail(s) {
     </div>
     <div class="flex mt-16 flex-wrap">
       ${num(s.creditRemaining, 0) > 0 ? `<button class="btn btn-gold" id="detail-receive" type="button">${icon('wallet')} دریافت طلب نسیه</button>` : ''}
+      <button class="btn btn-outline" id="detail-edit-pay" type="button" title="جابه‌جایی بین نقدی و کارت‌خوان">${icon('edit')} اصلاح نقدی/کارت‌خوان</button>
       <button class="btn btn-outline" id="detail-print" type="button">${icon('pdf')} چاپ فاکتور</button>
       <button class="btn btn-outline" id="detail-pdf" type="button">${icon('pdf')} خروجی PDF فاکتور</button>
     </div>`;
@@ -941,6 +1015,12 @@ export function showSaleDetail(s) {
   modal.body.querySelector('#detail-receive')?.addEventListener('click', () => {
     modal.close();
     receiveModal((state?.sales || []).find((x) => x.id === s.id) || s);
+  });
+  modal.body.querySelector('#detail-edit-pay')?.addEventListener('click', () => {
+    paymentEditModal((state?.sales || []).find((x) => x.id === s.id) || s, () => {
+      modal.close();
+      showSaleDetail((state?.sales || []).find((x) => x.id === s.id) || s);
+    });
   });
   modal.body.querySelector('#detail-print')?.addEventListener('click', () => {
     try {

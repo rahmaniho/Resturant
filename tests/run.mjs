@@ -3712,6 +3712,58 @@ await test('restoreManualMojjodiEntry: سند «موجودی» خارج‌شده
   settingsMod3.saveSettings({ mojoodiRestoreDone: true });
 });
 
+await test('editSalePayments: جابه‌جایی کامل نقدی → کارت‌خوان (و برگشت) همه‌چیز را هم‌خوان می‌کند', async () => {
+  const salesSvc2 = await import('../js/services/salesService.js');
+  const menuSvc2 = await import('../js/services/menuService.js');
+  const cashMod4 = await import('../js/services/cashService.js');
+  const dbMod3 = await import('../js/core/db.js');
+  const cats = await menuSvc2.listCategories();
+  const food = await menuSvc2.addFood({ categoryId: cats[0].id, name: 'غذای اصلاح پرداخت تست', price: 50000 });
+  const { sale } = await salesSvc2.createSale({ items: [{ foodId: food.id, qty: 2 }], payments: { cash: 100000 } });
+  const balance = await cashMod4.cashBalance();
+
+  const { sale: after } = await salesSvc2.editSalePayments(sale.id, { cash: 0, card: 100000 });
+  assert.equal(after.payments.cash, 0);
+  assert.equal(after.payments.card, 100000);
+  assert.equal(after.payments.credit, 0);
+  assert.equal(after.received, 100000);
+  assert.equal(await cashMod4.cashBalance(), balance, 'جمع ورودی صندوق نباید تغییر کند');
+  let entries = await dbMod3.getAll('cashEntries');
+  assert.ok(!entries.some((e) => e.refType === 'sale' && e.refId === sale.id), 'سند نقدی صفر باید حذف شود');
+  assert.equal(entries.find((e) => e.refType === 'saleCard' && e.refId === sale.id)?.amount, 100000);
+
+  const back = await salesSvc2.editSalePayments(sale.id, { cash: 100000, card: 0 });
+  assert.equal(back.sale.payments.cash, 100000);
+  entries = await dbMod3.getAll('cashEntries');
+  assert.ok(!entries.some((e) => e.refType === 'saleCard' && e.refId === sale.id), 'سند کارت‌خوان صفر باید حذف شود');
+  assert.equal(entries.find((e) => e.refType === 'sale' && e.refId === sale.id)?.amount, 100000);
+  assert.equal(await cashMod4.cashBalance(), balance);
+
+  await salesSvc2.deleteSale(sale.id);
+});
+
+await test('editSalePayments: مجموع نقدی+کارت‌خوان ثابت می‌ماند و نسیه دست‌نخورده است', async () => {
+  const salesSvc3 = await import('../js/services/salesService.js');
+  const menuSvc3 = await import('../js/services/menuService.js');
+  const cats = await menuSvc3.listCategories();
+  const food = await menuSvc3.addFood({ categoryId: cats[0].id, name: 'غذای اصلاح پرداخت دوم', price: 40000 });
+  const { sale } = await salesSvc3.createSale({ items: [{ foodId: food.id, qty: 1 }], payments: { cash: 30000, card: 5000, credit: 5000 }, customer: { name: 'مشتری اصلاح پرداخت' } });
+
+  await assert.rejects(
+    () => salesSvc3.editSalePayments(sale.id, { cash: 10000, card: 0 }),
+    /باید برابر/,
+    'که‌شدن مجموع باید رد شود'
+  );
+
+  const ok = await salesSvc3.editSalePayments(sale.id, { cash: 0, card: 35000 });
+  assert.equal(ok.sale.payments.credit, 5000, 'نسیه نباید تغییر کند');
+  assert.equal(ok.sale.payments.cash, 0);
+  assert.equal(ok.sale.payments.card, 35000);
+  assert.equal(ok.sale.received, 35000);
+
+  await salesSvc3.deleteSale(sale.id);
+});
+
 section('ویرایش مشتری');
 
 await test('ویرایش نام/تلفن/نشانی مشتری: دفترچه و اسناد فروش هماهنگ می‌شوند', async () => {
