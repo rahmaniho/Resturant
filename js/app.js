@@ -24,6 +24,7 @@ import * as cashbox from './pages/cashbox.js';
 import * as expenses from './pages/expenses.js';
 import * as profitloss from './pages/profitloss.js';
 import * as reports from './pages/reports.js';
+import * as transactions from './pages/transactions.js';
 import * as daily from './pages/daily.js';
 import * as partners from './pages/partners.js';
 import * as personnel from './pages/personnel.js';
@@ -33,7 +34,7 @@ import * as settingsPage from './pages/settings.js';
 /** نقشه مسیرها — ترتیب نمایش در سایدبار */
 export const ROUTES = [
   { group: 'عمومی', modules: [dashboard, sales, invoices, proforma, customers] },
-  { group: 'گزارش‌ها', modules: [reports] },
+  { group: 'گزارش‌ها', modules: [reports, transactions] },
   { group: 'منو و انبار', modules: [menu, ingredients, warehouse, recipes, purchases] },
   { group: 'مالی', modules: [cashbox, expenses, profitloss, daily, partners] },
   { group: 'سیستم', modules: [personnel, backupPage, settingsPage] },
@@ -357,6 +358,7 @@ function openGuide() {
     ['profitloss', 'گزارش سود و زیان', 'درآمد، بهای تمام‌شده، ضایعات، هزینه‌ها و سود خالص بازه دلخواه + خروجی اکسل و PDF + «دفتر روزنامه» (همه رویدادهای مالی با ردیف‌های تعهدی و PDF چندبرگه‌ای/اکسل برای حسابدار) + «سود و زیان یک قلم منو» (ماه‌به‌ماه: تعداد فروش، تخفیف سرشکن، بهای تمام‌شده و سود/زیان هر غذا).'],
     ['proforma', 'پیش‌فاکتور', 'صدور پیش‌فاکتور برای مشتریان سازمانی/عادی: اقلام آزاد یا از منو، تخفیف، ارزش افزوده، شرایط پرداخت، شروط و پانوشت کاملاً سفارشی، شماره‌گذاری عددی پشت سرهم (سری مستقل)، چاپ/PDF رسمی برنددار و «تبدیل به فروش» (انتقال اقلام به سبد POS). تنظیمات پیش‌فرض در «تنظیمات پیش‌فاکتور» و در هر سند قابل تغییر است.'],
     ['reports', 'مرکز گزارش و خروجی', 'گزارش‌های Excel حرفه‌ای با فرمول‌های زنده + خروجی PDF رسمی A4 + خروجی CSV (جامع مدیریتی، فروش، سود و زیان، هزینه‌ها، صندوق، پرفروش‌ها، انبار، نسیه)؛ بازه و نوع گزارش دلخواه + خروجی سریع جدول‌ها با ستون‌های انتخابی.'],
+    ['transactions', 'گزارش تراکنش‌ها', 'همهٔ جریان‌های مالی (فروش نقدی/کارت‌خوان/نسیه، هزینه‌ها، خرید کالا، دریافت از مشتریان، پرداخت بدهی و حقوق، ثبت‌های دستی صندوق و حرکات شریک) در یک جدول قابل فیلتر و جست‌وجو؛ تفکیک با چیپ‌های نوع و فیلتر حساب؛ ردیف‌های تعهدی در جمع‌ها شمرده نمی‌شوند؛ دکمهٔ «تغییر حساب» هر تراکنش را بین صندوق/بانک/کارت‌خوان/شریک منتقل می‌کند بدون اینکه سند مالی حذف یا دوباره ثبت شود.'],
     ['daily', 'گزارش روزانه', 'خلاصه کامل یک روز: فروش به تفکیک غذا، پرداخت‌ها، خرید و ضایعات.'],
     ['personnel', 'مدیریت پرسنل', 'پرسنل و حقوق ماهانه؛ پرداخت حقوق هر ماه فقط یک بار پذیرفته می‌شود.'],
     ['backup', 'پشتیبان‌گیری', 'دانلود JSON، بازیابی کامل یا ادغام، خروجی اکسل کامل و بررسی سلامت داده‌ها.'],
