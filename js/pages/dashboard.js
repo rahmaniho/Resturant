@@ -2,11 +2,11 @@
    صفحه داشبورد — آمار، نمودارها و هشدارها
    ============================================================ */
 
-import { dashboardData, hourlyHeatmap, monthlyTrend } from '../services/reportService.js';
+import { dashboardData, hourlyHeatmap, monthlyTrend, monthDaysSales } from '../services/reportService.js';
 import { showSaleDetail } from './sales.js';
 import { getSettings } from '../core/settings.js';
 import { ICONS, kpiCard, emptyState, icon, toast } from '../ui/components.js';
-import { fmtMoney, fmtToman, fmtDate, fmtDateLong, fmtDateShort, toFa, weekdayOf, escapeHtml, num, todayJalali, addDaysJalali } from '../core/utils.js';
+import { fmtMoney, fmtToman, fmtDate, fmtDateLong, fmtDateShort, toFa, weekdayOf, escapeHtml, num, todayJalali, addDaysJalali, currentJalaliMonth, MONTHS } from '../core/utils.js';
 
 export const path = 'dashboard';
 export const title = 'داشبورد';
@@ -65,6 +65,18 @@ export async function render(root) {
         </div>
       </div>
       <div id="heat-wrap"><div class="empty-state"><p>در حال محاسبه…</p></div></div>
+    </div>
+    <div class="card mt-16" id="days-card">
+      <div class="card-title">${icon('calendar')} تاریخ‌های پرفروش ماه
+        <span class="text-muted text-sm" style="font-weight:400">روز × مبلغ فروش — هر چه تیره‌تر، پرفروش‌تر</span>
+        <div class="spacer"></div>
+        <div class="flex" style="gap:6px;align-items:center">
+          <button class="btn btn-ghost btn-sm" id="md-prev" type="button" title="ماه قبل" aria-label="ماه قبل">‹</button>
+          <span class="chip" id="md-label" style="cursor:default;font-weight:800"></span>
+          <button class="btn btn-ghost btn-sm" id="md-next" type="button" title="ماه بعد" aria-label="ماه بعد">›</button>
+        </div>
+      </div>
+      <div id="md-wrap"><div class="empty-state"><p>در حال محاسبه…</p></div></div>
     </div>`;
 
   const alerts = [];
@@ -141,7 +153,7 @@ export async function render(root) {
       <div class="dash-foot">
         <span>آخرین سند فروش: ${d.latestSaleAt ? `${fmtDate(d.latestSaleAt.date)} — ساعت ${toFa(d.latestSaleAt.time || '—')}` : 'هنوز فروشی ثبت نشده'}</span>
         <span class="dot" aria-hidden="true">•</span>
-        <span>به‌روزرسانی خودکار هر ۵ دقیقه</span>
+        <span>تازه‌سازی دستی — دکمهٔ «تازه‌سازی» بالا</span>
       </div>
     </div>`;
 
@@ -170,6 +182,36 @@ export async function render(root) {
     b.addEventListener('click', () => renderHeat(Number(b.dataset.heat)));
   });
   renderHeat(30);
+
+  // تاریخ‌های پرفروش ماه (پیش‌فرض: ماه جاری؛ قابل مرور ماه‌های گذشته)
+  const mdWrap = root.querySelector('#md-wrap');
+  const mdLabel = root.querySelector('#md-label');
+  const mdPrev = root.querySelector('#md-prev');
+  const mdNext = root.querySelector('#md-next');
+  let mdOffset = 0; // ۰ = ماه جاری؛ مقدار منفی = ماه‌های قبل
+  const shiftMonth = (jy, jm, delta) => {
+    let m = jm + delta; let y = jy;
+    while (m <= 0) { m += 12; y -= 1; }
+    while (m > 12) { m -= 12; y += 1; }
+    return { jy: y, jm: m };
+  };
+  const renderDays = async () => {
+    const cur = currentJalaliMonth();
+    const { jy, jm } = shiftMonth(cur.jy, cur.jm, mdOffset);
+    mdLabel.textContent = `${MONTHS[jm - 1]} ${toFa(jy)}`;
+    mdNext.disabled = mdOffset === 0;
+    mdPrev.disabled = mdOffset <= -36;
+    mdWrap.innerHTML = '<div class="empty-state"><p>در حال محاسبه…</p></div>';
+    try {
+      mdWrap.innerHTML = daysHTML(await monthDaysSales(jy, jm));
+    } catch (e) {
+      console.error(e);
+      mdWrap.innerHTML = '<div class="alert danger">خطا در محاسبهٔ فروش روزهای ماه</div>';
+    }
+  };
+  mdPrev.addEventListener('click', () => { mdOffset = Math.max(-36, mdOffset - 1); renderDays(); });
+  mdNext.addEventListener('click', () => { mdOffset = Math.min(0, mdOffset + 1); renderDays(); });
+  renderDays();
 
   // کلیک روی فروش‌های اخیر → نمایش فاکتور همان سند
   root.querySelectorAll('[data-sale]').forEach((row) => {
@@ -227,6 +269,53 @@ function heatHTML(hd) {
       <div class="text-sm">پیک: ${peak}</div>
       <div class="text-sm text-muted">${toFa(hd.totalCount)} سند • ${fmtMoney(hd.totalRevenue)} تومان در این بازه</div>
     </div>`;
+}
+
+/** ساخت گرید روزهای ماه با شدت رنگ بر اساس مبلغ فروش */
+function daysHTML(md) {
+  if (!md.totalCount) {
+    return emptyState({ title: 'فروشی در این ماه ثبت نشده', text: 'با ثبت فروش، روزهای پرفروش این‌جا دیده می‌شود' });
+  }
+  const DAY_IDX = [6, 0, 1, 2, 3, 4, 5]; // شنبه..جمعه
+  const HEADS = ['ش', 'ی', 'د', 'س', 'چ', 'پ', 'ج'];
+  const fmtCompact = (n) => {
+    if (n >= 1e6) return `${toFa((n / 1e6).toFixed(1))}م`;
+    if (n >= 1e3) return `${toFa(Math.round(n / 1e3))}هـ`;
+    return toFa(n);
+  };
+  const alpha = (rev) => (rev > 0 ? (0.14 + 0.74 * (rev / (md.maxRevenue || 1))).toFixed(3) : '0');
+  // جای خالی قبل از روز اول (بر اساس روز هفته)
+  const firstIdx = DAY_IDX.indexOf(md.days[0]?.weekdayIdx ?? 6);
+  const cells = [...Array(Math.max(0, firstIdx)).fill(null), ...md.days];
+  const rows = [];
+  for (let i = 0; i < cells.length; i += 7) rows.push(cells.slice(i, i + 7));
+  while (rows.length && rows[rows.length - 1].length < 7) rows[rows.length - 1].push(null);
+
+  const grid = rows.map((row) => `<div class="md-row">${row.map((d) => {
+    if (!d) return '<div class="md-day-blank"></div>';
+    const a = alpha(d.revenue);
+    const on = d.revenue > 0;
+    const bg = on ? ` style="background:rgba(20,80,61,${a});${Number(a) > 0.55 ? 'color:#fff;' : ''}"` : '';
+    const isBest = md.best && d.date === md.best.date;
+    const title = `${fmtDate(d.date)} (${d.weekday}) — ${toFa(d.count)} فروش • ${fmtMoney(d.revenue)} تومان`;
+    return `<div class="md-day${on ? ' on' : ''}${isBest ? ' best' : ''}"${bg} title="${escapeHtml(title)}"><span class="md-daynum">${toFa(d.day)}</span>${on ? `<span class="md-rev">${fmtCompact(d.revenue)}</span>` : ''}</div>`;
+  }).join('')}</div>`).join('');
+
+  const best = md.best
+    ? `<b>${escapeHtml(md.best.weekday)} ${toFa(md.best.day)} ${escapeHtml(MONTHS[md.jm - 1])}</b> — ${toFa(md.best.count)} فروش (${fmtMoney(md.best.revenue)} تومان)`
+    : '—';
+  const top3 = (md.top3 || []).map((d, i) => `<span class="chip" style="cursor:default">${toFa(i + 1)}) ${escapeHtml(d.weekday)} ${toFa(d.day)} ${escapeHtml(MONTHS[md.jm - 1])} — ${fmtMoney(d.revenue)}</span>`).join(' ');
+  return `
+    <div class="month-days" role="table" aria-label="فروش روزهای ${escapeHtml(md.monthLabel)}">
+      <div class="md-row">${HEADS.map((h) => `<div class="md-head">${h}</div>`).join('')}</div>
+      ${grid}
+    </div>
+    <div class="heat-foot">
+      <div class="heat-legend"><span class="text-sm text-muted">کم</span><span class="heat-legend-bar" aria-hidden="true"></span><span class="text-sm text-muted">زیاد</span></div>
+      <div class="text-sm">پر فروش‌ترین روز: ${best}</div>
+      <div class="text-sm text-muted">${toFa(md.totalCount)} سند • ${fmtMoney(md.totalRevenue)} تومان در این ماه</div>
+    </div>
+    ${top3 ? `<div class="flex flex-wrap mt-8" style="gap:6px;align-items:center"><span class="text-sm text-muted">برترین روزها:</span>${top3}</div>` : ''}`;
 }
 
 /** وضعیت تیک‌های نمودار ماهانه (در localStorage ذخیره می‌شود) */

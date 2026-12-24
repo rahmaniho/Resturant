@@ -10,6 +10,7 @@ import { listSuppliers } from './purchaseService.js';
 import {
   num, roundToman, todayJalali, addDaysJalali, lastMonths,
   currentJalaliMonth, jalaliToDate, toFa,
+  jalaliMonthRange, daysInMonth, weekdayOf, MONTHS,
 } from '../core/utils.js';
 
 /* ---------- ساعت‌های پرفروش (نقشه‌گرمای روز × ساعت) ---------- */
@@ -77,6 +78,101 @@ export async function hourlyHeatmap(from, to) {
     from, to, hours, dayNames: DAY_NAMES, cells, maxRevenue, maxCount, peak,
     totalCount: parsed.length,
     totalRevenue: roundToman(parsed.reduce((a, p) => a + num(p.sale.total, 0), 0)),
+  };
+}
+
+/* ---------- تاریخ‌های پرفروش ماه (روز × فروش) ---------- */
+
+
+/**
+ * مبلغ/تعداد فروش هر روز یک ماه شمسی (برای نمایش «تاریخ‌های پرفروش ماه»).
+ * @param {number} jy سال شمسی
+ * @param {number} jm ماه (۱..۱۲)
+ * @returns {{jy:number,jm:number,monthLabel:string,from:string,to:string,days:Array<{day:number,date:string,weekday:string,weekdayIdx:number,count:number,revenue:number}>,maxRevenue:number,best:object|null,top3:object[],totalCount:number,totalRevenue:number}}
+ */
+export async function monthDaysSales(jy, jm) {
+  const y = Number(jy), m = Number(jm);
+  if (!Number.isInteger(y) || !Number.isInteger(m) || m < 1 || m > 12) throw new Error('ماه نامعتبر است');
+  const { from, to } = jalaliMonthRange(y, m);
+  const dim = daysInMonth(y, m);
+  const sales = await db.getAll('sales');
+  const byDay = new Map();
+  for (const sale of sales) {
+    if (sale.date < from || sale.date > to) continue;
+    const cur = byDay.get(sale.date) || { count: 0, revenue: 0 };
+    cur.count += 1;
+    cur.revenue = roundToman(cur.revenue + num(sale.total, 0));
+    byDay.set(sale.date, cur);
+  }
+  const days = [];
+  let maxRevenue = 0, totalCount = 0, totalRevenue = 0;
+  for (let d = 1; d <= dim; d += 1) {
+    const date = `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    const agg = byDay.get(date) || { count: 0, revenue: 0 };
+    let weekdayIdx = null;
+    try { weekdayIdx = jalaliToDate(date).getDay(); } catch { weekdayIdx = null; }
+    days.push({
+      day: d, date, weekday: weekdayOf(date), weekdayIdx,
+      count: agg.count, revenue: agg.revenue,
+    });
+    if (agg.revenue > maxRevenue) maxRevenue = agg.revenue;
+    totalCount += agg.count;
+    totalRevenue = roundToman(totalRevenue + agg.revenue);
+  }
+  let best = null;
+  for (const d of days) {
+    if (d.count === 0) continue;
+    if (!best || d.revenue > best.revenue || (d.revenue === best.revenue && d.count > best.count)) best = d;
+  }
+  const top3 = days.filter((d) => d.count > 0).sort((a, b) => b.revenue - a.revenue || b.count - a.count).slice(0, 3);
+  return {
+    jy: y, jm: m, from, to, days, maxRevenue, best, top3, totalCount, totalRevenue,
+    monthLabel: `${MONTHS[m - 1]} ${toFa(y)}`,
+  };
+}
+
+/* ---------- سود و زیان یک قلم منو در ماه ---------- */
+
+/**
+ * تحلیل فروش و سود/زیان یک غذای منو در بازه.
+ * تخفیف کل هر سند به‌صورت سرشکن (بر اساس سهم هر قلم از مبلغ ناخالص سند) لحاظ می‌شود.
+ * بهای تمام‌شده از نسخهٔ ثبت‌شده هنگام فروش (item.cost) خوانده می‌شود.
+ * @param {{from:string,to:string,foodId:string}} cfg
+ */
+export async function menuItemProfit({ from, to, foodId }) {
+  if (!foodId) throw new Error('قلم منو را انتخاب کنید');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(from || '') || !/^\d{4}-\d{2}-\d{2}$/.test(to || '')) {
+    throw new Error('بازه تاریخ نامعتبر است');
+  }
+  const sales = await db.getAll('sales');
+  let qty = 0, revenue = 0, discountShare = 0, cogs = 0, orders = 0, foodName = '';
+  for (const s of sales) {
+    if (s.date < from || s.date > to) continue;
+    const items = s.items || [];
+    const subtotal = num(s.subtotal, 0) || items.reduce((a, i) => a + num(i.total, 0), 0);
+    const discount = num(s.discount, 0);
+    let hit = false;
+    for (const it of items) {
+      if (it.foodId !== foodId) continue;
+      hit = true;
+      const lineTotal = num(it.total, 0);
+      const share = subtotal > 0 ? lineTotal / subtotal : 0;
+      qty += num(it.qty, 0);
+      revenue = roundToman(revenue + lineTotal);
+      discountShare = roundToman(discountShare + discount * share);
+      cogs = roundToman(cogs + num(it.cost, 0));
+      if (it.foodName) foodName = it.foodName;
+    }
+    if (hit) orders += 1;
+  }
+  const netRevenue = roundToman(revenue - discountShare);
+  const profit = roundToman(netRevenue - cogs);
+  const margin = netRevenue > 0 ? Math.round((profit / netRevenue) * 1000) / 10 : 0;
+  const avgProfit = qty > 0 ? roundToman(profit / qty) : 0;
+  return {
+    foodName, from, to, foodId, orders,
+    qty: Math.round(qty * 1000) / 1000,
+    revenue, discountShare, netRevenue, cogs, profit, margin, avgProfit,
   };
 }
 

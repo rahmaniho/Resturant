@@ -3735,6 +3735,85 @@ await test('ویرایش نام/تلفن/نشانی مشتری: دفترچه و 
   document.querySelectorAll('.modal-backdrop').forEach((m) => m.remove());
 });
 
+section('تاریخ‌های پرفروش ماه و سود قلم منو');
+
+await test('monthDaysSales: روزهای ماه با فروش امروز و بهترین روز', async () => {
+  const svc = await import('../js/services/reportService.js');
+  const salesMod = await import('../js/services/salesService.js');
+  const menuSvc = await import('../js/services/menuService.js');
+  const cats = await menuSvc.listCategories();
+  const food = await menuSvc.addFood({ categoryId: cats[0].id, name: 'غذای روزهای پرفروش تست', price: 60000 });
+  await salesMod.createSale({ items: [{ foodId: food.id, qty: 1 }], payments: { cash: 60000 } });
+  const t = U.todayJalali();
+  const [jy, jm] = t.split('-').map(Number);
+  const md = await svc.monthDaysSales(jy, jm);
+  assert.equal(md.days.length, U.daysInMonth(jy, jm));
+  assert.ok(md.totalCount >= 1, 'تعداد سندهای ماه صفر است');
+  assert.ok(md.totalRevenue >= 60000, `totalRevenue=${md.totalRevenue}`);
+  assert.ok(md.best && md.best.revenue >= 60000, 'بهترین روز محاسبه نشد');
+  assert.ok(md.days.find((d) => d.date === t).count >= 1, 'فروش امروز در گرید نیست');
+  assert.ok(md.top3.length >= 1 && md.top3.length <= 3);
+  await assert.rejects(() => svc.monthDaysSales(jy, 13), /ماه نامعتبر/);
+});
+
+await test('menuItemProfit: مقدار و سود/زیان قلم در ماه (بهای تمام‌شده + تخفیف سرشکن)', async () => {
+  const svc = await import('../js/services/reportService.js');
+  const rec = await import('../js/services/recipeService.js');
+  const menuSvc = await import('../js/services/menuService.js');
+  const salesMod = await import('../js/services/salesService.js');
+  const newIng = await inv.addIngredient({ name: 'مادهٔ سود قلم تست', baseUnit: 'گرم', minStock: 0 });
+  await inv.manualIn({ ingredientId: newIng.id, qty: 1000, unit: 'گرم', unitCost: 300000 }); // ۳۰۰ هر گرم
+  const cats = await menuSvc.listCategories();
+  const food = await menuSvc.addFood({ categoryId: cats[0].id, name: 'غذای سود قلم تست', price: 120000 });
+  await rec.saveRecipe(food.id, [{ ingredientId: newIng.id, qty: 100, unit: 'گرم' }]); // بهای هر پرس ۳۰٬۰۰۰
+  await salesMod.createSale({
+    items: [{ foodId: food.id, qty: 3 }],
+    payments: { cash: 300000 },
+    discount: 60000,
+  });
+  const t = U.todayJalali();
+  const [jy, jm] = t.split('-').map(Number);
+  const { from, to } = U.jalaliMonthRange(jy, jm);
+  const r = await svc.menuItemProfit({ from, to, foodId: food.id });
+  assert.equal(r.foodName, 'غذای سود قلم تست');
+  assert.equal(r.qty, 3);
+  assert.equal(r.orders, 1);
+  assert.equal(r.revenue, 360000);
+  assert.equal(r.discountShare, 60000);
+  assert.equal(r.netRevenue, 300000);
+  assert.equal(r.cogs, 90000, `cogs=${r.cogs}`);
+  assert.equal(r.profit, 210000, `profit=${r.profit}`);
+  assert.equal(r.margin, 70);
+  assert.equal(r.avgProfit, 70000);
+  await assert.rejects(() => svc.menuItemProfit({ from, to, foodId: '' }), /قلم منو/);
+});
+
+await test('UI داشبورد: کارت «تاریخ‌های پرفروش ماه» رندر می‌شود', async () => {
+  await app.navigate('dashboard');
+  await new Promise((r) => setTimeout(r, 450));
+  const page = document.getElementById('page');
+  assert.ok(page.querySelector('#days-card'), 'کارت تاریخ‌های پرفروش ماه نیست');
+  assert.ok(page.querySelector('#md-wrap .md-day.on'), 'هیچ روز پرفروشی رندر نشد');
+  assert.equal(page.querySelector('#md-next').disabled, true, 'دکمهٔ ماه بعد در ماه جاری باید غیرفعال باشد');
+  assert.ok(page.querySelector('#md-label').textContent.trim().length > 0, 'برچسب ماه خالی است');
+});
+
+await test('UI سود و زیان: کارت «سود و زیان یک قلم منو» محاسبه می‌کند', async () => {
+  await app.navigate('profitloss');
+  await new Promise((r) => setTimeout(r, 500));
+  const page = document.getElementById('page');
+  const card = page.querySelector('#mi-card');
+  assert.ok(card, 'کارت سود و زیان قلم منو نیست');
+  const foodOpt = [...card.querySelectorAll('#mi-food option')].find((o) => o.textContent.includes('غذای سود قلم تست'));
+  assert.ok(foodOpt, 'قلم تست در فهرست منو نیست');
+  card.querySelector('#mi-food').value = foodOpt.value;
+  card.querySelector('#mi-show').click();
+  await new Promise((r) => setTimeout(r, 350));
+  const text = card.querySelector('#mi-result').textContent;
+  assert.ok(text.includes('میزان فروش این قلم'), 'خروجی سود و زیان قلم نمایش داده نشد');
+  assert.ok(text.includes('سود') || text.includes('زیان'), 'ردیف سود/زیان نیست');
+});
+
 section('مهر و امضای مجموعه روی اسناد چاپی');
 
 await test('مهر و امضا از تنظیمات، روی فاکتور رسمی و پیش‌فاکتور چاپ می‌شود و با حذف ناپدید می‌شود', async () => {
