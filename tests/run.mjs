@@ -4077,6 +4077,46 @@ await test('customerStatementCfg: فاکتورهای باز، اقلام و جم
   assert.ok(cfg.blocks.some((b) => b.type === 'table' && b.title === 'ریز اقلام فاکتورهای باز'), 'جدول ریز اقلام نیست');
 });
 
+await test('UI فاکتورها: دکمهٔ «ویرایش» مودال اصلاح پرداخت را باز می‌کند و ذخیره می‌کند', async () => {
+  const menuSvc = await import('../js/services/menuService.js');
+  const salesSvc = await import('../js/services/salesService.js');
+  const cats = await menuSvc.listCategories();
+  const food = await menuSvc.addFood({ categoryId: cats[0].id, name: 'غذای ویرایش فاکتور UI', price: 30000 });
+  const { sale } = await salesSvc.createSale({ items: [{ foodId: food.id, qty: 1 }], payments: { cash: 30000 } });
+  const no = String(sale.officialNo);
+  await app.navigate('invoices');
+  await new Promise((r) => setTimeout(r, 300));
+  const page = document.getElementById('page');
+  const search = page.querySelector('[data-search]');
+  assert.ok(search, 'کادر جست‌وجو نیست');
+  search.value = no;
+  search.dispatchEvent(new window.Event('input', { bubbles: true }));
+  await new Promise((r) => setTimeout(r, 450));
+
+  const editBtn = page.querySelector(`[data-edit-pay="${sale.id}"]`);
+  assert.ok(editBtn, 'دکمهٔ ویرایش در ردیف نیست');
+  editBtn.click();
+  await new Promise((r) => setTimeout(r, 200));
+  const modal = document.querySelector('.modal-backdrop');
+  assert.ok(modal, 'مودال اصلاح باز نشد');
+  const cashIn = modal.querySelector('#pe-cash');
+  const cardIn = modal.querySelector('#pe-card');
+  assert.ok(cashIn && cardIn, 'فیلدهای نقدی/کارت‌خوان نیستند');
+  cashIn.value = '۰';
+  cardIn.value = U.formatNumInput(30000);
+  cashIn.dispatchEvent(new window.Event('input', { bubbles: true }));
+  cardIn.dispatchEvent(new window.Event('input', { bubbles: true }));
+  modal.querySelector('#pe-save').click();
+  await new Promise((r) => setTimeout(r, 250));
+
+  const after = await salesSvc.getSale(sale.id);
+  assert.equal(after.payments.cash, 0, 'مبلغ نقدی اصلاح نشد');
+  assert.equal(after.payments.card, 30000, 'مبلغ کارت‌خوان اصلاح نشد');
+
+  document.querySelectorAll('.modal-backdrop').forEach((m) => m.remove());
+  await salesSvc.deleteSale(sale.id);
+});
+
 await test('UI فاکتورها: بعد از جست‌وجو، دکمه‌های ردیف فعال می‌مانند (onRender)', async () => {
   const menuSvc = await import('../js/services/menuService.js');
   const salesSvc = await import('../js/services/salesService.js');
