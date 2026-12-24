@@ -20,6 +20,27 @@ export async function cashBalance() {
   return roundToman(bal);
 }
 
+/**
+ * تفکیک «موجودی نقدی» (فقط پول فیزیکی دخل؛ کارت‌خوان مستثنا):
+ * موجودی ابتدای صندوق + جمع ورودی‌های نقدی − جمع خروجی‌های نقدی.
+ * @returns {{balance:number, initial:number, totalIn:number, totalOut:number}}
+ */
+export async function cashBreakdown() {
+  const entries = await db.getAll('cashEntries');
+  let initial = 0, totalIn = 0, totalOut = 0;
+  for (const e of entries) {
+    if (e.excludeFromCashbox) continue;
+    const amt = num(e.amount, 0);
+    if (e.type === 'in') {
+      totalIn = roundToman(totalIn + amt);
+      if (e.refType === 'initial') initial = roundToman(initial + amt);
+    } else {
+      totalOut = roundToman(totalOut + amt);
+    }
+  }
+  return { balance: roundToman(totalIn - totalOut), initial, totalIn, totalOut };
+}
+
 /** مانده صندوق تا پایان یک تاریخ */
 export async function cashBalanceTo(date) {
   const entries = await db.getAll('cashEntries');

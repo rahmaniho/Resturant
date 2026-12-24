@@ -4,7 +4,7 @@
 
 import {
   cashBalance, listCashEntries, addCashEntry, deleteCashEntry, cashFlow, cardSalesFlow, cardTerminalsFlow,
-  cashReport, ensureInitialCash,
+  cashReport, ensureInitialCash, cashBreakdown,
 } from '../services/cashService.js';
 import { getSettings } from '../core/settings.js';
 import { creditReceiptsBreakdown } from '../services/salesService.js';
@@ -24,13 +24,20 @@ let filters = { from: '', to: '', type: '' };
 export async function render(root) {
   await ensureInitialCash();
   const month = currentMonth();
+  const today = todayJalali();
+  const allEntries = await listCashEntries();
+  const todayEntries = allEntries.filter((e) => e.date === today);
+  const todayIn = todayEntries.filter((e) => e.type === 'in').reduce((a, e) => a + num(e.amount, 0), 0);
+  const todayOut = todayEntries.filter((e) => e.type === 'out').reduce((a, e) => a + num(e.amount, 0), 0);
   ctx = {
     balance: await cashBalance(),
-    entries: await listCashEntries(),
+    entries: allEntries,
     monthFlow: await cashFlow(month.from, month.to),
     monthCard: await cardSalesFlow(month.from, month.to),
     monthCredit: await creditReceiptsBreakdown(month.from, month.to),
     monthTerminals: await cardTerminalsFlow(month.from, month.to),
+    cash: await cashBreakdown(),
+    todayIn, todayOut,
   };
 
   root.innerHTML = `
@@ -43,12 +50,30 @@ export async function render(root) {
         <button class="btn btn-outline" id="btn-excel" type="button">${icon('excel')} اکسل</button>
       </div>
 
+      <div class="card mb-16" id="cash-hero">
+        <div class="flex flex-wrap" style="gap:28px;align-items:center">
+          <div style="min-width:230px">
+            <div class="kpi-label">${icon('wallet')} موجودی نقدی (فیزیکی در دخل)</div>
+            <div class="hero-balance">${fmtMoney(ctx.cash.balance)} <span class="unit">تومان</span></div>
+            <div class="text-sm text-muted mt-8" style="max-width:280px">فقط پول نقدیِ داخل دخل؛ فروش‌های کارت‌خوان که به حساب دستگاه/بانک می‌روند لحاظ نشده‌اند.</div>
+            <div class="text-sm mt-8">امروز: ورودی <b class="text-success">${fmtMoney(ctx.todayIn)}</b> • خروجی <b class="text-danger">${fmtMoney(ctx.todayOut)}</b> • خالص <b>${fmtMoney(ctx.todayIn - ctx.todayOut)}</b> تومان</div>
+          </div>
+          <div class="spacer"></div>
+          <div class="summary-rows" style="min-width:290px">
+            <div class="s-row"><span class="label">موجودی ابتدای صندوق</span><span class="value mono-num">${fmtMoney(ctx.cash.initial)} تومان</span></div>
+            <div class="s-row"><span class="label">+ ورودی‌های نقدی (کل)</span><span class="value mono-num text-success">${fmtMoney(Math.max(0, ctx.cash.totalIn - ctx.cash.initial))} تومان</span></div>
+            <div class="s-row"><span class="label">− خروجی‌های نقدی (کل)</span><span class="value mono-num text-danger">${fmtMoney(ctx.cash.totalOut)} تومان</span></div>
+            <div class="s-row total"><span class="label"><b>موجودی نقدی</b></span><span class="value mono-num"><b>${fmtMoney(ctx.cash.balance)} تومان</b></span></div>
+          </div>
+        </div>
+      </div>
+
       <div class="kpi-grid kpi-5">
         <div class="kpi gold"><div class="kpi-label">${icon('wallet')} مانده صندوق</div><div class="kpi-value">${fmtMoney(ctx.balance)}<span class="unit">تومان</span></div></div>
         <div class="kpi good"><div class="kpi-label">${icon('arrowIn')} ورودی ماه جاری</div><div class="kpi-value">${fmtMoney(ctx.monthFlow.in)}<span class="unit">تومان</span></div></div>
         <div class="kpi bad"><div class="kpi-label">${icon('arrowOut')} خروجی ماه جاری</div><div class="kpi-value">${fmtMoney(ctx.monthFlow.out)}<span class="unit">تومان</span></div></div>
         <div class="kpi"><div class="kpi-label">${icon('chart')} خالص ماه جاری</div><div class="kpi-value ${ctx.monthFlow.net >= 0 ? 'text-success' : 'text-danger'}">${fmtMoney(ctx.monthFlow.net)}<span class="unit">تومان</span></div></div>
-        <div class="kpi"><div class="kpi-label">${icon('wallet')} فروش کارت‌خوان ماه</div><div class="kpi-value">${fmtMoney(ctx.monthCard)}<span class="unit">تومان</span></div><div class="kpi-sub">در گردش صندوق</div></div>
+        <div class="kpi"><div class="kpi-label">${icon('wallet')} فروش کارت‌خوان ماه</div><div class="kpi-value">${fmtMoney(ctx.monthCard)}<span class="unit">تومان</span></div><div class="kpi-sub">خارج از دخل — به حساب دستگاه</div></div>
       </div>
 
 

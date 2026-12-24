@@ -1779,6 +1779,23 @@ await test('UI صندوق: مودال گزارش صندوق با بازه، می
   assert.ok(!document.querySelector('.modal-backdrop'), 'مودال بسته نشد');
 });
 
+await test('صفحه دخل و صندوق: کارت «موجودی نقدی» (فیزیکی) رندر می‌شود و کارت‌خوان از دخل جداست', async () => {
+  const svc = await import('../js/services/cashService.js');
+  const br = await svc.cashBreakdown();
+  assert.equal(br.balance, br.totalIn - br.totalOut);
+  await app.navigate('cashbox');
+  await new Promise((r) => setTimeout(r, 350));
+  const hero = document.getElementById('cash-hero');
+  assert.ok(hero, 'کارت موجودی نقدی نیست');
+  assert.ok(hero.textContent.includes('موجودی نقدی'), 'عنوان کارت نیست');
+  assert.ok(hero.querySelector('.hero-balance'), 'عدد موجودی نقدی نیست');
+  assert.ok(hero.textContent.includes('موجودی ابتدای صندوق'), 'سطر سرمایهٔ اولیه نیست');
+  assert.ok(hero.textContent.includes('خروجی‌های نقدی'), 'سطر خروجی نقدی نیست');
+  const termSub = [...document.querySelectorAll('.kpi-sub')].map((x) => x.textContent).join(' ');
+  assert.ok(!termSub.includes('در گردش صندوق'), 'برچسب گمراه‌کنندهٔ «در گردش صندوق» هنوز هست');
+  assert.ok(termSub.includes('خارج از دخل'), 'برچسب کارت‌خوان «خارج از دخل» نشده');
+});
+
 await test('صفحه دخل و صندوق: کارت تفکیک کارت‌خوان‌ها با مبلغ هر دستگاه', async () => {
   await app.navigate('cashbox');
   await new Promise((r) => setTimeout(r, 350));
