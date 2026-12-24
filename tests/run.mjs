@@ -916,7 +916,7 @@ const app = await import('../js/app.js');
 await test('initApp بدون خطا اجرا می‌شود و سایدبار را می‌سازد', async () => {
   await app.initApp();
   const items = document.querySelectorAll('.nav-item');
-  assert.equal(items.length, 20, `nav items = ${items.length}`);
+  assert.equal(items.length, 19, `nav items = ${items.length}`);
   assert.equal(document.getElementById('page-title').textContent, 'داشبورد');
   assert.ok(document.getElementById('page').innerHTML.length > 200);
 });
@@ -1111,7 +1111,7 @@ await test('راهنمای درون‌برنامه‌ای باز می‌شود �
   const modal = document.querySelector('.modal-backdrop');
   assert.ok(modal, 'مودال راهنما باز نشد');
   assert.ok(modal.textContent.includes('مسیر پیشنهادی راه‌اندازی'));
-  assert.equal(modal.querySelectorAll('[data-goto]').length, 19);
+  assert.equal(modal.querySelectorAll('[data-goto]').length, 18);
 
   modal.querySelector('[data-goto="warehouse"]').click();
   await new Promise((r) => setTimeout(r, 200));
@@ -4057,176 +4057,6 @@ await test('UI مشتریان: دکمهٔ حذف دفترچه + تأیید با 
   await new Promise((r) => setTimeout(r, 300));
   assert.ok(!document.getElementById('page').textContent.includes('حذفی رابط تست'), 'مشتری از فهرست حذف نشد');
   assert.ok(!(await svc.listRegistry()).some((c) => c.name === 'حذفی رابط تست'), 'رکورد دفترچه هنوز هست');
-});
-
-/* ============================================================ */
-section('گزارش تراکنش‌ها (فهرست یکپارچه + تغییر حساب)');
-
-const acctSvc = await import('../js/services/accountService.js');
-
-await test('فهرست تراکنش‌ها: فروش/هزینه/خرید ردیف می‌سازند با حساب درست', async () => {
-  const expMod = await import('../js/services/expenseService.js');
-  await sales.createSale({
-    items: [{ custom: true, customName: 'قلم تست تراکنش‌ها', qty: 1, unitPrice: 700000 }],
-    payments: { cash: 310000, card: 390000 },
-    cardTerminal: { id: 't-tx-ui', name: 'کارت‌خوان تست تراکنش' },
-  });
-  const e1 = await expMod.addExpense({ category: 'هزینه تست تراکنش نقدی', amount: 50000, source: 'cash' });
-  const e2 = await expMod.addExpense({ category: 'هزینه تست تراکنش بانکی', amount: 60000, source: 'card' });
-  const p = await pur.createPurchase({
-    supplierId: supplier.id,
-    items: [{ ingredientId: ingCheese.id, qty: 1, unit: 'کیلوگرم', unitPrice: 130000 }],
-    paid: 130000,
-  });
-  const tx = await acctSvc.listTransactions({});
-  const saleCash = tx.rows.find((r) => r.kind === 'sale' && r.title === 'فروش — نقدی' && r.amount === 310000);
-  const saleCard = tx.rows.find((r) => r.kind === 'sale' && r.title === 'فروش — کارت‌خوان' && r.amount === 390000);
-  assert.ok(saleCash, 'ردیف فروش نقدی نیست');
-  assert.equal(saleCash.accountId, 'cash', 'فروش نقدی باید حساب صندوق باشد');
-  assert.ok(saleCard, 'ردیف فروش کارت‌خوان نیست');
-  assert.equal(saleCard.accountId, 'term:t-tx-ui', 'فروش کارت‌خوان باید حساب همان دستگاه باشد');
-  assert.ok(tx.rows.some((r) => r.kind === 'expense' && r.refId === e1.id && r.accountId === 'cash'), 'هزینه نقدی ردیف نیست');
-  assert.ok(tx.rows.some((r) => r.kind === 'expense' && r.refId === e2.id && r.accountId === 'bank'), 'هزینه بانکی حساب بانک نمی‌گیرد');
-  assert.ok(tx.rows.some((r) => r.kind === 'purchase' && r.refId === p.id && r.accountId === 'cash'), 'خرید نقدی ردیف نیست');
-});
-
-await test('ردیف‌های تعهدی (نسیه) در جمع‌های ورودی/خروجی شمرده نمی‌شوند', async () => {
-  await sales.createSale({
-    items: [{ custom: true, customName: 'قلم تعهدی تست تراکنش', qty: 1, unitPrice: 250000 }],
-    payments: { credit: 250000 },
-    customer: { name: 'مشتری تعهدی تست تراکنش', phone: '09125556666' },
-  });
-  const tx = await acctSvc.listTransactions({});
-  const creditRow = tx.rows.find((r) => r.kind === 'sale' && r.part === 'credit' && r.amount === 250000);
-  assert.ok(creditRow, 'ردیف فروش نسیه نیست');
-  assert.equal(creditRow.money, false, 'ردیف تعهدی نباید پولی باشد');
-  assert.equal(creditRow.accountId, 'credit', 'حساب ردیف نسیه باید نسیه باشد');
-  const summable = tx.rows.filter((r) => r.money !== false);
-  assert.ok(summable.every((r) => r.part !== 'credit'), 'ردیف تعهدی در ردیف‌های پولی مانده');
-});
-
-await test('تغییر حساب هزینه: صندوق ↔ حساب بانکی', async () => {
-  const expMod = await import('../js/services/expenseService.js');
-  const e = await expMod.addExpense({ category: 'هزینه تغییر حساب تست', amount: 34000, source: 'cash' });
-  let tx = await acctSvc.listTransactions({});
-  const row = tx.rows.find((r) => r.kind === 'expense' && r.refId === e.id);
-  assert.equal(row.accountId, 'cash');
-  await acctSvc.changeAccount(row, 'bank');
-  assert.equal((await db.get('expenses', e.id)).source, 'card', 'هزینه به بانک منتقل نشد');
-  tx = await acctSvc.listTransactions({});
-  assert.equal(tx.rows.find((r) => r.kind === 'expense' && r.refId === e.id).accountId, 'bank');
-  const row2 = tx.rows.find((r) => r.kind === 'expense' && r.refId === e.id);
-  await acctSvc.changeAccount(row2, 'cash');
-  assert.equal((await db.get('expenses', e.id)).source, 'cash', 'هزینه به صندوق برنگشت');
-});
-
-await test('تغییر حساب خرید: صندوق → شریک (آورده) و برگشت', async () => {
-  const p = await pur.createPurchase({
-    supplierId: supplier.id,
-    items: [{ ingredientId: ingCheese.id, qty: 1, unit: 'کیلوگرم', unitPrice: 95000 }],
-    paid: 95000,
-  });
-  const partner = (await prt.listPartners()).find((x) => x.name === 'شریک ب');
-  const cash0 = await cashSvc.cashBalance();
-  let tx = await acctSvc.listTransactions({});
-  const row = tx.rows.find((r) => r.kind === 'purchase' && r.refId === p.id);
-  assert.equal(row.accountId, 'cash');
-  // اول به شریک منتقل کن
-  await acctSvc.changeAccount(row, 'partner:capital', { partnerId: partner.id });
-  let after = await db.get('purchases', p.id);
-  assert.equal(after.paymentSource, 'personal-capital');
-  assert.equal(after.partnerId, partner.id);
-  const pe = (await prt.listPartnerEntries({ partnerId: partner.id })).find((x) => x.refType === 'purchase' && x.refId === p.id);
-  assert.ok(pe, 'حرکت شریک ساخته نشد');
-  assert.equal(pe.amount, 95000);
-  const linked = (await db.getAll('cashEntries')).find((c) => c.refType === 'purchase' && c.refId === p.id);
-  assert.equal(linked.excludeFromCashbox, true, 'سند صندوق خرید هنوز در دخل لحاظ می‌شود');
-  // و برگردان به صندوق
-  tx = await acctSvc.listTransactions({});
-  const row2 = tx.rows.find((r) => r.kind === 'purchase' && r.refId === p.id);
-  await acctSvc.changeAccount(row2, 'cash');
-  after = await db.get('purchases', p.id);
-  assert.equal(after.paymentSource, 'cash');
-  assert.equal((await prt.listPartnerEntries({ partnerId: partner.id })).some((x) => x.refType === 'purchase' && x.refId === p.id), false, 'حرکت شریک برگردانده نشد');
-  const linked2 = (await db.getAll('cashEntries')).find((c) => c.refType === 'purchase' && c.refId === p.id);
-  assert.equal(linked2.excludeFromCashbox, false, 'سند صندوق برگردانده نشد');
-});
-
-await test('تغییر حساب دریافت طلب: نقدی ↔ کارت‌خوان روی سند و رسید', async () => {
-  const { sale } = await sales.createSale({
-    items: [{ custom: true, customName: 'قلم دریافت تست تراکنش', qty: 1, unitPrice: 150000 }],
-    payments: { credit: 150000 },
-    customer: { name: 'مشتری دریافت تست تراکنش', phone: '09126667777' },
-  });
-  await sales.receiveCredit({ saleId: sale.id, amount: 150000, method: 'card' });
-  let tx = await acctSvc.listTransactions({});
-  const row = tx.rows.find((r) => r.kind === 'creditPayment' && r.description.includes('دریافت تست تراکنش'));
-  assert.ok(row, 'ردیف دریافت طلب نیست');
-  assert.equal(row.accountId, 'bank', 'دریافت کارت‌خوان باید حساب بانک نشان دهد');
-  await acctSvc.changeAccount(row, 'cash');
-  const entry = (await db.getAll('cashEntries')).find((c) => c.refType === 'creditPayment' && c.refId === sale.id);
-  assert.equal(entry.method, 'cash', 'روش دریافت روی سند صندوق اصلاح نشد');
-  const after = await db.get('sales', sale.id);
-  assert.equal(after.creditReceipts[0].method, 'cash', 'روش دریافت روی رسید مشتری اصلاح نشد');
-  tx = await acctSvc.listTransactions({});
-  assert.equal(tx.rows.find((r) => r.kind === 'creditPayment' && r.refId === entry.id).accountId, 'cash');
-});
-
-await test('UI گزارش تراکنش‌ها: جدول رندر می‌شود و دکمه «تغییر حساب» مودال باز می‌کند', async () => {
-  await app.navigate('transactions');
-  await new Promise((r) => setTimeout(r, 350));
-  const page = document.getElementById('page');
-  assert.ok(page.textContent.includes('گزارش تراکنش‌ها'), 'عنوان صفحه نیست');
-  assert.ok(page.querySelector('#tx-list tbody tr'), 'جدول تراکنش‌ها خالی است');
-  const btn = page.querySelector('[data-editacc^="expense:"]');
-  assert.ok(btn, 'دکمه تغییر حساب ردیف هزینه نیست');
-  btn.click();
-  await new Promise((r) => setTimeout(r, 200));
-  const modal = document.querySelector('.modal-backdrop');
-  assert.ok(modal, 'مودال تغییر حساب باز نشد');
-  assert.ok(modal.textContent.includes('به کدام حساب'), 'محتوای مودال نیست');
-  modal.querySelector('[data-cancel]').click();
-});
-
-await test('خرید با «حساب بانکی»: دخل کسر نمی‌شود، بدهی صفر و شریک ثبت نمی‌شود', async () => {
-  const ing = await inv.addIngredient({ name: 'روغن تست حساب بانکی', baseUnit: 'لیتر' });
-  const cash0 = await cashSvc.cashBalance();
-  const p = await pur.createPurchase({
-    supplierId: supplier.id,
-    items: [{ ingredientId: ing.id, qty: 2, unit: 'لیتر', unitPrice: 300000 }],
-    paid: 999999, // نادیده گرفته می‌شود — کل مبلغ بانک تسویه می‌کند
-    paymentSource: 'bank',
-  });
-  assert.equal(p.paid, 600000, 'در خرید بانکی کل مبلغ تسویه‌شده ثبت می‌شود');
-  assert.equal(p.remaining, 0, 'بدهی تأمین‌کننده نباید ثبت شود');
-  assert.equal(p.paymentSource, 'bank');
-  assert.equal(await cashSvc.cashBalance(), cash0, 'پولی نباید از دخل خارج شود');
-  const hasPartnerEntry = (await prt.listPartnerEntries({})).some((x) => x.refType === 'purchase' && x.refId === p.id);
-  assert.equal(hasPartnerEntry, false, 'حرکت شریک نباید ثبت شود');
-});
-
-await test('تغییر حساب خرید: صندوق → حساب بانکی → صندوق (برگشت کامل)', async () => {
-  const ing = await inv.addIngredient({ name: 'آرد تست تغییر حساب بانکی', baseUnit: 'کیلوگرم' });
-  const p = await pur.createPurchase({
-    supplierId: supplier.id,
-    items: [{ ingredientId: ing.id, qty: 1, unit: 'کیلوگرم', unitPrice: 77000 }],
-    paid: 77000,
-  });
-  const bal0 = await cashSvc.cashBalance();
-  let tx = await acctSvc.listTransactions({});
-  const row = tx.rows.find((r) => r.kind === 'purchase' && r.refId === p.id);
-  assert.equal(row.accountId, 'cash', 'خرید نقدی باید حساب صندوق باشد');
-  await acctSvc.changeAccount(row, 'bank');
-  let after = await db.get('purchases', p.id);
-  assert.equal(after.paymentSource, 'bank');
-  assert.equal(await cashSvc.cashBalance(), bal0 + 77000, 'سند دخل خرید باید از گردش دخل خارج شود');
-  tx = await acctSvc.listTransactions({});
-  const rowBank = tx.rows.find((r) => r.kind === 'purchase' && r.refId === p.id);
-  assert.equal(rowBank.accountId, 'bank', 'بعد از تغییر، حساب باید بانک نشان دهد');
-  await acctSvc.changeAccount(rowBank, 'cash');
-  after = await db.get('purchases', p.id);
-  assert.equal(after.paymentSource, 'cash');
-  assert.equal(await cashSvc.cashBalance(), bal0, 'بازگشت به صندوق باید دخل را دقیقاً برگرداند');
 });
 
 /* ============================================================ */

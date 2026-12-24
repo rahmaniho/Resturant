@@ -12,7 +12,7 @@ import {
   icon, toast, confirmDialog, buildTable, emptyState, openModal,
   fieldText, fieldNum, fieldDate, fieldSelect, setDateValue,
 } from '../ui/components.js';
-import { fmtMoney, fmtDate, fmtDateLong, toFa, escapeHtml, todayJalali, addDaysJalali, currentJalaliMonth, toEn } from '../core/utils.js';
+import { fmtMoney, fmtDate, fmtDateLong, toFa, escapeHtml, num, todayJalali, addDaysJalali, currentJalaliMonth, toEn } from '../core/utils.js';
 
 export const path = 'cashbox';
 export const title = 'دخل و صندوق';
