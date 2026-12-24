@@ -2677,6 +2677,29 @@ await test('هر هزینه — حتی با منبع بانکی — از صند�
   assert.equal(await cashMod.cashBalance(), bal0, 'حذف هزینه باید مبلغ را به صندوق برگرداند');
 });
 
+await test('اصلاح منبع پرداخت هزینه (صندوق ↔ بانک) — اثر دخل ثابت می‌ماند', async () => {
+  const cashMod2 = await import('../js/services/cashService.js');
+  const expMod2 = await import('../js/services/expenseService.js');
+  const bal0 = await cashMod2.cashBalance();
+  const e = await expMod2.addExpense({ category: 'تعمیرات اصلاح منبع', amount: 120000, description: 'تعمیر یخچال', source: 'cash' });
+  const bal1 = await cashMod2.cashBalance();
+  assert.equal(bal0 - bal1, 120000, 'هزینه از صندوق کسر نشد');
+
+  const toCard = await expMod2.updateExpense(e.id, { source: 'card' });
+  assert.equal(toCard.source, 'card');
+  assert.equal(await cashMod2.cashBalance(), bal1, 'تغییر منبع نباید دخل را تغییر دهد');
+  const linked = (await db.getAll('cashEntries')).find((c) => c.refType === 'expense' && c.refId === e.id);
+  assert.ok(linked, 'سند صندوق مرتبط یافت نشد');
+  assert.equal(linked.amount, 120000, 'مبلغ سند صندوق باید هم‌گام بماند');
+
+  const toCash = await expMod2.updateExpense(e.id, { source: 'cash' });
+  assert.equal(toCash.source, 'cash');
+  assert.equal(await cashMod2.cashBalance(), bal1, 'بازگردانی منبع هم نباید دخل را تغییر دهد');
+
+  await expMod2.deleteExpense(e.id);
+  assert.equal(await cashMod2.cashBalance(), bal0, 'حذف هزینه باید مبلغ را به صندوق برگرداند');
+});
+
 await test('دریافت طلب نسیه تنها راه ورود نسیه به صندوق است', async () => {
   const cashMod = await import('../js/services/cashService.js');
   const { sale } = await sales.createSale({
@@ -4052,6 +4075,46 @@ await test('customerStatementCfg: فاکتورهای باز، اقلام و جم
   const kpi = cfg.blocks.find((b) => b.type === 'kpis');
   assert.ok(kpi.items.some((i) => i.label.includes('طلب')), 'کارت KPI طلب نیست');
   assert.ok(cfg.blocks.some((b) => b.type === 'table' && b.title === 'ریز اقلام فاکتورهای باز'), 'جدول ریز اقلام نیست');
+});
+
+await test('UI فاکتورها: دکمهٔ «ویرایش» مودال اصلاح پرداخت را باز می‌کند و ذخیره می‌کند', async () => {
+  const menuSvc = await import('../js/services/menuService.js');
+  const salesSvc = await import('../js/services/salesService.js');
+  const cats = await menuSvc.listCategories();
+  const food = await menuSvc.addFood({ categoryId: cats[0].id, name: 'غذای ویرایش فاکتور UI', price: 30000 });
+  const { sale } = await salesSvc.createSale({ items: [{ foodId: food.id, qty: 1 }], payments: { cash: 30000 } });
+  const no = String(sale.officialNo);
+  await app.navigate('invoices');
+  await new Promise((r) => setTimeout(r, 300));
+  const page = document.getElementById('page');
+  const search = page.querySelector('[data-search]');
+  assert.ok(search, 'کادر جست‌وجو نیست');
+  search.value = no;
+  search.dispatchEvent(new window.Event('input', { bubbles: true }));
+  await new Promise((r) => setTimeout(r, 450));
+
+  const editBtn = page.querySelector(`[data-edit-pay="${sale.id}"]`);
+  assert.ok(editBtn, 'دکمهٔ ویرایش در ردیف نیست');
+  editBtn.click();
+  await new Promise((r) => setTimeout(r, 200));
+  const modal = document.querySelector('.modal-backdrop');
+  assert.ok(modal, 'مودال اصلاح باز نشد');
+  const cashIn = modal.querySelector('#pe-cash');
+  const cardIn = modal.querySelector('#pe-card');
+  assert.ok(cashIn && cardIn, 'فیلدهای نقدی/کارت‌خوان نیستند');
+  cashIn.value = '۰';
+  cardIn.value = U.formatNumInput(30000);
+  cashIn.dispatchEvent(new window.Event('input', { bubbles: true }));
+  cardIn.dispatchEvent(new window.Event('input', { bubbles: true }));
+  modal.querySelector('#pe-save').click();
+  await new Promise((r) => setTimeout(r, 250));
+
+  const after = await salesSvc.getSale(sale.id);
+  assert.equal(after.payments.cash, 0, 'مبلغ نقدی اصلاح نشد');
+  assert.equal(after.payments.card, 30000, 'مبلغ کارت‌خوان اصلاح نشد');
+
+  document.querySelectorAll('.modal-backdrop').forEach((m) => m.remove());
+  await salesSvc.deleteSale(sale.id);
 });
 
 await test('UI فاکتورها: بعد از جست‌وجو، دکمه‌های ردیف فعال می‌مانند (onRender)', async () => {

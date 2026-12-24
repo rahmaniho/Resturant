@@ -7,7 +7,7 @@ import { exportReceipt, printReceipt } from '../core/receipt.js';
 import {
   buildOfficialInvoice, exportOfficialPdf, printOfficialInvoice, ensureOfficialNo,
 } from '../core/officialInvoice.js';
-import { showSaleDetail } from './sales.js';
+import { showSaleDetail, paymentEditModal } from './sales.js';
 import { icon, toast, buildTable, emptyState, datePickerHTML, setDateValue, openModal } from '../ui/components.js';
 import { fmtMoney, fmtDate, toFa, num, todayJalali, addDaysJalali, escapeHtml, toEn } from '../core/utils.js';
 
@@ -119,6 +119,7 @@ function renderTable() {
     excel: { filename: `invoices-${range.from}-${range.to}`, sheetName: 'فاکتورها' },
     rowActions: (r) => `
       <div class="row-actions">
+        <button class="btn btn-outline btn-sm" data-edit-pay="${r.id}" type="button" title="ویرایش — جابه‌جایی نقدی/کارت‌خوان">${icon('edit')} ویرایش</button>
         <button class="btn btn-ghost btn-sm" data-view="${r.id}" type="button" title="جزئیات">${icon('eye')}</button>
         <button class="btn btn-outline btn-sm" data-official="${r.id}" type="button" title="فاکتور فروش رسمی">${icon('pdf')} رسمی</button>
         <button class="btn btn-ghost btn-sm" data-print="${r.id}" type="button" title="چاپ رسید">${icon('pdf')}</button>
@@ -126,6 +127,10 @@ function renderTable() {
       </div>`,
     onRender: (wrap) => {
       const find = (id) => rows.find((x) => x.id === id);
+      wrap.querySelectorAll('[data-edit-pay]').forEach((b) => b.addEventListener('click', () => {
+        const s = find(b.dataset.editPay);
+        if (s) paymentEditModal(s, () => renderTable());
+      }));
       wrap.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => {
         const s = find(b.dataset.view);
         if (s) showSaleDetail(s);

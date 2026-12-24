@@ -897,7 +897,7 @@ function renderSalesList() {
  * مودال اصلاح تفکیک پرداخت فاکتور ثبت‌شده: جابه‌جایی بین «نقدی» و «کارت‌خوان».
  * مبلغ نسیه و مبلغ کل فاکتور تغییر نمی‌کند؛ جمع نقدی+کارت‌خوان باید دقیقاً ثابت بماند.
  */
-function paymentEditModal(s, onSaved) {
+export function paymentEditModal(s, onSaved) {
   const cashNow = num(s.payments?.cash, 0);
   const cardNow = num(s.payments?.card, 0);
   const creditNow = num(s.payments?.credit, 0);
