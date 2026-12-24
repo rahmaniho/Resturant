@@ -1061,11 +1061,25 @@ await test('تعامل کامل صفحه فروش (POS): انتخاب غذا →
   assert.ok(page.querySelector('#sales-list tbody tr'), 'ردیف فروش در سوابق نمایش داده نشد');
 });
 
-await test('تغییر تم تاریک/روشن', async () => {
+await test('تغییر تم از نوار بالا (چرخش: روشن → تاریک → پریمیوم)', async () => {
   document.getElementById('theme-toggle').click();
   assert.equal(document.documentElement.getAttribute('data-theme'), 'dark');
   document.getElementById('theme-toggle').click();
+  assert.equal(document.documentElement.getAttribute('data-theme'), 'skeuomorphism-premium');
+  document.getElementById('theme-toggle').click();
   assert.equal(document.documentElement.getAttribute('data-theme'), 'light');
+});
+
+await test('موتور تم: ذخیره‌سازی مستقل و مهاجرت از تنظیمات قدیمی', async () => {
+  const { getTheme, saveTheme, THEMES } = await import('../js/core/settings.js');
+  assert.equal(THEMES.length, 3);
+  saveTheme('skeuomorphism-premium');
+  assert.equal(getTheme(), 'skeuomorphism-premium');
+  assert.equal(localStorage.getItem('aftab.theme.v1'), 'skeuomorphism-premium');
+  saveTheme('bogus-id');
+  assert.equal(getTheme(), 'light', 'شناسهٔ نامعتبر به پیش‌فرض برمی‌گردد');
+  saveTheme('light');
+  assert.equal(getTheme(), 'light');
 });
 
 await test('باز شدن و بسته شدن مودال', async () => {
@@ -1506,6 +1520,30 @@ await test('کارتخوان: اسنپ‌شات دستگاه روی فروش + �
     saveSettings({ cardTerminals: [] });
     assert.deepEqual(getSettings().cardTerminals, []);
   }
+});
+
+await test('DOM: تنظیمات تم — سه تم نمایش داده می‌شود؛ انتخاب فوری اعمال و در LocalStorage ذخیره می‌شود', async () => {
+  const { saveTheme, getTheme } = await import('../js/core/settings.js');
+  saveTheme('light');
+  await app.navigate('settings');
+  const page = document.getElementById('page');
+  assert.ok(page.querySelector('#theme-grid'), 'بخش «تنظیمات تم» در صفحه نیست');
+  const cards = [...page.querySelectorAll('.theme-card')];
+  assert.equal(cards.length, 3, 'هر سه کارت تم باید دیده شوند');
+  const ids = cards.map((c) => c.getAttribute('data-theme-id'));
+  assert.deepEqual(ids, ['light', 'dark', 'skeuomorphism-premium']);
+  const premium = cards.find((c) => c.getAttribute('data-theme-id') === 'skeuomorphism-premium');
+  assert.ok(premium.querySelector('.theme-preview[data-theme="skeuomorphism-premium"]'), 'پیش‌نمایش تم پریمیوم نیست');
+  assert.ok(fs.readFileSync(path.join(root, 'index.html'), 'utf8').includes('./css/skeuomorphism.css'), 'لینک CSS پریمیوم در index.html نیست');
+  premium.click();
+  assert.equal(document.documentElement.getAttribute('data-theme'), 'skeuomorphism-premium');
+  assert.equal(localStorage.getItem('aftab.theme.v1'), 'skeuomorphism-premium');
+  assert.equal(getTheme(), 'skeuomorphism-premium');
+  assert.ok(premium.classList.contains('active'), 'کارت پریمیوم فعال نشد');
+  const light = cards.find((c) => c.getAttribute('data-theme-id') === 'light');
+  light.click();
+  assert.equal(document.documentElement.getAttribute('data-theme'), 'light');
+  assert.equal(getTheme(), 'light');
 });
 
 await test('ویرایش حرکت ورود دستی: مقدار جدید روی موجودی اعمال می‌شود', async () => {

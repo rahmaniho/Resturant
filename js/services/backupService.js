@@ -70,8 +70,9 @@ export async function restoreBackup(obj, mode = 'replace') {
   }
 
   if (obj.settings) {
-    const cur = getSettings();
-    saveSettings({ ...obj.settings, theme: cur.theme }); // تم دستگاه حفظ می‌شود
+    // تم دستگاه عمداً مستقل از بازیابی است (کلید جدای aftab.theme.v1) و دست‌نخورده می‌ماند
+    const { theme: _drop, ...rest } = obj.settings || {};
+    saveSettings(rest);
   }
 
   // شماره‌گذاری پشت سرهم فاکتورها بعد از بازیابی: اسناد قدیمی بدون officialNo شماره می‌گیرند
