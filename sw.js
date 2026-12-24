@@ -2,7 +2,7 @@
    Service Worker — اجرای آفلاین پس از اولین بارگذاری
    ============================================================ */
 
-const CACHE = 'aftab-cache-v35';
+const CACHE = 'aftab-cache-v36';
 
 const PRECACHE = [
   './',

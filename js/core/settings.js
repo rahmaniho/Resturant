@@ -15,6 +15,7 @@ export const DEFAULT_SETTINGS = {
   vatRate: 9, // نرخ ارزش افزوده (٪) در فاکتور رسمی
   nextOfficialNo: 1000, // شماره رسمی بعدی فاکتورها
   officialNoBackfillDone: false, // مهاجرت یک‌باره: تخصیص شماره به فروش‌های قدیمی بدون officialNo
+  mojoodiRestoreDone: false, // مهاجرت یک‌باره: برگرداندن سند دستی «موجودی صندوق» به گردش دخل
   nextProformaNo: 1, // شمارهٔ پیش‌فاکتور بعدی (سری مستقل از فاکتور)
   proformaValidityDays: 7, // اعتبار پیش‌فرض پیش‌فاکتور (روز)
   proformaTerms: '', // متن شروط استاندارد درج‌شونده در پیش‌فاکتور (پیش‌فرض قابل ویرایش در هر سند)

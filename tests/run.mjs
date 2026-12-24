@@ -3688,6 +3688,30 @@ await test('backfillOfficialNos: فروش‌های قدیمی بدون شمار�
   await db.del('sales', 'legacy-sale-officialno-test');
 });
 
+await test('restoreManualMojjodiEntry: سند «موجودی» خارج‌شده به دخل برمی‌گردد (یک‌بار و ایدمپوتنت)', async () => {
+  const settingsMod3 = await import('../js/core/settings.js');
+  const dbMod2 = await import('../js/core/db.js');
+  const cashMod3 = await import('../js/services/cashService.js');
+  const entryId = 'mojoodi-restore-test';
+  const cardId = 'salecard-legacy-flag-test';
+  await dbMod2.put('cashEntries', { id: entryId, date: '1405-09-11', time: '01:01', ts: 1, type: 'in', amount: 8334000, category: 'موجودی', description: 'موجودی صندوق', refType: 'manual', refId: null, excludeFromCashbox: true });
+  await dbMod2.put('cashEntries', { id: cardId, date: '1405-09-07', time: '10:00', ts: 2, type: 'in', amount: 100000, category: 'فروش کارت‌خوان', description: 'card', refType: 'saleCard', refId: 'legacy', excludeFromCashbox: true });
+  settingsMod3.saveSettings({ mojoodiRestoreDone: false });
+  const before = await cashMod3.cashBalance();
+  const r = await cashMod3.restoreManualMojjodiEntry();
+  assert.equal(r.restored, 1, `restored=${r.restored}`);
+  assert.equal(await cashMod3.cashBalance(), before + 8334000, 'ماندهٔ دخل باید به‌اندازهٔ سند موجودی زیاد شود');
+  const after = await dbMod2.get('cashEntries', entryId);
+  assert.equal(after.excludeFromCashbox, false);
+  const cardAfter = await dbMod2.get('cashEntries', cardId);
+  assert.equal(cardAfter.excludeFromCashbox, true, 'پرچم فروش کارت‌خوان قدیمی باید دست‌نخورده بماند');
+  const again = await cashMod3.restoreManualMojjodiEntry();
+  assert.equal(again.restored, 0, 'اجرای دوباره نباید چیزی برگرداند');
+  await dbMod2.del('cashEntries', entryId);
+  await dbMod2.del('cashEntries', cardId);
+  settingsMod3.saveSettings({ mojoodiRestoreDone: true });
+});
+
 section('ویرایش مشتری');
 
 await test('ویرایش نام/تلفن/نشانی مشتری: دفترچه و اسناد فروش هماهنگ می‌شوند', async () => {

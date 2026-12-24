@@ -183,6 +183,11 @@ export async function initApp() {
       const bf = await backfillOfficialNos();
       if (bf.assigned) console.log(`[boot] ${bf.assigned} فروش قدیمی شماره رسمی گرفت`);
     } catch (e) { console.warn('[boot] شماره‌گذاری فاکتورها', e); }
+    try {
+      const { restoreManualMojjodiEntry } = await import('./services/cashService.js');
+      const rf = await restoreManualMojjodiEntry();
+      if (rf.restored) console.log(`[boot] ${rf.restored} سند «موجودی صندوق» به گردش دخل برگشت`);
+    } catch (e) { console.warn('[boot] برگرداندن سند موجودی صندوق', e); }
     const { ensureNoNegativeStock } = await import('./services/inventoryService.js');
     await ensureNoNegativeStock();
   } catch (e) {
