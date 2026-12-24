@@ -3,7 +3,7 @@
    ============================================================ */
 
 import * as db from '../core/db.js';
-import { getSettings } from '../core/settings.js';
+import { getSettings, saveSettings } from '../core/settings.js';
 import { uid, num, todayJalali, nowTime, roundToman } from '../core/utils.js';
 
 /**
@@ -29,6 +29,36 @@ export async function cashBalanceTo(date) {
     bal += e.type === 'in' ? num(e.amount, 0) : -num(e.amount, 0);
   }
   return roundToman(bal);
+}
+
+/**
+ * مهاجرت یک‌باره: سند دستی «موجودی صندوق» که با کلیک روی «حساب بانکی» به‌اشتباه
+ * از گردش دخل خارج شده بود (۱۴۰۵-۱۰-۰۴) دوباره وارد گردش می‌شود.
+ * فقط اسناد دستیِ ورودیِ دستهٔ «موجودی» برمی‌گردند؛ فروش‌های کارت‌خوانِ قدیمیِ
+ * پرچم‌دار و بقیهٔ اسناد دست‌نخورده می‌مانند. ایدمپوتنت است (flag در تنظیمات).
+ */
+export async function restoreManualMojjodiEntry() {
+  const st = getSettings();
+  if (st.mojoodiRestoreDone) return { done: true, restored: 0 };
+  const entries = await db.getAll('cashEntries');
+  const candidates = entries.filter((e) =>
+    e.excludeFromCashbox === true &&
+    e.refType === 'manual' &&
+    e.type === 'in' &&
+    (e.category === 'موجودی' || e.description === 'موجودی صندوق')
+  );
+  if (candidates.length) {
+    await db.writeBatch(candidates.map((e) => ({ store: 'cashEntries', value: { ...e, excludeFromCashbox: false } })));
+    for (const before of candidates) {
+      await db.logHistory({
+        entity: 'cashEntries', entityId: before.id, action: 'update',
+        before, after: { ...before, excludeFromCashbox: false },
+        note: 'اصلاح: سند «موجودی صندوق» دوباره وارد گردش دخل شد',
+      });
+    }
+  }
+  saveSettings({ mojoodiRestoreDone: true });
+  return { done: false, restored: candidates.length };
 }
 
 /** ایجاد/همگام‌سازی موجودی ابتدای صندوق با تنظیمات */

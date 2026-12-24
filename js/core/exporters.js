@@ -2,7 +2,8 @@
    خروجی‌ها — اکسل حرفه‌ای (ExcelJS) و PDF (jsPDF + html2canvas)
    ============================================================ */
 
-import { downloadBlob, escapeHtml, toFa, num } from './utils.js';
+import { downloadBlob, escapeHtml, toFa, num, fmtMoney, fmtDate, todayJalali } from './utils.js';
+import { getSettings } from './settings.js';
 
 const MONEY_HINT = /تومان|مبلغ|قیمت|هزینه|بهای|دریافتی|پرداختی|مانده/;
 
@@ -390,15 +391,15 @@ export function buildReportDocument(cfg) {
 /**
  * خروجی PDF یک سند گزارش تمیز (سفید/مشکی + جدول‌ها)
  */
-export async function exportReportPdf(cfg, filename) {
+export async function exportReportPdf(cfg, filename, opts = {}) {
   const doc = buildReportDocument(cfg);
   doc.style.position = 'fixed';
   doc.style.right = '-20000px';
   doc.style.top = '0';
   document.body.appendChild(doc);
   try {
-    // fitPage: کل گزارش در یک برگه A4، بدون شکستن به صفحه بعد
-    await exportElementPdf(doc, filename, { width: 794, margin: 7, fitPage: true });
+    // fitPage پیش‌فرض true است (کل گزارش در یک برگه)؛ با fitPage:false چندصفحه‌ای می‌شود
+    await exportElementPdf(doc, filename, { width: 794, margin: 7, fitPage: opts.fitPage !== false });
   } finally {
     doc.remove();
   }
@@ -475,4 +476,122 @@ export function buildPdfSheet(cfg) {
   `;
   document.body.appendChild(wrap);
   return wrap;
+}
+
+
+/* ============================================================
+   صورت‌حساب بدهکاری مشتری — سند رسمی قابل چاپ/PDF
+   (فاکتورهای تسویه‌نشده + اقلام + پرداخت‌ها + جمع)
+   ============================================================ */
+
+const METHOD_LABELS = { cash: 'نقدی', card: 'کارتخوان', transfer: 'انتقال به حساب' };
+
+/** ساخت تنظیمات برگهٔ صورت‌حساب (مشتری ادغام‌شده از listMergedCustomers) */
+export function customerStatementCfg(c) {
+  const s = getSettings();
+  const brand = s.restaurantName || 'صبحانه‌سرای آفتاب';
+  const outstanding = (c.sales || []).filter((x) => num(x.creditRemaining, 0) > 0);
+  const faInt = (n) => toFa(num(n, 0));
+  const totCredit = outstanding.reduce((a, x) => a + num(x.creditRemaining, 0), 0);
+  const totSales = outstanding.reduce((a, x) => a + num(x.total, 0), 0);
+  const totPaid = outstanding.reduce((a, x) => a + (num(x.total, 0) - num(x.creditRemaining, 0)), 0);
+  const sumRow = (title, columns, rows, totals, numFrom = 0) => ({
+    type: 'table', title,
+    columns: columns.map((label, i) => ({ label, align: i >= numFrom ? 'num' : undefined })),
+    rows, totals,
+  });
+
+  const blocks = [
+    { type: 'kpis', items: [
+      { label: 'مشتری', value: String(c.name || '—') },
+      { label: 'تعداد فاکتورهای باز', value: `${faInt(outstanding.length)} سند` },
+      { label: 'مجموع فاکتورها', value: `${fmtMoney(totSales)} تومان` },
+      { label: 'طلب باقی‌مانده', value: `${fmtMoney(totCredit)} تومان` },
+    ] },
+    sumRow('فاکتورهای تسویه‌نشده', ['فاکتور', 'تاریخ', 'تعداد اقلام', 'مبلغ (تومان)', 'پرداخت‌شده (تومان)', 'باقی‌مانده (تومان)'],
+      outstanding.map((x) => [
+        x.officialNo != null ? String(x.officialNo) : '—',
+        x.date,
+        faInt((x.items || []).length),
+        fmtMoney(x.total),
+        fmtMoney(num(x.total, 0) - num(x.creditRemaining, 0)),
+        fmtMoney(x.creditRemaining),
+      ]),
+      ['جمع', '', faInt(outstanding.length), fmtMoney(totSales), fmtMoney(totPaid), fmtMoney(totCredit)], 2),
+  ];
+
+  // ریز اقلام هر فاکتور — «چه چیزهایی» بدهکار است
+  const itemRows = [];
+  for (const x of outstanding) {
+    for (const it of x.items || []) {
+      itemRows.push([
+        x.officialNo != null ? String(x.officialNo) : '—',
+        x.date,
+        String(it.foodName || '—'),
+        faInt(it.qty),
+        fmtMoney(num(it.unitPrice, it.qty ? num(it.total, 0) / num(it.qty, 1) : 0)),
+        fmtMoney(it.total),
+      ]);
+    }
+  }
+  if (itemRows.length) {
+    blocks.push(sumRow('ریز اقلام فاکتورهای باز', ['فاکتور', 'تاریخ', 'قلم', 'تعداد', 'قیمت واحد (تومان)', 'مبلغ (تومان)'],
+      itemRows, undefined, 3));
+  }
+
+  // رسیدهای دریافت‌شده روی همین فاکتورهای باز
+  const receiptRows = [];
+  let totReceipts = 0;
+  for (const x of outstanding) {
+    for (const r of x.creditReceipts || []) {
+      totReceipts += num(r.amount, 0);
+      receiptRows.push([
+        x.officialNo != null ? String(x.officialNo) : '—',
+        r.date || '—',
+        METHOD_LABELS[r.method] || 'نقدی',
+        String(r.note || '—'),
+        fmtMoney(r.amount),
+      ]);
+    }
+  }
+  if (receiptRows.length) {
+    blocks.push(sumRow('پرداخت‌های انجام‌شده روی این فاکتورها', ['فاکتور', 'تاریخ', 'روش پرداخت', 'یادداشت', 'مبلغ (تومان)'],
+      receiptRows, ['جمع', '', '', '', fmtMoney(totReceipts)], 4));
+  }
+
+  blocks.push({ type: 'note', text: 'این صورت‌حساب تنها برای آگاهی از وضعیت طلب باقی‌ماندهٔ این مشتری صادر شده است. در صورت پرداخت یا اعتراض، لطفاً با فروشگاه هماهنگ کنید. امضا و مهر فروشگاه الزامی است.' });
+
+  const safeKey = String(c.phone || '').replace(/\D/g, '') || 'customer';
+  return {
+    title: 'صورت‌حساب بدهکاری مشتری',
+    subtitle: `مشتری: ${String(c.name || '—')}${c.phone ? ` — ${c.phone}` : ''}${c.nationalId ? ` — شناسه/کد ملی: ${c.nationalId}` : ''}`,
+    range: `صدور: ${todayJalali()}`,
+    brand,
+    logo: s.restaurantLogo || './icons/logo.png',
+    blocks,
+    filename: `customer-statement-${safeKey}-${todayJalali()}.pdf`,
+  };
+}
+
+/** دانلود PDF صورت‌حساب بدهکاری (تک‌برگه/چندصفحه‌ای خودکار) */
+export async function exportCustomerStatementPdf(c) {
+  const cfg = customerStatementCfg(c);
+  const rows = cfg.blocks.reduce((a, b) => a + (b.rows?.length || 0), 0);
+  await exportReportPdf(cfg, cfg.filename, { fitPage: rows <= 40 });
+  return { filename: cfg.filename };
+}
+
+/** چاپ صورت‌حساب بدهکاری در مرورگر (یک برگه A4) */
+export async function printCustomerStatement(c) {
+  const cfg = customerStatementCfg(c);
+  const doc = buildReportDocument(cfg);
+  document.body.appendChild(doc);
+  doc.style.position = 'fixed';
+  doc.style.right = '-20000px';
+  doc.style.top = '0';
+  try {
+    return await printSheet(doc, { width: 794, margin: 8 });
+  } finally {
+    doc.remove();
+  }
 }

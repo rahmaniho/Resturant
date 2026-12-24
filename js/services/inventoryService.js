@@ -223,6 +223,132 @@ export async function editMovement(id, patch) {
   return { movement: next, ingredient: { ...ing, stock: finalStock } };
 }
 
+const MOVEMENT_MANAGEABLE = ['manual', 'waste', 'count'];
+
+/** حرکت‌های قابل حذف/ویرایش کامل (خرید/فروش و «مصرف شخصی شریک» از بخش خودشان اصلاح می‌شوند) */
+function assertMovementManageable(mv) {
+  if (!MOVEMENT_MANAGEABLE.includes(mv.refType) || mv.kind === 'food') {
+    throw new Error('فقط حرکت‌های دستی، ضایعات مواد اولیه و شمارش قابل حذف/انتقال هستند؛ خرید و فروش و «مصرف شخصی شریک» از بخش خودشان اصلاح می‌شوند');
+  }
+  if (mv.refType === 'partnerWithdraw') {
+    throw new Error('این سند «مصرف شخصی شریک» است؛ برای حذف/اصلاح از دفتر شریک اقدام کنید');
+  }
+}
+
+/** عملیات‌های برگرداندن اثر یک حرکت روی مادهٔ خودش (بدون حذف سند) */
+function reverseMovementOps(ing, mv) {
+  const stock = Math.max(0, num(ing.stock, 0));
+  const absQ = Math.abs(num(mv.qty, 0));
+  if (mv.type === 'in') {
+    if (absQ > stock + 1e-9) {
+      throw new Error('با حذف این ورود، موجودی منفی می‌شود؛ ابتدا همان مقدار را اصلاح/مصرف کنید');
+    }
+    const value = mv.value != null ? num(mv.value, 0) : absQ * num(mv.wacAfter ?? ing.wac, 0);
+    const state = wacReverse({ stock, wac: num(ing.wac, 0) }, absQ, value);
+    return [{ store: 'ingredients', value: { ...ing, stock: Math.max(0, Number(state.stock.toFixed(3))), wac: state.wac, updatedAt: Date.now() } }];
+  }
+  if (mv.type === 'out' || mv.type === 'waste') {
+    const unitCost = mv.wacAfter != null ? num(mv.wacAfter, 0) : num(ing.wac, 0);
+    const state = wacIn({ stock, wac: num(ing.wac, 0) }, absQ, absQ * unitCost);
+    return [{ store: 'ingredients', value: { ...ing, stock: Number(state.stock.toFixed(3)), wac: state.wac, updatedAt: Date.now() } }];
+  }
+  if (mv.type === 'adjust') {
+    const newStock = Number((stock - num(mv.qty, 0)).toFixed(3));
+    if (newStock < -1e-9) throw new Error('با حذف این شمارش، موجودی منفی می‌شود');
+    return [{ store: 'ingredients', value: { ...ing, stock: Math.max(0, newStock), updatedAt: Date.now() } }];
+  }
+  return [];
+}
+
+/**
+ * حذف یک حرکت انبار (دستی/ضایعات مواد اولیه/شمارش) — اثر آن به‌صورت امن از موجودی برگردانده می‌شود.
+ * اسناد خرید/فروش و «مصرف شخصی شریک» از همین‌جا قابل حذف نیستند.
+ */
+export async function deleteMovement(id) {
+  const mv = await db.get('movements', id);
+  if (!mv) throw new Error('حرکت یافت نشد');
+  assertMovementManageable(mv);
+  const ing = await db.get('ingredients', mv.ingredientId);
+  if (!ing) throw new Error('ماده اولیه یافت نشد');
+  const ops = reverseMovementOps(ing, mv);
+  ops.push({ store: 'movements', delete: id });
+  await db.writeBatch(ops);
+  await db.logHistory({ entity: 'movements', entityId: id, action: 'delete', before: mv, note: 'حذف حرکت انبار' });
+  return { ingredient: ing };
+}
+
+function assertValidDateStr(date) {
+  const p = String(date).split('-').map(Number);
+  if (p.length !== 3 || p.some((n) => !Number.isFinite(n)) || !isValidJalali(p[0], p[1], p[2])) {
+    throw new Error('تاریخ نامعتبر (مثال: 1405-08-15)');
+  }
+}
+
+/**
+ * ویرایش کامل یک حرکت انبار — علاوه بر مقدار/تاریخ/شرح، امکان «انتقال سند به مادهٔ دیگر»
+ * (وقتی گزینهٔ اشتباه انتخاب شده). ارزش سند ورود حفظ می‌شود؛ اثر فعلی از مادهٔ قبلی برگردانده
+ * و روی مادهٔ جدید با مقدار/واحد تازه اعمال می‌شود — همه در یک تراکنش.
+ * شمارش به مادهٔ دیگر منتقل نمی‌شود (معنا ندارد).
+ */
+export async function editMovementFull(id, patch = {}) {
+  const mv = await db.get('movements', id);
+  if (!mv) throw new Error('حرکت یافت نشد');
+  assertMovementManageable(mv);
+
+  const newIngredientId = patch.ingredientId && patch.ingredientId !== mv.ingredientId ? patch.ingredientId : null;
+  if (!newIngredientId) {
+    // همان ماده — مسیر موجود (مقدار/تاریخ/شرح)؛ واحد فرعی به واحد پایه تبدیل می‌شود
+    let qtyToSave = patch.qty;
+    if (patch.unit && mv.type !== 'adjust') {
+      const ingSame = await db.get('ingredients', mv.ingredientId);
+      qtyToSave = ingSame ? toBaseQty(ingSame, num(patch.qty, 0), patch.unit) : patch.qty;
+    }
+    return editMovement(id, { ...patch, qty: qtyToSave });
+  }
+  if (mv.type === 'adjust') throw new Error('سند شمارش را نمی‌توان به مادهٔ دیگری منتقل کرد');
+
+  const oldIng = await db.get('ingredients', mv.ingredientId);
+  const newIng = await db.get('ingredients', newIngredientId);
+  if (!oldIng || !newIng) throw new Error('مادهٔ اولیه یافت نشد');
+
+  // ۱) برگرداندن اثر فعلی از مادهٔ قبلی
+  const ops = reverseMovementOps(oldIng, mv);
+
+  // ۲) اعمال روی مادهٔ جدید
+  const qtyIn = num(patch.qty, NaN);
+  if (!Number.isFinite(qtyIn) || qtyIn <= 0) throw new Error('مقدار باید عدد مثبت باشد');
+  const newBase = toBaseQty(newIng, qtyIn, patch.unit || newIng.baseUnit);
+  let date = mv.date;
+  if (patch.date != null && String(patch.date).trim() !== '') {
+    date = normalize(String(patch.date)).slice(0, 10);
+    assertValidDateStr(date);
+  }
+  const note = patch.note != null ? String(patch.note).trim() : mv.note;
+  const newStock0 = Math.max(0, num(newIng.stock, 0));
+
+  let nextMv;
+  if (mv.type === 'in') {
+    // ارزش کل سند ورود روی مادهٔ جدید حفظ می‌شود
+    const keepValue = mv.value != null ? num(mv.value, 0) : newBase * num(newIng.wac, 0);
+    const st = wacIn({ stock: newStock0, wac: num(newIng.wac, 0) }, newBase, keepValue);
+    const ns = Number(st.stock.toFixed(3));
+    ops.push({ store: 'ingredients', value: { ...newIng, stock: ns, wac: st.wac, updatedAt: Date.now() } });
+    nextMv = { ...mv, ingredientId: newIng.id, qty: newBase, stockAfter: ns, wacAfter: Number(st.wac.toFixed(4)), value: Math.round(keepValue), date, note, updatedAt: Date.now() };
+  } else {
+    if (newBase > newStock0 + 1e-9) {
+      throw new Error(`موجودی «${newIng.name}» کافی نیست (${newStock0} ${newIng.baseUnit}) — انتقال سند خروج انجام نشد`);
+    }
+    const st = wacOut({ stock: newStock0, wac: num(newIng.wac, 0) }, newBase);
+    const ns = Number(Math.max(0, st.stock).toFixed(3));
+    ops.push({ store: 'ingredients', value: { ...newIng, stock: ns, wac: st.wac, updatedAt: Date.now() } });
+    nextMv = { ...mv, ingredientId: newIng.id, qty: -newBase, stockAfter: ns, wacAfter: Number(st.wac.toFixed(4)), value: Math.round(st.value), date, note, updatedAt: Date.now() };
+  }
+  ops.push({ store: 'movements', value: nextMv });
+  await db.writeBatch(ops);
+  await db.logHistory({ entity: 'movements', entityId: id, action: 'update', before: mv, after: nextMv, note: 'ویرایش کامل حرکت انبار (انتقال به مادهٔ دیگر)' });
+  return { movement: nextMv };
+}
+
 /* ---------- گردش انبار ---------- */
 
 export async function listMovements(filters = {}) {

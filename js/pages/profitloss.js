@@ -2,11 +2,12 @@
    صفحه گزارش سود و زیان
    ============================================================ */
 
-import { profitLoss, compareWithPrevious } from '../services/reportService.js';
+import { profitLoss, compareWithPrevious, menuItemProfit } from '../services/reportService.js';
+import { listFoods } from '../services/menuService.js';
 import { buildJournal } from '../services/journalService.js';
 import { getSettings } from '../core/settings.js';
 import { icon, toast, openModal, datePickerHTML, setDateValue, emptyState, buildTable } from '../ui/components.js';
-import { fmtMoney, fmtPercent, fmtDate, fmtDateLong, toFa, escapeHtml, todayJalali, currentJalaliMonth, downloadBlob, toEn, addDaysJalali, daysInMonth } from '../core/utils.js';
+import { fmtMoney, fmtPercent, fmtDate, fmtDateLong, toFa, escapeHtml, todayJalali, currentJalaliMonth, downloadBlob, toEn, addDaysJalali, daysInMonth, jalaliMonthRange, lastMonths, fmtQty, MONTHS } from '../core/utils.js';
 
 export const path = 'profitloss';
 export const title = 'گزارش سود و زیان';
@@ -46,7 +47,77 @@ export async function render(root) {
       </div>
 
       <div id="report-area"><div class="empty-state"><p>در حال محاسبه…</p></div></div>
+
+      <div class="card mt-16" id="mi-card">
+        <div class="card-title">${icon('menuBook')} سود و زیان یک قلم منو (ماه به ماه)
+          <small class="text-muted" style="font-weight:400">تعداد فروش، تخفیف سرشکن، بهای تمام‌شده و سود/زیان هر غذا در یک ماه دلخواه</small>
+        </div>
+        <div class="flex flex-wrap" style="gap:12px;align-items:flex-end">
+          <div class="field" style="min-width:180px">
+            <label for="mi-month">ماه</label>
+            <select class="select" id="mi-month"></select>
+          </div>
+          <div class="field" style="flex:1;min-width:230px">
+            <label for="mi-food">قلم منو</label>
+            <select class="select" id="mi-food"></select>
+          </div>
+          <button class="btn btn-primary" id="mi-show" type="button">${icon('chart')} نمایش</button>
+        </div>
+        <div id="mi-result" class="mt-16"></div>
+      </div>
     </div>`;
+
+  // کارت «سود و زیان یک قلم منو»: پر کردن انتخاب ماه و قلم منو + محاسبه
+  (async () => {
+    try {
+      const monthSel = root.querySelector('#mi-month');
+      const foodSel = root.querySelector('#mi-food');
+      if (!monthSel || !foodSel) return;
+      const months = lastMonths(12);
+      monthSel.innerHTML = months.slice().reverse().map((l) => {
+        const [jy] = l.key.split('-');
+        return `<option value="${l.key}">${MONTHS[Number(l.key.split('-')[1]) - 1]} ${toFa(jy)}</option>`;
+      }).join('');
+      const foods = await listFoods({ includeInactive: false });
+      foodSel.innerHTML = foods.map((f) => `<option value="${escapeHtml(f.id)}">${escapeHtml(f.name)} — ${fmtMoney(f.price)} تومان</option>`).join('')
+        || '<option value="">غذایی در منو نیست</option>';
+      const show = async () => {
+        const result = root.querySelector('#mi-result');
+        const key = monthSel.value;
+        const foodId = foodSel.value;
+        if (!foodId) { result.innerHTML = `<div class="alert info">${icon('info')}<div>ابتدا غذایی در منو ثبت کنید.</div></div>`; return; }
+        const [jy, jm] = key.split('-').map(Number);
+        const { from, to } = jalaliMonthRange(jy, jm);
+        result.innerHTML = '<div class="empty-state"><p>در حال محاسبه…</p></div>';
+        try {
+          const r = await menuItemProfit({ from, to, foodId });
+          if (!r.qty) {
+            result.innerHTML = `<div class="alert info">${icon('info')}<div>در این ماه فروشی برای «${escapeHtml(r.foodName || foodSel.selectedOptions[0]?.textContent || '')}» ثبت نشده.</div></div>`;
+            return;
+          }
+          const pos = r.profit >= 0;
+          result.innerHTML = `
+            <div class="summary-rows">
+              <div class="s-row"><span class="label">میزان فروش این قلم</span><span class="value"><b>${fmtQty(r.qty)}</b> پرس در ${toFa(r.orders)} سند فروش</span></div>
+              <div class="s-row"><span class="label">درآمد ناخالص</span><span class="value mono-num">${fmtMoney(r.revenue)} تومان</span></div>
+              ${r.discountShare > 0 ? `<div class="s-row"><span class="label">تخفیف سرشکن‌شدهٔ این قلم</span><span class="value mono-num text-danger">−${fmtMoney(r.discountShare)} تومان</span></div>` : ''}
+              <div class="s-row"><span class="label">درآمد خالص</span><span class="value mono-num">${fmtMoney(r.netRevenue)} تومان</span></div>
+              <div class="s-row"><span class="label">بهای تمام‌شده (از نسخهٔ ثبت‌شده هنگام فروش)</span><span class="value mono-num text-danger">−${fmtMoney(r.cogs)} تومان</span></div>
+              <div class="s-row total ${pos ? 'pos' : 'neg'}"><span class="label"><b>${pos ? 'سود' : 'زیان'} این قلم در ماه</b></span><span class="value mono-num"><b class="${pos ? 'text-success' : 'text-danger'}">${fmtMoney(Math.abs(r.profit))} تومان</b></span></div>
+              <div class="s-row"><span class="label">حاشیهٔ سود</span><span class="value mono-num">${fmtPercent(r.margin)}</span></div>
+              <div class="s-row"><span class="label">سود/زیان هر پرس</span><span class="value mono-num">${fmtMoney(r.avgProfit)} تومان</span></div>
+            </div>
+            <div class="text-sm text-muted mt-8">تخفیف کل هر سند به نسبت سهم این قلم از مبلغ ناخالص همان سند از درآمد کسر شده است. بهای تمام‌شدهٔ صفر یعنی رسپی/قیمت خرید مواد برای آن قلم ثبت نشده.</div>`;
+        } catch (e) {
+          result.innerHTML = `<div class="alert danger">${icon('alert')}<div>${escapeHtml(e.message || 'خطا در محاسبه')}</div></div>`;
+        }
+      };
+      root.querySelector('#mi-show').addEventListener('click', show);
+      show();
+    } catch (e) {
+      console.error(e);
+    }
+  })();
 
   root.querySelector('#r-apply').addEventListener('click', () => {
     const from = toEn(root.querySelector('#r-from').value).trim();

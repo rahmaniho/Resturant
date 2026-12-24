@@ -3,7 +3,7 @@
    ============================================================ */
 
 import { listCategories, listFoods } from '../services/menuService.js';
-import { createSale, listSales, deleteSale, receiveCredit, outstandingCredits, CREDIT_RECEIPT_METHODS } from '../services/salesService.js';
+import { createSale, listSales, deleteSale, receiveCredit, outstandingCredits, CREDIT_RECEIPT_METHODS, editSalePayments } from '../services/salesService.js';
 import { listMergedCustomers, addCustomer, normalizePhone } from '../services/customerService.js';
 import { ICONS, icon, toast, confirmDialog, buildTable, emptyState, openModal, datePickerHTML, fieldText, fieldNum, fieldSelect } from '../ui/components.js';
 import { getSettings } from '../core/settings.js';
@@ -50,21 +50,34 @@ export async function render(root) {
   ]);
 
   // بازیابی پیش‌نویس سبد (فقط اقلامی که هنوز در منو هستند)
-  const draft = loadDraft();
+  let proformaPrefill = null;
+  try {
+    const raw = sessionStorage.getItem('proforma-prefill');
+    if (raw) {
+      proformaPrefill = JSON.parse(raw);
+      sessionStorage.removeItem('proforma-prefill');
+    }
+  } catch { proformaPrefill = null; }
+  const draft = proformaPrefill ? null : loadDraft();
   const draftItems = draft ? draft.items.filter((i) => i.custom || foods.some((f) => f.id === i.foodId)) : [];
 
   state = {
     cats, foods,
     activeCat: 'all',
     search: '',
-    cart: draftItems,
-    discount: draft ? num(draft.discount, 0) : 0,
+    cart: proformaPrefill
+      ? (proformaPrefill.items || []).map((i) => ({ custom: true, foodId: null, name: String(i.name || 'قلم'), price: roundToman(num(i.price, 0)), qty: Math.max(1, Math.round(num(i.qty, 1))) }))
+      : draftItems,
+    discount: proformaPrefill ? num(proformaPrefill.discount, 0) : draft ? num(draft.discount, 0) : 0,
     payments: draft
       ? { cash: num(draft.payments?.cash, 0), card: num(draft.payments?.card, 0), credit: num(draft.payments?.credit, 0) }
       : { cash: 0, card: 0, credit: 0 },
-    customer: draft && draft.customer
-      ? { id: draft.customer.id || null, name: draft.customer.name || '', phone: draft.customer.phone || '' }
-      : { id: null, name: '', phone: '' },
+    customer: proformaPrefill && proformaPrefill.customer
+      ? { id: null, name: String(proformaPrefill.customer.name || ''), phone: String(proformaPrefill.customer.phone || '') }
+      : draft && draft.customer
+        ? { id: draft.customer.id || null, name: draft.customer.name || '', phone: draft.customer.phone || '' }
+        : { id: null, name: '', phone: '' },
+    proformaId: proformaPrefill?.proformaId || null,
     customers,
     terminalId: draft?.terminalId || null,
     cardSplits: draft?.cardSplits && typeof draft.cardSplits === 'object' ? draft.cardSplits : {},
@@ -74,6 +87,9 @@ export async function render(root) {
   };
   if (draftItems.length) {
     setTimeout(() => toast('پیش‌نویس سبد قبلی بازیابی شد', 'info', 3000), 400);
+  }
+  if (proformaPrefill) {
+    setTimeout(() => toast('اقلام پیش‌فاکتور به سبد منتقل شد — پرداخت را کامل کنید', 'info', 4000), 400);
   }
 
   root.innerHTML = `
@@ -728,6 +744,7 @@ function renderCart() {
   });
 
   el.querySelector('#btn-clear-cart')?.addEventListener('click', () => {
+    state.proformaId = null;
     state.cart = [];
     state.discount = 0;
     state.payments = { cash: 0, card: 0, credit: 0 };
@@ -783,6 +800,13 @@ async function submitSale() {
       cardTerminal: cardAmt > 0 && term ? { id: term.id, name: term.name } : null,
       cardSplits,
     });
+    if (state.proformaId) {
+      try {
+        const { markConverted } = await import('../services/proformaService.js');
+        await markConverted(state.proformaId, sale.id);
+      } catch (e) { console.warn('علامت تبدیل پیش‌فاکتور', e); }
+      state.proformaId = null;
+    }
     state.cart = [];
     state.discount = 0;
     state.payments = { cash: 0, card: 0, credit: 0 };
@@ -842,30 +866,104 @@ function renderSalesList() {
         <button class="btn btn-ghost btn-sm text-danger" data-del="${r.id}" type="button" title="حذف">${icon('trash')}</button>
       </div>`,
     caption: fmtDate(state.listDate),
+    onRender: (wrap) => {
+      wrap.querySelectorAll('[data-receive]').forEach((b) => b.addEventListener('click', () => {
+        const s = state.sales.find((x) => x.id === b.dataset.receive);
+        if (s) receiveModal(s);
+      }));
+
+      wrap.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
+        const ok = await confirmDialog('سند فروش حذف و مواد اولیه مصرف‌شده به انبار بازگردانده می‌شود. ادامه می‌دهید؟', { danger: true, confirmText: 'حذف فروش' });
+        if (!ok) return;
+        try {
+          await deleteSale(b.dataset.del);
+          await refreshAfterChange();
+          toast('فروش حذف و انبار بازگردانی شد');
+        } catch (e) { toast(e.message, 'error'); }
+      }));
+
+      wrap.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => {
+        const s = state.sales.find((x) => x.id === b.dataset.view);
+        if (s) showSaleDetail(s);
+      }));
+    },
   });
-
-  table.querySelectorAll('[data-receive]').forEach((b) => b.addEventListener('click', () => {
-    const s = state.sales.find((x) => x.id === b.dataset.receive);
-    if (s) receiveModal(s);
-  }));
-
-  table.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
-    const ok = await confirmDialog('سند فروش حذف و مواد اولیه مصرف‌شده به انبار بازگردانده می‌شود. ادامه می‌دهید؟', { danger: true, confirmText: 'حذف فروش' });
-    if (!ok) return;
-    try {
-      await deleteSale(b.dataset.del);
-      await refreshAfterChange();
-      toast('فروش حذف و انبار بازگردانی شد');
-    } catch (e) { toast(e.message, 'error'); }
-  }));
-
-  table.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => {
-    const s = state.sales.find((x) => x.id === b.dataset.view);
-    if (s) showSaleDetail(s);
-  }));
 
   el.innerHTML = '';
   el.appendChild(table);
+}
+
+/**
+ * مودال اصلاح تفکیک پرداخت فاکتور ثبت‌شده: جابه‌جایی بین «نقدی» و «کارت‌خوان».
+ * مبلغ نسیه و مبلغ کل فاکتور تغییر نمی‌کند؛ جمع نقدی+کارت‌خوان باید دقیقاً ثابت بماند.
+ */
+function paymentEditModal(s, onSaved) {
+  const cashNow = num(s.payments?.cash, 0);
+  const cardNow = num(s.payments?.card, 0);
+  const creditNow = num(s.payments?.credit, 0);
+  const fixedSum = roundToman(cashNow + cardNow);
+  const terminals = (getSettings().cardTerminals || []);
+  const curTermId = s.cardTerminal?.id || '';
+
+  const content = document.createElement('div');
+  content.innerHTML = `
+    <div class="alert info mb-16">${icon('info')}<div>
+      برای وقتی که مبلغ «اشتباهاً نقدی» ثبت شده و باید به <b>حساب بانکی / کارت‌خوان</b> منتقل شود.<br/>
+      مبلغ نسیه و مبلغ کل فاکتور تغییر نمی‌کنند؛ فقط بین نقدی و کارت‌خوان جابه‌جا می‌کنید.
+    </div></div>
+    ${fieldNum({ id: 'pe-cash', label: 'مبلغ نقدی (تومان)', value: cashNow })}
+    ${fieldNum({ id: 'pe-card', label: 'مبلغ کارت‌خوان / بانک (تومان)', value: cardNow })}
+    ${terminals.length ? fieldSelect({ id: 'pe-term', label: 'دستگاه کارت‌خوان', options: terminals.map((t) => ({ value: t.id, label: t.name })), value: curTermId, placeholder: 'نامشخص' }) : ''}
+    <div class="summary-rows mt-16">
+      <div class="s-row"><span class="label">مجموع نقدی + کارت‌خوان (ثابت)</span><span class="mono-num" id="pe-sum-total">${fmtMoney(fixedSum)}</span></div>
+      <div class="s-row"><span class="label">نسیه (بدون تغییر)</span><span class="mono-num">${fmtMoney(creditNow)}</span></div>
+    </div>
+    <div class="hint mt-8" id="pe-sum-hint" style="min-height:1.4em"></div>`;
+
+  const footer = `<button class="btn btn-outline" data-cancel type="button">انصراف</button>
+                  <button class="btn btn-primary" id="pe-save" type="button">${icon('check')} ذخیره اصلاح</button>`;
+  const modal = openModal({ title: 'اصلاح تفکیک پرداخت فاکتور', content, footer, size: '' });
+  modal.foot.querySelector('[data-cancel]').addEventListener('click', modal.close);
+
+  const hint = modal.body.querySelector('#pe-sum-hint');
+  const saveBtn = modal.foot.querySelector('#pe-save');
+  const cashEl = modal.body.querySelector('#pe-cash');
+  const cardEl = modal.body.querySelector('#pe-card');
+
+  const recheck = () => {
+    const c = num(cashEl.value, 0);
+    const cd = num(cardEl.value, 0);
+    const sum = roundToman(c + cd);
+    const ok = Math.abs(sum - fixedSum) <= 0.5 && c >= 0 && cd >= 0;
+    hint.textContent = ok
+      ? `مجموع درست است (${fmtMoney(sum)}) — می‌توانید ذخیره کنید`
+      : `مجموع نقدی + کارت‌خوان باید ${fmtMoney(fixedSum)} بماند؛ الان ${fmtMoney(sum)} است`;
+    hint.classList.toggle('text-danger', !ok);
+    hint.classList.toggle('text-success', ok);
+    saveBtn.disabled = !ok;
+    return ok;
+  };
+  cashEl.addEventListener('input', recheck);
+  cardEl.addEventListener('input', recheck);
+  recheck();
+
+  saveBtn.addEventListener('click', async () => {
+    if (!recheck()) return;
+    const termEl = modal.body.querySelector('#pe-term');
+    const payload = { cash: num(cashEl.value, 0), card: num(cardEl.value, 0) };
+    if (termEl) payload.cardTerminalId = termEl.value || '';
+    saveBtn.disabled = true;
+    try {
+      const { sale: after } = await editSalePayments(s.id, payload);
+      Object.assign(s, after);
+      toast('تفکیک پرداخت فاکتور اصلاح شد');
+      modal.close();
+      if (typeof onSaved === 'function') onSaved();
+    } catch (e) {
+      toast(e.message || 'خطا در اصلاح پرداخت', 'error');
+      saveBtn.disabled = false;
+    }
+  });
 }
 
 export function showSaleDetail(s) {
@@ -908,6 +1006,7 @@ export function showSaleDetail(s) {
     </div>
     <div class="flex mt-16 flex-wrap">
       ${num(s.creditRemaining, 0) > 0 ? `<button class="btn btn-gold" id="detail-receive" type="button">${icon('wallet')} دریافت طلب نسیه</button>` : ''}
+      <button class="btn btn-outline" id="detail-edit-pay" type="button" title="جابه‌جایی بین نقدی و کارت‌خوان">${icon('edit')} اصلاح نقدی/کارت‌خوان</button>
       <button class="btn btn-outline" id="detail-print" type="button">${icon('pdf')} چاپ فاکتور</button>
       <button class="btn btn-outline" id="detail-pdf" type="button">${icon('pdf')} خروجی PDF فاکتور</button>
     </div>`;
@@ -916,6 +1015,12 @@ export function showSaleDetail(s) {
   modal.body.querySelector('#detail-receive')?.addEventListener('click', () => {
     modal.close();
     receiveModal((state?.sales || []).find((x) => x.id === s.id) || s);
+  });
+  modal.body.querySelector('#detail-edit-pay')?.addEventListener('click', () => {
+    paymentEditModal((state?.sales || []).find((x) => x.id === s.id) || s, () => {
+      modal.close();
+      showSaleDetail((state?.sales || []).find((x) => x.id === s.id) || s);
+    });
   });
   modal.body.querySelector('#detail-print')?.addEventListener('click', () => {
     try {

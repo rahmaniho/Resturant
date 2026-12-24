@@ -115,19 +115,18 @@ function renderPurchases(el) {
         <button class="btn btn-ghost btn-sm" data-view="${r.id}" type="button">${icon('eye')}</button>
         <button class="btn btn-ghost btn-sm text-danger" data-del="${r.id}" type="button">${icon('trash')}</button>
       </div>`,
-  });
+    onRender: (wrap) => {
+      wrap.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
+        const ok = await confirmDialog(
+          'سند خرید حذف و کالاها از انبار برگردانده می‌شود (بازگردانی میانگین موزون). ادامه؟',
+          { danger: true, confirmText: 'حذف سند' }
+        );
+        if (!ok) return;
+        try { await deletePurchase(b.dataset.del); toast('سند حذف و انبار بازگردانی شد'); await render(document.getElementById('page')); }
+        catch (e) { toast(e.message, 'error'); }
+      }));
 
-  table.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
-    const ok = await confirmDialog(
-      'سند خرید حذف و کالاها از انبار برگردانده می‌شود (بازگردانی میانگین موزون). ادامه؟',
-      { danger: true, confirmText: 'حذف سند' }
-    );
-    if (!ok) return;
-    try { await deletePurchase(b.dataset.del); toast('سند حذف و انبار بازگردانی شد'); await render(document.getElementById('page')); }
-    catch (e) { toast(e.message, 'error'); }
-  }));
-
-  table.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => {
+      wrap.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => {
     const p = ctx.purchases.find((x) => x.id === b.dataset.view);
     const content = document.createElement('div');
     content.innerHTML = `
@@ -163,7 +162,9 @@ function renderPurchases(el) {
         <div class="s-row"><span class="label">بدهی باقی‌مانده</span><span class="mono-num text-danger">${fmtMoney(p.remaining)}</span></div>
       </div>`;
     openModal({ title: 'جزئیات سند خرید', content, size: 'wide' });
-  }));
+      }));
+    },
+  });
 
   el.innerHTML = '';
   el.appendChild(table);
@@ -196,16 +197,17 @@ function renderSuppliers(el) {
         <button class="btn btn-ghost btn-sm" data-edit="${r.id}" type="button">${icon('edit')}</button>
         <button class="btn btn-ghost btn-sm text-danger" data-del="${r.id}" type="button">${icon('trash')}</button>
       </div>`,
+    onRender: (wrap) => {
+      wrap.querySelectorAll('[data-pay]').forEach((b) => b.addEventListener('click', () => payModal(ctx.sups.find((s) => s.id === b.dataset.pay))));
+      wrap.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => supModal(ctx.sups.find((s) => s.id === b.dataset.edit))));
+      wrap.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
+        const ok = await confirmDialog('تأمین‌کننده حذف شود؟', { danger: true, confirmText: 'حذف' });
+        if (!ok) return;
+        try { await deleteSupplier(b.dataset.del); toast('حذف شد'); await render(document.getElementById('page')); }
+        catch (e) { toast(e.message, 'error'); }
+      }));
+    },
   });
-
-  table.querySelectorAll('[data-pay]').forEach((b) => b.addEventListener('click', () => payModal(ctx.sups.find((s) => s.id === b.dataset.pay))));
-  table.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => supModal(ctx.sups.find((s) => s.id === b.dataset.edit))));
-  table.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
-    const ok = await confirmDialog('تأمین‌کننده حذف شود؟', { danger: true, confirmText: 'حذف' });
-    if (!ok) return;
-    try { await deleteSupplier(b.dataset.del); toast('حذف شد'); await render(document.getElementById('page')); }
-    catch (e) { toast(e.message, 'error'); }
-  }));
 
   el.innerHTML = '';
   el.appendChild(table);
@@ -302,6 +304,7 @@ function purchaseModal() {
       <div class="spacer"></div>
       <button class="btn btn-outline btn-sm" id="add-line" type="button">${icon('plus')} قلم</button>
     </div>
+    <div class="text-sm text-muted" style="margin:-6px 0 10px">دو روش ورود بها: <b>قیمت واحد</b> یا <b>مبلغ کل ردیف</b> — وارد کردن هرکدام، دیگری را خودکار می‌سازد (قیمت واحد با اعشار و دقیق، برای رسپی).</div>
     <div id="pu-lines"></div>
 
     <div class="flex mt-16" style="justify-content:space-between;background:var(--surface-2);padding:14px;border-radius:12px;flex-wrap:wrap;gap:10px">
@@ -324,19 +327,55 @@ function purchaseModal() {
       </select>
       <input class="input num" data-p-qty placeholder="مقدار" inputmode="decimal" style="width:92px;min-height:38px" />
       <select class="select" data-p-unit style="width:110px;min-height:38px"></select>
-      <input class="input num" data-p-price placeholder="قیمت واحد" inputmode="decimal" style="width:110px;min-height:38px" />
-      <span class="text-sm text-muted" data-p-sum style="align-self:center;min-width:90px">—</span>
+      <input class="input num" data-p-price placeholder="قیمت واحد" inputmode="decimal" style="width:112px;min-height:38px" />
+      <input class="input num" data-p-line-total placeholder="مبلغ کل ردیف" inputmode="decimal" style="width:124px;min-height:38px" title="مبلغ کل ردیف را وارد کنید تا قیمت واحد خودکار محاسبه شود" />
       <button class="btn btn-ghost btn-sm" data-p-del type="button">${icon('trash')}</button>`;
 
     const ingSel = row.querySelector('[data-p-ing]');
     const unitSel = row.querySelector('[data-p-unit]');
+    const qtyEl = row.querySelector('[data-p-qty]');
+    const priceEl = row.querySelector('[data-p-price]');
+    const totalEl = row.querySelector('[data-p-line-total]');
+    row.dataset.touch = 'price'; // آخرین فیلدی که کاربر دست زده است
+    const fmtUnitPrice = (v) => String(Number(Number(v).toFixed(2)));
+
+    // کاربر روی مقدار یا قیمت واحد زد ← مبلغ کل محاسبه می‌شود
+    const onQtyOrPrice = () => {
+      row.dataset.touch = 'price';
+      const q = num(qtyEl.value, 0);
+      const p = num(priceEl.value, 0);
+      totalEl.value = q > 0 && priceEl.value.trim() !== '' ? String(Math.round(q * p)) : '';
+      updateTotal();
+    };
+    // کاربر فقط مقدار را عوض کرد ← اگر «مبلغ کل» منبع حقیقت او بود، قیمت واحد را بازمحاسبه کن
+    const onQty = () => {
+      const q = num(qtyEl.value, 0);
+      if (row.dataset.touch === 'total') {
+        priceEl.value = q > 0 && totalEl.value.trim() !== '' ? fmtUnitPrice(num(totalEl.value, 0) / q) : '';
+      } else {
+        row.dataset.touch = 'price';
+        const p = num(priceEl.value, 0);
+        totalEl.value = q > 0 && priceEl.value.trim() !== '' ? String(Math.round(q * p)) : '';
+      }
+      updateTotal();
+    };
+    // کاربر روی مبلغ کل ردیف زد ← قیمت واحد = مبلغ کل ÷ مقدار (با اعشار)
+    const onLineTotal = () => {
+      row.dataset.touch = 'total';
+      const q = num(qtyEl.value, 0);
+      priceEl.value = q > 0 && totalEl.value.trim() !== '' ? fmtUnitPrice(num(totalEl.value, 0) / q) : '';
+      updateTotal();
+    };
+
     const sync = () => {
       const ing = ctx.ings.find((i) => i.id === ingSel.value);
       if (ing) unitSel.innerHTML = unitsFor(ing).map((u) => `<option value="${escapeHtml(u.name)}">${escapeHtml(u.name)}</option>`).join('');
       updateTotal();
     };
     ingSel.addEventListener('change', sync);
-    row.querySelectorAll('[data-p-qty],[data-p-price]').forEach((i) => i.addEventListener('input', updateTotal));
+    qtyEl.addEventListener('input', onQty);
+    priceEl.addEventListener('input', onQtyOrPrice);
+    totalEl.addEventListener('input', onLineTotal);
     row.querySelector('[data-p-del]').addEventListener('click', () => { row.remove(); updateTotal(); });
     linesBox.appendChild(row);
     sync();
@@ -346,11 +385,14 @@ function purchaseModal() {
 
   const collect = () => [...linesBox.querySelectorAll('[data-p-ing]')].map((sel) => {
     const row = sel.closest('div');
+    const priceVal = row.querySelector('[data-p-price]').value.trim();
+    const totalVal = row.querySelector('[data-p-line-total]').value.trim();
     return {
       ingredientId: sel.value,
       qty: num(row.querySelector('[data-p-qty]').value, 0),
       unit: row.querySelector('[data-p-unit]').value,
-      unitPrice: num(row.querySelector('[data-p-price]').value, 0),
+      unitPrice: priceVal === '' ? null : num(priceVal, 0),
+      total: totalVal === '' ? null : num(totalVal, 0),
     };
   }).filter((l) => l.qty > 0);
 
@@ -359,10 +401,7 @@ function purchaseModal() {
     linesBox.querySelectorAll('[data-p-ing]').forEach((sel) => {
       const row = sel.closest('div');
       const q = num(row.querySelector('[data-p-qty]').value, 0);
-      const p = num(row.querySelector('[data-p-price]').value, 0);
-      const sum = roundToman(q * p);
-      row.querySelector('[data-p-sum]').textContent = q > 0 ? fmtMoney(sum) : '—';
-      total += sum;
+      if (q > 0) total += num(row.querySelector('[data-p-line-total]').value, 0);
     });
     content.querySelector('#pu-total').textContent = `${fmtMoney(total)} تومان`;
     return total;

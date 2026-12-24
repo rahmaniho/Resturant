@@ -9,10 +9,17 @@ export const DEFAULT_SETTINGS = {
   restaurantPhone: '', // تلفن چاپ‌شونده روی فاکتور
   restaurantAddress: '', // نشانی چاپ‌شونده روی فاکتور
   restaurantLogo: null, // dataURL لوگو (چاپ فاکتور و سربرگ گزارش‌ها)
+  restaurantStamp: null, // dataURL تصویر مهر/امضای مجموعه (فاکتور رسمی و پیش‌فاکتور)
   economicCode: '', // کد اقتصادی (فاکتور رسمی)
   nationalId: '', // شناسه ملی (فاکتور رسمی)
   vatRate: 9, // نرخ ارزش افزوده (٪) در فاکتور رسمی
   nextOfficialNo: 1000, // شماره رسمی بعدی فاکتورها
+  officialNoBackfillDone: false, // مهاجرت یک‌باره: تخصیص شماره به فروش‌های قدیمی بدون officialNo
+  mojoodiRestoreDone: false, // مهاجرت یک‌باره: برگرداندن سند دستی «موجودی صندوق» به گردش دخل
+  nextProformaNo: 1, // شمارهٔ پیش‌فاکتور بعدی (سری مستقل از فاکتور)
+  proformaValidityDays: 7, // اعتبار پیش‌فرض پیش‌فاکتور (روز)
+  proformaTerms: '', // متن شروط استاندارد درج‌شونده در پیش‌فاکتور (پیش‌فرض قابل ویرایش در هر سند)
+  proformaFooterNote: '', // پانوشت پیش‌فرض پیش‌فاکتور
   theme: 'light', // light | dark
   initialCash: 0, // موجودی ابتدای صندوق (تومان)
   expenseCategories: ['اجاره', 'حقوق', 'قبوض', 'حمل‌ونقل', 'تعمیرات', 'لوازم آشپزخانه', 'بهداشتی', 'متفرقه'],

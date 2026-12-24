@@ -99,6 +99,7 @@ export async function buildOfficialInvoice(sale, opts = {}) {
   const s = getSettings();
   const brand = s.restaurantName || 'صبحانه‌سرای آفتاب';
   const logo = s.restaurantLogo || './icons/logo.png';
+  const stamp = s.restaurantStamp || '';
   const officialNo = opts.officialNo ?? sale.officialNo ?? null;
   const vatRate = num(s.vatRate, 9);
   // مبلغ خالص اقلام (پس از تخفیف) — ارزش افزوده روی همین محاسبه و اضافه می‌شود
@@ -163,7 +164,7 @@ export async function buildOfficialInvoice(sale, opts = {}) {
         </div>
         <div class="oi-title-block">
           <div class="oi-title">فاکتور فروش رسمی</div>
-          <div class="oi-no">شماره: <b dir="ltr">${officialNo ? toFa(officialNo) : toFa(String(sale.id).slice(-8))}</b></div>
+          <div class="oi-no">شماره: <b dir="ltr">${officialNo != null ? String(officialNo) : '—'}</b></div>
           <div class="oi-meta">تاریخ صدور: ${fmtDateLong(sale.date)} (${weekdayOf(sale.date)})</div>
           <div class="oi-meta">ساعت: <span dir="ltr">${toFa(sale.time || '')}</span></div>
         </div>
@@ -223,13 +224,13 @@ export async function buildOfficialInvoice(sale, opts = {}) {
       </section>
 
       <section class="oi-signs">
-        <div class="oi-sign"><div class="oi-sign-line"></div>امضا و مهر فروشنده</div>
+        <div class="oi-sign">${stamp ? `<img class="oi-stamp" src="${escapeHtml(stamp)}" alt="مهر و امضا" />` : ''}<div class="oi-sign-line"></div>امضا و مهر فروشنده</div>
         <div class="oi-sign"><div class="oi-sign-line"></div>امضا و مهر خریدار</div>
       </section>
 
       <footer class="oi-foot">
         این فاکتور مطابق صورتحساب معاملات تجاری صادر شده است — ${escapeHtml(brand)}
-        ${officialNo ? ` — شماره رسمی ${toFa(officialNo)}` : ''}
+        ${officialNo != null ? ` — شماره فاکتور ${String(officialNo)}` : ''}
       </footer>
     </div>`;
   return el;
@@ -279,5 +280,5 @@ export async function exportOfficialPdf(sale) {
 
 /** برچسب وضعیت صدور فاکتور رسمی برای جدول فاکتورها */
 export function officialNoText(sale) {
-  return sale.officialNo ? toFa(sale.officialNo) : '—';
+  return sale.officialNo != null ? String(sale.officialNo) : '—';
 }

@@ -2,17 +2,15 @@
    صفحه داشبورد — آمار، نمودارها و هشدارها
    ============================================================ */
 
-import { dashboardData, hourlyHeatmap } from '../services/reportService.js';
+import { dashboardData, hourlyHeatmap, monthlyTrend, monthDaysSales } from '../services/reportService.js';
 import { showSaleDetail } from './sales.js';
 import { getSettings } from '../core/settings.js';
 import { ICONS, kpiCard, emptyState, icon, toast } from '../ui/components.js';
-import { fmtMoney, fmtToman, fmtDate, fmtDateLong, fmtDateShort, toFa, weekdayOf, escapeHtml, num, todayJalali, addDaysJalali } from '../core/utils.js';
+import { fmtMoney, fmtToman, fmtDate, fmtDateLong, fmtDateShort, toFa, weekdayOf, escapeHtml, num, todayJalali, addDaysJalali, currentJalaliMonth, MONTHS } from '../core/utils.js';
 
 export const path = 'dashboard';
 export const title = 'داشبورد';
 export const iconKey = 'dashboard';
-
-let refreshTimer = null;
 
 function skeletonHTML() {
   return `<div class="page-enter" aria-busy="true">
@@ -24,8 +22,6 @@ function skeletonHTML() {
 }
 
 export async function render(root) {
-  clearInterval(refreshTimer);
-  refreshTimer = null;
   root.innerHTML = skeletonHTML();
   const d = await dashboardData();
 
@@ -41,7 +37,21 @@ export async function render(root) {
         <div class="chart-box"><canvas id="ch-pay"></canvas></div>
       </div>
     </div>
-    <div class="card mt-16">
+    <div class="card mt-16" id="monthly-card">
+      <div class="card-title">${icon('chart')} روند ماهانه
+        <small class="text-muted" style="font-weight:400">۱۲ ماه اخیر — سری‌ها را با تیک روشن/خاموش کنید</small>
+        <div class="spacer"></div>
+        <div class="month-toggles" id="month-toggles">
+          <label class="chip month-toggle" title="نمایش/مخفی‌سازی سری «فروش»"><input type="checkbox" data-series="revenue" checked> فروش</label>
+          <label class="chip month-toggle" title="نمایش/مخفی‌سازی سری «سود خالص»"><input type="checkbox" data-series="profit" checked> سود</label>
+          <label class="chip month-toggle" title="نمایش/مخفی‌سازی سری «خرید»"><input type="checkbox" data-series="purchases" checked> خرید</label>
+          <label class="chip month-toggle" title="نمایش/مخفی‌سازی سری «هزینه‌ها»"><input type="checkbox" data-series="expenses" checked> هزینه‌ها</label>
+        </div>
+      </div>
+      <div class="chart-box"><canvas id="ch-monthly"></canvas></div>
+      <div class="text-sm text-muted mt-8" id="monthly-totals" aria-live="polite"></div>
+    </div>
+        <div class="card mt-16">
       <div class="card-title">${icon('menuBook')} پرفروش‌ترین غذاها (۳۰ روز اخیر)</div>
       <div class="chart-box sm"><canvas id="ch-top"></canvas></div>
     </div>
@@ -55,6 +65,18 @@ export async function render(root) {
         </div>
       </div>
       <div id="heat-wrap"><div class="empty-state"><p>در حال محاسبه…</p></div></div>
+    </div>
+    <div class="card mt-16" id="days-card">
+      <div class="card-title">${icon('calendar')} تاریخ‌های پرفروش ماه
+        <span class="text-muted text-sm" style="font-weight:400">روز × مبلغ فروش — هر چه تیره‌تر، پرفروش‌تر</span>
+        <div class="spacer"></div>
+        <div class="flex" style="gap:6px;align-items:center">
+          <button class="btn btn-ghost btn-sm" id="md-prev" type="button" title="ماه قبل" aria-label="ماه قبل">‹</button>
+          <span class="chip" id="md-label" style="cursor:default;font-weight:800"></span>
+          <button class="btn btn-ghost btn-sm" id="md-next" type="button" title="ماه بعد" aria-label="ماه بعد">›</button>
+        </div>
+      </div>
+      <div id="md-wrap"><div class="empty-state"><p>در حال محاسبه…</p></div></div>
     </div>`;
 
   const alerts = [];
@@ -77,6 +99,8 @@ export async function render(root) {
       <div class="section-head">
         <h2>${escapeHtml(fmtDateLong(d.today))} — ${escapeHtml(weekdayOf(d.today))}</h2>
         <div class="spacer"></div>
+        <span class="text-sm text-muted" id="dash-updated" title="زمان آخرین بروزرسانی ارقام"></span>
+        <button class="btn btn-outline btn-sm" id="btn-refresh" type="button" title="تازه‌سازی ارقام داشبورد">${icon('refresh')} تازه‌سازی</button>
         <button class="btn btn-gold" id="btn-new-sale" type="button">${icon('cart')} ثبت فروش سریع</button>
       </div>
 
@@ -129,7 +153,7 @@ export async function render(root) {
       <div class="dash-foot">
         <span>آخرین سند فروش: ${d.latestSaleAt ? `${fmtDate(d.latestSaleAt.date)} — ساعت ${toFa(d.latestSaleAt.time || '—')}` : 'هنوز فروشی ثبت نشده'}</span>
         <span class="dot" aria-hidden="true">•</span>
-        <span>به‌روزرسانی خودکار هر ۵ دقیقه</span>
+        <span>تازه‌سازی دستی — دکمهٔ «تازه‌سازی» بالا</span>
       </div>
     </div>`;
 
@@ -138,6 +162,7 @@ export async function render(root) {
   });
 
   drawCharts(d);
+  drawMonthlyChart();
 
   // نقشه‌گرمای ساعت‌های پرفروش (۳۰ روز پیش‌فرض، قابل تغییر به ۹۰ روز)
   const heatWrap = root.querySelector('#heat-wrap');
@@ -157,6 +182,36 @@ export async function render(root) {
     b.addEventListener('click', () => renderHeat(Number(b.dataset.heat)));
   });
   renderHeat(30);
+
+  // تاریخ‌های پرفروش ماه (پیش‌فرض: ماه جاری؛ قابل مرور ماه‌های گذشته)
+  const mdWrap = root.querySelector('#md-wrap');
+  const mdLabel = root.querySelector('#md-label');
+  const mdPrev = root.querySelector('#md-prev');
+  const mdNext = root.querySelector('#md-next');
+  let mdOffset = 0; // ۰ = ماه جاری؛ مقدار منفی = ماه‌های قبل
+  const shiftMonth = (jy, jm, delta) => {
+    let m = jm + delta; let y = jy;
+    while (m <= 0) { m += 12; y -= 1; }
+    while (m > 12) { m -= 12; y += 1; }
+    return { jy: y, jm: m };
+  };
+  const renderDays = async () => {
+    const cur = currentJalaliMonth();
+    const { jy, jm } = shiftMonth(cur.jy, cur.jm, mdOffset);
+    mdLabel.textContent = `${MONTHS[jm - 1]} ${toFa(jy)}`;
+    mdNext.disabled = mdOffset === 0;
+    mdPrev.disabled = mdOffset <= -36;
+    mdWrap.innerHTML = '<div class="empty-state"><p>در حال محاسبه…</p></div>';
+    try {
+      mdWrap.innerHTML = daysHTML(await monthDaysSales(jy, jm));
+    } catch (e) {
+      console.error(e);
+      mdWrap.innerHTML = '<div class="alert danger">خطا در محاسبهٔ فروش روزهای ماه</div>';
+    }
+  };
+  mdPrev.addEventListener('click', () => { mdOffset = Math.max(-36, mdOffset - 1); renderDays(); });
+  mdNext.addEventListener('click', () => { mdOffset = Math.min(0, mdOffset + 1); renderDays(); });
+  renderDays();
 
   // کلیک روی فروش‌های اخیر → نمایش فاکتور همان سند
   root.querySelectorAll('[data-sale]').forEach((row) => {
@@ -179,12 +234,12 @@ export async function render(root) {
   // دکمه تنظیم هدف (در حالت بدون هدف)
   root.querySelector('#btn-set-goal')?.addEventListener('click', () => { window.location.hash = '#/settings'; });
 
-  // تازه‌سازی خودکار هر ۵ دقیقه (تا وقتی صفحه روی داشبورد است)
-  refreshTimer = setInterval(() => {
-    if (!document.body.contains(root)) { clearInterval(refreshTimer); refreshTimer = null; return; }
-    render(root);
-  }, 5 * 60 * 1000);
-  if (refreshTimer && typeof refreshTimer.unref === 'function') refreshTimer.unref();
+  // صفحهٔ داشبورد به‌صورت خودکار رفرش نمی‌شود؛ هر وقت خواستی دکمه «تازه‌سازی» را بزن
+  const upd = root.querySelector('#dash-updated');
+  if (upd) {
+    try { upd.textContent = `بروزرسانی: ${new Intl.DateTimeFormat('fa-IR', { hour: '2-digit', minute: '2-digit' }).format(new Date())}`; } catch { /* noop */ }
+  }
+  root.querySelector('#btn-refresh')?.addEventListener('click', () => { render(root); });
 }
 
 /** ساخت جدول نقشه‌گرمای روز × ساعت */
@@ -214,6 +269,152 @@ function heatHTML(hd) {
       <div class="text-sm">پیک: ${peak}</div>
       <div class="text-sm text-muted">${toFa(hd.totalCount)} سند • ${fmtMoney(hd.totalRevenue)} تومان در این بازه</div>
     </div>`;
+}
+
+/** ساخت گرید روزهای ماه با شدت رنگ بر اساس مبلغ فروش */
+function daysHTML(md) {
+  if (!md.totalCount) {
+    return emptyState({ title: 'فروشی در این ماه ثبت نشده', text: 'با ثبت فروش، روزهای پرفروش این‌جا دیده می‌شود' });
+  }
+  const DAY_IDX = [6, 0, 1, 2, 3, 4, 5]; // شنبه..جمعه
+  const HEADS = ['ش', 'ی', 'د', 'س', 'چ', 'پ', 'ج'];
+  const fmtCompact = (n) => {
+    if (n >= 1e6) return `${toFa((n / 1e6).toFixed(1))}م`;
+    if (n >= 1e3) return `${toFa(Math.round(n / 1e3))}هـ`;
+    return toFa(n);
+  };
+  const alpha = (rev) => (rev > 0 ? (0.14 + 0.74 * (rev / (md.maxRevenue || 1))).toFixed(3) : '0');
+  // جای خالی قبل از روز اول (بر اساس روز هفته)
+  const firstIdx = DAY_IDX.indexOf(md.days[0]?.weekdayIdx ?? 6);
+  const cells = [...Array(Math.max(0, firstIdx)).fill(null), ...md.days];
+  const rows = [];
+  for (let i = 0; i < cells.length; i += 7) rows.push(cells.slice(i, i + 7));
+  while (rows.length && rows[rows.length - 1].length < 7) rows[rows.length - 1].push(null);
+
+  const grid = rows.map((row) => `<div class="md-row">${row.map((d) => {
+    if (!d) return '<div class="md-day-blank"></div>';
+    const a = alpha(d.revenue);
+    const on = d.revenue > 0;
+    const bg = on ? ` style="background:rgba(20,80,61,${a});${Number(a) > 0.55 ? 'color:#fff;' : ''}"` : '';
+    const isBest = md.best && d.date === md.best.date;
+    const title = `${fmtDate(d.date)} (${d.weekday}) — ${toFa(d.count)} فروش • ${fmtMoney(d.revenue)} تومان`;
+    return `<div class="md-day${on ? ' on' : ''}${isBest ? ' best' : ''}"${bg} title="${escapeHtml(title)}"><span class="md-daynum">${toFa(d.day)}</span>${on ? `<span class="md-rev">${fmtCompact(d.revenue)}</span>` : ''}</div>`;
+  }).join('')}</div>`).join('');
+
+  const best = md.best
+    ? `<b>${escapeHtml(md.best.weekday)} ${toFa(md.best.day)} ${escapeHtml(MONTHS[md.jm - 1])}</b> — ${toFa(md.best.count)} فروش (${fmtMoney(md.best.revenue)} تومان)`
+    : '—';
+  const top3 = (md.top3 || []).map((d, i) => `<span class="chip" style="cursor:default">${toFa(i + 1)}) ${escapeHtml(d.weekday)} ${toFa(d.day)} ${escapeHtml(MONTHS[md.jm - 1])} — ${fmtMoney(d.revenue)}</span>`).join(' ');
+  return `
+    <div class="month-days" role="table" aria-label="فروش روزهای ${escapeHtml(md.monthLabel)}">
+      <div class="md-row">${HEADS.map((h) => `<div class="md-head">${h}</div>`).join('')}</div>
+      ${grid}
+    </div>
+    <div class="heat-foot">
+      <div class="heat-legend"><span class="text-sm text-muted">کم</span><span class="heat-legend-bar" aria-hidden="true"></span><span class="text-sm text-muted">زیاد</span></div>
+      <div class="text-sm">پر فروش‌ترین روز: ${best}</div>
+      <div class="text-sm text-muted">${toFa(md.totalCount)} سند • ${fmtMoney(md.totalRevenue)} تومان در این ماه</div>
+    </div>
+    ${top3 ? `<div class="flex flex-wrap mt-8" style="gap:6px;align-items:center"><span class="text-sm text-muted">برترین روزها:</span>${top3}</div>` : ''}`;
+}
+
+/** وضعیت تیک‌های نمودار ماهانه (در localStorage ذخیره می‌شود) */
+const MONTHLY_STATE_KEY = 'aftab.monthlyTrend.v1';
+const MONTHLY_SERIES = ['revenue', 'profit', 'purchases', 'expenses'];
+
+function loadMonthlyState() {
+  const def = { revenue: true, profit: true, purchases: true, expenses: true };
+  try {
+    const raw = JSON.parse(localStorage.getItem(MONTHLY_STATE_KEY) || '{}');
+    return { ...def, ...Object.fromEntries(MONTHLY_SERIES.map((k) => [k, raw[k] !== false])) };
+  } catch { return def; }
+}
+
+function saveMonthlyState(state) {
+  try { localStorage.setItem(MONTHLY_STATE_KEY, JSON.stringify(state)); } catch { /* اختیاری */ }
+}
+
+/** روند ۱۲ ماههٔ اخیر: فروش، سود خالص، خرید و هزینه‌ها — با تیک‌های روشن/خاموش سری‌ها */
+async function drawMonthlyChart() {
+  const canvas = document.getElementById('ch-monthly');
+  if (!canvas) return;
+  const Chart = window.Chart;
+  if (!Chart) return; // بدون کتابخانهٔ نمودار اتفاقی نیفتد
+  let monthly;
+  try {
+    monthly = await monthlyTrend(12);
+  } catch (e) {
+    console.error(e);
+    const wrap = document.getElementById('monthly-card');
+    if (wrap) wrap.querySelector('.chart-box').innerHTML = '<div class="alert danger">محاسبهٔ روند ماهانه با خطا روبه‌رو شد</div>';
+    return;
+  }
+
+  const cs = getComputedStyle(document.documentElement);
+  const gold = cs.getPropertyValue('--gold-500').trim() || '#d4a017';
+  const green = cs.getPropertyValue('--green-700').trim() || '#14503d';
+  const brick = '#b85c4a';
+  const sage = '#8aa396';
+  const grid = cs.getPropertyValue('--chart-grid').trim() || 'rgba(0,0,0,.08)';
+  const text = cs.getPropertyValue('--chart-text').trim() || '#666';
+
+  const state = loadMonthlyState();
+  const labels = monthly.map((m) => m.fullLabel);
+  const dsIndex = { revenue: 0, purchases: 1, expenses: 2, profit: 3 };
+  const bar = { type: 'bar', borderRadius: 5, maxBarThickness: 18 };
+
+  destroy('ch-monthly');
+  const chart = new Chart(canvas, {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [
+        { ...bar, label: 'فروش', data: monthly.map((m) => m.revenue), backgroundColor: gold, hidden: !state.revenue },
+        { ...bar, label: 'خرید', data: monthly.map((m) => m.purchases), backgroundColor: sage, hidden: !state.purchases },
+        { ...bar, label: 'هزینه‌ها', data: monthly.map((m) => m.expenses), backgroundColor: brick, hidden: !state.expenses },
+        {
+          type: 'line', label: 'سود خالص', data: monthly.map((m) => m.profit),
+          borderColor: green, backgroundColor: green, tension: 0.35, borderWidth: 2.5,
+          pointRadius: 3, fill: false, hidden: !state.profit,
+        },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false }, // کنترل سری‌ها با تیک‌های بالا است
+        tooltip: { rtl: true, callbacks: { label: (c) => ` ${c.dataset.label}: ${fmtMoney(c.raw)} تومان` } },
+      },
+      scales: {
+        x: { grid: { display: false }, ticks: { font: { size: 9 }, maxRotation: 45, autoSkip: false } },
+        y: { grid: { color: grid }, ticks: { callback: (v) => toFa(Number(v).toLocaleString('en-US')), font: { size: 10 } } },
+      },
+    },
+  });
+
+  // جمع ۱۲ ماه زیر نمودار
+  const sum = (k) => monthly.reduce((a, m) => a + (m[k] || 0), 0);
+  const sumEl = document.getElementById('monthly-totals');
+  if (sumEl) {
+    sumEl.textContent = `جمع ۱۲ ماه — فروش: ${fmtMoney(sum('revenue'))} • سود خالص: ${fmtMoney(sum('profit'))} • خرید: ${fmtMoney(sum('purchases'))} • هزینه‌ها: ${fmtMoney(sum('expenses'))} تومان`;
+  }
+
+  document.querySelectorAll('#month-toggles input[data-series]').forEach((cb) => {
+    cb.checked = state[cb.dataset.series] !== false;
+    cb.closest('.month-toggle')?.classList.toggle('off', !cb.checked);
+    cb.addEventListener('change', () => {
+      const key = cb.dataset.series;
+      state[key] = cb.checked;
+      saveMonthlyState(state);
+      const idx = dsIndex[key];
+      if (chart && chart.data && chart.data.datasets[idx]) {
+        chart.data.datasets[idx].hidden = !cb.checked;
+        chart.update();
+      }
+      cb.closest('.month-toggle')?.classList.toggle('off', !cb.checked);
+    });
+  });
 }
 
 function drawCharts(d) {

@@ -169,14 +169,16 @@ function renderList(el) {
           : `<button class="btn btn-ghost btn-sm" data-edit="${r.id}" type="button">${icon('edit')}</button>`}
         <button class="btn btn-ghost btn-sm text-danger" data-del="${r.id}" type="button">${icon('trash')}</button>
       </div>`,
+    onRender: (wrap) => {
+      wrap.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => expenseModal(ctx.expenses.find((x) => x.id === b.dataset.edit))));
+      wrap.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
+        const ok = await confirmDialog('سند هزینه حذف شود؟ از صندوق نیز کسر خواهد شد.', { danger: true, confirmText: 'حذف' });
+        if (!ok) return;
+        try { await deleteExpense(b.dataset.del); toast('هزینه حذف شد'); await render(document.getElementById('page')); }
+        catch (e) { toast(e.message, 'error'); }
+      }));
+    },
   });
-  table.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => expenseModal(ctx.expenses.find((x) => x.id === b.dataset.edit))));
-  table.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
-    const ok = await confirmDialog('سند هزینه حذف شود؟ از صندوق نیز کسر خواهد شد.', { danger: true, confirmText: 'حذف' });
-    if (!ok) return;
-    try { await deleteExpense(b.dataset.del); toast('هزینه حذف شد'); await render(document.getElementById('page')); }
-    catch (e) { toast(e.message, 'error'); }
-  }));
   el.innerHTML = '';
   el.appendChild(table);
 }

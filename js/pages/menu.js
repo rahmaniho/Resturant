@@ -106,15 +106,17 @@ function renderCats(el) {
         <button class="btn btn-ghost btn-sm" data-edit="${r.id}" type="button">${icon('edit')}</button>
         <button class="btn btn-ghost btn-sm text-danger" data-del="${r.id}" type="button">${icon('trash')}</button>
       </div>`,
+    onRender: (wrap) => {
+      wrap.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => categoryModal(ctx.cats.find((c) => c.id === b.dataset.edit))));
+      wrap.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
+        const c = ctx.cats.find((x) => x.id === b.dataset.del);
+        const ok = await confirmDialog(`دسته «${c.name}» حذف شود؟`, { danger: true, confirmText: 'حذف' });
+        if (!ok) return;
+        try { await deleteCategory(c.id); toast('دسته حذف شد'); await refresh(); }
+        catch (e) { toast(e.message, 'error'); }
+      }));
+    },
   });
-  table.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => categoryModal(ctx.cats.find((c) => c.id === b.dataset.edit))));
-  table.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
-    const c = ctx.cats.find((x) => x.id === b.dataset.del);
-    const ok = await confirmDialog(`دسته «${c.name}» حذف شود؟`, { danger: true, confirmText: 'حذف' });
-    if (!ok) return;
-    try { await deleteCategory(c.id); toast('دسته حذف شد'); await refresh(); }
-    catch (e) { toast(e.message, 'error'); }
-  }));
   el.innerHTML = '';
   el.appendChild(table);
 }
@@ -149,15 +151,17 @@ function renderFoods(el) {
         <button class="btn btn-ghost btn-sm" data-edit="${r.id}" type="button">${icon('edit')}</button>
         <button class="btn btn-ghost btn-sm text-danger" data-del="${r.id}" type="button">${icon('trash')}</button>
       </div>`,
+    onRender: (wrap) => {
+      wrap.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => foodModal(ctx.foods.find((f) => f.id === b.dataset.edit))));
+      wrap.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
+        const f = ctx.foods.find((x) => x.id === b.dataset.del);
+        const ok = await confirmDialog(`غذای «${f.name}» حذف شود؟ رسپی آن نیز حذف می‌شود.`, { danger: true, confirmText: 'حذف' });
+        if (!ok) return;
+        try { await deleteFood(f.id); toast('غذا حذف شد'); await refresh(); }
+        catch (e) { toast(e.message, 'error'); }
+      }));
+    },
   });
-  table.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => foodModal(ctx.foods.find((f) => f.id === b.dataset.edit))));
-  table.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
-    const f = ctx.foods.find((x) => x.id === b.dataset.del);
-    const ok = await confirmDialog(`غذای «${f.name}» حذف شود؟ رسپی آن نیز حذف می‌شود.`, { danger: true, confirmText: 'حذف' });
-    if (!ok) return;
-    try { await deleteFood(f.id); toast('غذا حذف شد'); await refresh(); }
-    catch (e) { toast(e.message, 'error'); }
-  }));
   el.innerHTML = '';
   el.appendChild(table);
 }

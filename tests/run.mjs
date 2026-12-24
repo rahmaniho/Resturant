@@ -26,6 +26,7 @@ const define = (k, v) => {
 define('window', dom.window);
 define('document', dom.window.document);
 define('localStorage', dom.window.localStorage);
+define('sessionStorage', dom.window.sessionStorage);
 define('navigator', dom.window.navigator);
 define('HTMLElement', dom.window.HTMLElement);
 define('Node', dom.window.Node);
@@ -358,6 +359,30 @@ await test('تأمین‌کننده و ثبت خرید با ورود به انب
   assert.equal(cheese.stock, 5000); // ۵ کیلو → گرم
   assert.ok(Math.abs(cheese.wac - 180) < 0.01, `wac=${cheese.wac}`); // ۹۰۰٬۰۰۰ / ۵٬۰۰۰
 });
+
+await test('ثبت خرید با «مبلغ کل ردیف» → قیمت واحد دقیق (بدون گردش بزرگ) محاسبه می‌شود', async () => {
+  const sup = await pur.addSupplier({ name: 'عمده‌فروشی مبلغ‌کل تست', phone: '09127776655' });
+  const ingTot = await inv.addIngredient({ name: 'پنیر مبلغ‌کل تست', baseUnit: 'گرم', minStock: 0 });
+  const p = await pur.createPurchase({
+    supplierId: sup.id,
+    items: [{ ingredientId: ingTot.id, qty: 3, unit: 'کیلوگرم', total: 1000000 }],
+    paid: 1000000,
+  });
+  const line = p.lines[0];
+  assert.equal(line.total, 1000000);
+  assert.ok(Math.abs(line.unitPrice - 1000000 / 3) < 0.001, `unitPrice=${line.unitPrice}`);
+  const after = (await inv.listIngredients()).find((i) => i.id === ingTot.id);
+  assert.equal(after.stock, 3000, '۳ کیلوگرم = ۳۰۰۰ گرم');
+  assert.ok(Math.abs(after.wac - 1000000 / 3000) < 0.01, `wac=${after.wac}`);
+  // ورود هم‌زمان با مبلغ کل و قیمت واحد — مبلغ کل اولویت دارد
+  const p2 = await pur.createPurchase({
+    supplierId: sup.id,
+    items: [{ ingredientId: ingTot.id, qty: 2, unit: 'کیلوگرم', total: 500000, unitPrice: 999 }],
+    paid: 500000,
+  });
+  assert.equal(p2.lines[0].total, 500000);
+  assert.equal(p2.lines[0].unitPrice, 250000);
+});
 await test('بدهی تأمین‌کننده محاسبه می‌شود', async () => {
   const sups = await pur.listSuppliers();
   const s = sups.find((x) => x.id === supplier.id);
@@ -386,7 +411,8 @@ await test('گزارش روزانه: خریدها با تأمین‌کننده �
 
 await test('حذف سند خرید انبار را بازمی‌گرداند', async () => {
   const purchases = await pur.listPurchases();
-  const p = purchases[0];
+  const p = purchases.find((x) => x.supplierName === 'عمده‌فروشی مرکزی' && (x.lines || []).some((l) => l.ingredientId === ingCheese.id));
+  assert.ok(p, 'سند خرید پنیر یافت نشد');
   await pur.deletePurchase(p.id);
   const cheese = (await inv.listIngredients()).find((i) => i.id === ingCheese.id);
   assert.equal(cheese.stock, 0);
@@ -394,6 +420,58 @@ await test('حذف سند خرید انبار را بازمی‌گرداند', a
 });
 
 /* ============================================================ */
+section('ویرایش و حذف سند انبار (اصلاح گزینهٔ اشتباه)');
+
+await test('حذف سند خروج، موجودی را برمی‌گرداند', async () => {
+  const ing = await inv.addIngredient({ name: 'ماده حذف‌خروج تست', baseUnit: 'گرم', minStock: 0 });
+  await inv.manualIn({ ingredientId: ing.id, qty: 500, unit: 'گرم', unitCost: 250000 });
+  const before = (await inv.listIngredients()).find((i) => i.id === ing.id).stock;
+  const r = await inv.manualOut({ ingredientId: ing.id, qty: 120, unit: 'گرم', note: 'خروج اشتباه' });
+  assert.equal((await inv.listIngredients()).find((i) => i.id === ing.id).stock, before - 120);
+  await inv.deleteMovement(r.movement.id);
+  assert.equal((await inv.listIngredients()).find((i) => i.id === ing.id).stock, before);
+});
+
+await test('حذف سند ورودی که اثرش مصرف شده، موجودی منفی نمی‌سازد', async () => {
+  const ing = await inv.addIngredient({ name: 'ماده حذف‌ورود تست', baseUnit: 'گرم', minStock: 0 });
+  const rIn = await inv.manualIn({ ingredientId: ing.id, qty: 100, unit: 'گرم', unitCost: 200000 });
+  await inv.manualOut({ ingredientId: ing.id, qty: 100, unit: 'گرم', note: 'مصرف' });
+  await assert.rejects(() => inv.deleteMovement(rIn.movement.id), /منفی/);
+});
+
+await test('ویرایش کامل: انتقال سند به مادهٔ دیگر با مقدار/واحد تازه (در یک تراکنش)', async () => {
+  const a = await inv.addIngredient({ name: 'انتقال الف تست', baseUnit: 'گرم', minStock: 0 });
+  const b = await inv.addIngredient({ name: 'انتقال ب تست', baseUnit: 'کیلوگرم', minStock: 0 });
+  const r = await inv.manualIn({ ingredientId: a.id, qty: 1000, unit: 'گرم', unitCost: 500000, note: 'گزینهٔ اشتباه' });
+  const stockA0 = (await inv.listIngredients()).find((i) => i.id === a.id).stock;
+  const res = await inv.editMovementFull(r.movement.id, { ingredientId: b.id, qty: 1, unit: 'کیلوگرم', note: 'اصلاح گزینه' });
+  const afterA = (await inv.listIngredients()).find((i) => i.id === a.id);
+  const afterB = (await inv.listIngredients()).find((i) => i.id === b.id);
+  assert.equal(afterA.stock, stockA0 - 1000, 'اثر ورود از مادهٔ قبلی برگردانده نشد');
+  assert.equal(afterB.stock, 1, '۱ کیلوگرم روی مادهٔ جدید ننشست');
+  assert.equal(res.movement.value, 500000, 'ارزش سند ورود حفظ نشد');
+  assert.equal(res.movement.ingredientId, b.id);
+  assert.ok(String(res.movement.note).includes('اصلاح'));
+});
+
+await test('ویرایش همان ماده با واحد فرعی: ۱ کیلوگرم = ۱۰۰۰ گرم', async () => {
+  const ing = await inv.addIngredient({ name: 'واحد فرعی تست', baseUnit: 'گرم', minStock: 0, units: [{ name: 'کیلوگرم', factor: 1000 }] });
+  const r = await inv.manualIn({ ingredientId: ing.id, qty: 500, unit: 'گرم', unitCost: 100000 });
+  await inv.editMovementFull(r.movement.id, { qty: 1, unit: 'کیلوگرم' });
+  const after = (await inv.listIngredients()).find((i) => i.id === ing.id);
+  assert.equal(after.stock, 1000, 'تبدیل واحد فرعی به پایه انجام نشد');
+});
+
+await test('انتقال سند خروج به ماده‌ای که موجودی کافی ندارد انجام نمی‌شود', async () => {
+  const a = await inv.addIngredient({ name: 'مبدأ خروج تست', baseUnit: 'گرم', minStock: 0 });
+  const b = await inv.addIngredient({ name: 'مقصد خروج تست', baseUnit: 'گرم', minStock: 0 });
+  await inv.manualIn({ ingredientId: a.id, qty: 500, unit: 'گرم', unitCost: 100000 });
+  const r = await inv.manualOut({ ingredientId: a.id, qty: 200, unit: 'گرم' });
+  await assert.rejects(() => inv.editMovementFull(r.movement.id, { ingredientId: b.id, qty: 300, unit: 'گرم' }), /کافی نیست/);
+  // هیچ‌چیز جابه‌جا نشد
+  assert.equal((await inv.listIngredients()).find((i) => i.id === a.id).stock, 300);
+});
+
 section('رسپی و فروش — کسر خودکار انبار');
 
 const rec = await import('../js/services/recipeService.js');
@@ -592,6 +670,20 @@ await test('ویرایش و حذف هزینه', async () => {
 section('گزارش‌ها — داشبورد، سود و زیان، روزانه');
 
 const rep = await import('../js/services/reportService.js');
+
+await test('روند ماهانه: ۱۲ ماه اخیر با فروش/سود/خرید/هزینه‌ها', async () => {
+  const trend = await rep.monthlyTrend(12);
+  assert.equal(trend.length, 12);
+  assert.ok(trend.every((m) => typeof m.revenue === 'number' && typeof m.profit === 'number'
+    && typeof m.purchases === 'number' && typeof m.expenses === 'number'));
+  assert.ok(trend.every((m) => m.revenue >= 0 && m.expenses >= 0 && m.purchases >= 0));
+  const cur = U.currentJalaliMonth();
+  assert.equal(trend[trend.length - 1].key, `${cur.from.split('-')[0]}-${String(cur.from.split('-')[1]).padStart(2, '0')}`, 'آخرین خانه باید ماه جاری باشد');
+  // سود ماه جاری باید با سود داشبورد هم‌خوانی داشته باشد (همان فرمول)
+  const d = await rep.dashboardData();
+  assert.equal(trend[trend.length - 1].revenue, d.month.revenue, 'فروش ماه جاری با داشبورد یکی نیست');
+  assert.equal(trend[trend.length - 1].expenses, d.month.expenses, 'هزینهٔ ماه جاری با داشبورد یکی نیست');
+});
 
 await test('داده داشبورد', async () => {
   const d = await rep.dashboardData();
@@ -824,7 +916,7 @@ const app = await import('../js/app.js');
 await test('initApp بدون خطا اجرا می‌شود و سایدبار را می‌سازد', async () => {
   await app.initApp();
   const items = document.querySelectorAll('.nav-item');
-  assert.equal(items.length, 18, `nav items = ${items.length}`);
+  assert.equal(items.length, 19, `nav items = ${items.length}`);
   assert.equal(document.getElementById('page-title').textContent, 'داشبورد');
   assert.ok(document.getElementById('page').innerHTML.length > 200);
 });
@@ -885,6 +977,62 @@ await test('داشبورد: کارت ساعت‌های پرفروش و تغیی�
   await new Promise((r) => setTimeout(r, 300));
   assert.ok(b90.classList.contains('active') && !b30.classList.contains('active'), 'بازه ۹۰ روز فعال نشد');
   assert.ok(document.getElementById('heat-wrap').innerHTML.length > 20);
+});
+
+await test('داشبورد: روند ماهانه با تیک‌های روشن/خاموش سری‌ها', async () => {
+  const created = [];
+  const prevChart = window.Chart;
+  window.Chart = function FakeChart(canvas, cfg) {
+    const inst = {
+      canvas, cfg, updateCalls: 0, destroyed: false,
+      data: JSON.parse(JSON.stringify(cfg.data)),
+      update() { this.updateCalls += 1; },
+      destroy() { this.destroyed = true; },
+    };
+    created.push(inst);
+    return inst;
+  };
+  window.Chart.defaults = { font: {}, color: '' };
+  window.Chart.getChart = () => created[created.length - 1] || null;
+  try {
+    await app.navigate('dashboard');
+    await new Promise((r) => setTimeout(r, 500));
+    const page = document.getElementById('page');
+    const boxes = [...page.querySelectorAll('#month-toggles input[data-series]')];
+    assert.deepEqual(boxes.map((b) => b.dataset.series), ['revenue', 'profit', 'purchases', 'expenses']);
+    assert.ok(boxes.every((b) => b.checked), 'پیش‌فرض همهٔ سری‌ها روشن‌اند');
+    const monthly = created[created.length - 1];
+    assert.equal(monthly.cfg.data.labels.length, 12, 'نمودار باید ۱۲ ماه داشته باشد');
+    assert.equal(monthly.cfg.data.datasets.length, 4);
+    assert.equal(monthly.cfg.data.labels[11].split(' ').length, 2, 'برچسب ماه باید شامل نام ماه + سال باشد');
+    // خاموش کردن «فروش»
+    const rev = boxes.find((b) => b.dataset.series === 'revenue');
+    rev.click();
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(monthly.data.datasets[0].hidden, true, 'سری فروش خاموش نشد');
+    assert.ok(monthly.updateCalls >= 1, 'نمودار به‌روز نشد');
+    // روشن کردن دوباره
+    rev.click();
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(monthly.data.datasets[0].hidden, false, 'سری فروش دوباره روشن نشد');
+    // خاموش کردن «سود» و «هزینه‌ها» — دو سری دیگر دست‌نخورده می‌مانند
+    boxes.find((b) => b.dataset.series === 'profit').click();
+    boxes.find((b) => b.dataset.series === 'expenses').click();
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(monthly.data.datasets[3].hidden, true);
+    assert.equal(monthly.data.datasets[2].hidden, true);
+    assert.equal(monthly.data.datasets[1].hidden, false, 'سری خرید نباید تغییر کند');
+    assert.ok((page.querySelector('#monthly-totals')?.textContent || '').includes('جمع ۱۲ ماه'), 'جمع ۱۲ ماه زیر نمودار نیست');
+    // انتخاب‌ها در localStorage ذخیره می‌شوند
+    const saved = JSON.parse(localStorage.getItem('aftab.monthlyTrend.v1') || '{}');
+    assert.equal(saved.profit, false);
+    assert.equal(saved.expenses, false);
+  } finally {
+    if (prevChart === undefined) delete window.Chart; else window.Chart = prevChart;
+    localStorage.removeItem('aftab.monthlyTrend.v1');
+    await app.navigate('dashboard');
+    await new Promise((r) => setTimeout(r, 150));
+  }
 });
 
 await test('تعامل کامل صفحه فروش (POS): انتخاب غذا → سبد → پرداخت → ثبت', async () => {
@@ -963,7 +1111,7 @@ await test('راهنمای درون‌برنامه‌ای باز می‌شود �
   const modal = document.querySelector('.modal-backdrop');
   assert.ok(modal, 'مودال راهنما باز نشد');
   assert.ok(modal.textContent.includes('مسیر پیشنهادی راه‌اندازی'));
-  assert.equal(modal.querySelectorAll('[data-goto]').length, 17);
+  assert.equal(modal.querySelectorAll('[data-goto]').length, 18);
 
   modal.querySelector('[data-goto="warehouse"]').click();
   await new Promise((r) => setTimeout(r, 200));
@@ -2258,12 +2406,13 @@ const dbMod = await import('../js/core/db.js');
 const custSvc = await import('../js/services/customerService.js');
 const settingsMod = await import('../js/core/settings.js');
 
-await test('پایگاه داده: استورهای پایه و نسخه ۵', () => {
-  assert.equal(dbMod.DB_VERSION, 5, 'نسخه دیتابیس باید ۵ باشد');
+await test('پایگاه داده: استورهای پایه و نسخه ۶', () => {
+  assert.equal(dbMod.DB_VERSION, 6, 'نسخه دیتابیس باید ۶ باشد');
   assert.ok(dbMod.STORE_NAMES.includes('distributions'), 'استور distributions در SCHEMA نیست');
   assert.ok(dbMod.STORE_NAMES.includes('customers'), 'استور customers در SCHEMA نیست');
   assert.ok(dbMod.STORE_NAMES.includes('partners'), 'استور partners در SCHEMA نیست');
   assert.ok(dbMod.STORE_NAMES.includes('partnerEntries'), 'استور partnerEntries در SCHEMA نیست');
+  assert.ok(dbMod.STORE_NAMES.includes('proformas'), 'استور proformas در SCHEMA نیست');
 });
 
 await test('افزودن مشتری دستی + جلوگیری از تلفن تکراری', async () => {
@@ -3467,6 +3616,465 @@ await test('UI انبار: دکمه «مصرف شخصی شریک» از مودا
   await new Promise((r) => setTimeout(r, 350));
   const stock1 = (await inv.listIngredients()).find((i) => i.id === ingEgg.id).stock;
   assert.equal(stock1, stock0 - 1, 'با ثبت از مودال موجودی کم نشد');
+});
+
+section('خروجی PDF «گزارش و خروجی»');
+
+await test('cfg برای هر ۸ نوع گزارش ساخته می‌شود و جدول‌ها ستون/ردیف سازگار دارند', async () => {
+  const svc = await import('../js/services/excelService.js');
+  const m = U.currentJalaliMonth();
+  for (const t of svc.REPORT_TYPES) {
+    const cfg = await svc.reportPdfCfg(t.id, { from: m.from, to: m.to });
+    assert.ok(cfg.title, `${t.id}: عنوان`);
+    assert.ok(cfg.blocks.length >= 2, `${t.id}: بلاک‌ها کم است`);
+    assert.ok(cfg.filename.endsWith('.pdf'), `${t.id}: پسوند فایل`);
+    assert.ok(cfg.brand, `${t.id}: برند`);
+    for (const b of cfg.blocks) {
+      if (b.type === 'table') {
+        assert.ok(Array.isArray(b.rows), `${t.id}/${b.title}: rows`);
+        for (const row of b.rows) assert.equal(row.length, b.columns.length, `${t.id}/${b.title}: ناهمخوانی ستون‌ها`);
+        if (b.totals) assert.equal(b.totals.length, b.columns.length, `${t.id}/${b.title}: ناهمخوانی ردیف جمع`);
+      } else if (b.type === 'kpis') {
+        assert.ok(b.items.length >= 2, `${t.id}: KPIها`);
+      }
+    }
+  }
+});
+
+await test('cfg گزارش PDF بازهٔ نامعتبر و خالی را رد می‌کند', async () => {
+  const svc = await import('../js/services/excelService.js');
+  await assert.rejects(() => svc.reportPdfCfg('sales', { from: '1400-01-01', to: '1399-01-01' }), /بعد از/);
+  await assert.rejects(() => svc.reportPdfCfg('sales', { from: '1999-01-01', to: '1999-01-02' }), /فروشی ثبت نشده/);
+});
+
+await test('UI مرکز گزارش: دکمهٔ خروجی PDF وجود دارد', async () => {
+  await app.navigate('reports');
+  await new Promise((r) => setTimeout(r, 200));
+  const page = document.getElementById('page');
+  assert.ok(page.querySelector('#rp-pdf'), 'دکمهٔ PDF در صفحهٔ گزارش نیست');
+  assert.ok(page.querySelector('#rp-excel') && page.querySelector('#rp-csv'), 'دکمه‌های قبلی حذف شده‌اند');
+});
+
+section('شماره‌گذاری پشت سرهم فاکتورها');
+
+await test('فروش‌های جدید شماره رسمی عددی می‌گیرند و پشت سرهم‌اند', async () => {
+  const menuSvc = await import('../js/services/menuService.js');
+  const salesSvc = await import('../js/services/salesService.js');
+  const cats = await menuSvc.listCategories();
+  const food = await menuSvc.addFood({ categoryId: cats[0].id, name: 'غذای شماره‌دهی تست', price: 50000 });
+  const r1 = await salesSvc.createSale({ items: [{ foodId: food.id, qty: 1 }], payments: { cash: 50000 } });
+  const r2 = await salesSvc.createSale({ items: [{ foodId: food.id, qty: 1 }], payments: { cash: 50000 } });
+  assert.ok(Number.isInteger(r1.sale.officialNo) && r1.sale.officialNo >= 1, 'شماره رسمی اختصاص نیافت');
+  assert.equal(r2.sale.officialNo, r1.sale.officialNo + 1, 'شماره‌ها پشت سرهم نیستند');
+});
+
+await test('backfillOfficialNos: فروش‌های قدیمی بدون شماره را شماره‌دار می‌کند (یک‌بار و ایدمپوتنت)', async () => {
+  const settingsMod2 = await import('../js/core/settings.js');
+  settingsMod2.saveSettings({ officialNoBackfillDone: false });
+  await db.put('sales', {
+    id: 'legacy-sale-officialno-test', date: '1400-01-01', time: '10:00', ts: 1,
+    items: [], subtotal: 0, discount: 0, total: 0,
+    payments: { cash: 0, card: 0, credit: 0 }, cogs: 0,
+    customer: { id: null, name: '', phone: '' }, received: 0, creditRemaining: 0,
+    warnings: [], createdAt: 1,
+  });
+  const salesSvc = await import('../js/services/salesService.js');
+  const r = await salesSvc.backfillOfficialNos();
+  assert.equal(r.assigned, 1, `assigned=${r.assigned}`);
+  const got = await db.get('sales', 'legacy-sale-officialno-test');
+  assert.ok(Number.isInteger(got.officialNo) && got.officialNo >= 1);
+  const again = await salesSvc.backfillOfficialNos();
+  assert.equal(again.assigned, 0, 'اجرای دوباره نباید چیزی تخصیص دهد');
+  await db.del('sales', 'legacy-sale-officialno-test');
+});
+
+await test('restoreManualMojjodiEntry: سند «موجودی» خارج‌شده به دخل برمی‌گردد (یک‌بار و ایدمپوتنت)', async () => {
+  const settingsMod3 = await import('../js/core/settings.js');
+  const dbMod2 = await import('../js/core/db.js');
+  const cashMod3 = await import('../js/services/cashService.js');
+  const entryId = 'mojoodi-restore-test';
+  const cardId = 'salecard-legacy-flag-test';
+  await dbMod2.put('cashEntries', { id: entryId, date: '1405-09-11', time: '01:01', ts: 1, type: 'in', amount: 8334000, category: 'موجودی', description: 'موجودی صندوق', refType: 'manual', refId: null, excludeFromCashbox: true });
+  await dbMod2.put('cashEntries', { id: cardId, date: '1405-09-07', time: '10:00', ts: 2, type: 'in', amount: 100000, category: 'فروش کارت‌خوان', description: 'card', refType: 'saleCard', refId: 'legacy', excludeFromCashbox: true });
+  settingsMod3.saveSettings({ mojoodiRestoreDone: false });
+  const before = await cashMod3.cashBalance();
+  const r = await cashMod3.restoreManualMojjodiEntry();
+  assert.equal(r.restored, 1, `restored=${r.restored}`);
+  assert.equal(await cashMod3.cashBalance(), before + 8334000, 'ماندهٔ دخل باید به‌اندازهٔ سند موجودی زیاد شود');
+  const after = await dbMod2.get('cashEntries', entryId);
+  assert.equal(after.excludeFromCashbox, false);
+  const cardAfter = await dbMod2.get('cashEntries', cardId);
+  assert.equal(cardAfter.excludeFromCashbox, true, 'پرچم فروش کارت‌خوان قدیمی باید دست‌نخورده بماند');
+  const again = await cashMod3.restoreManualMojjodiEntry();
+  assert.equal(again.restored, 0, 'اجرای دوباره نباید چیزی برگرداند');
+  await dbMod2.del('cashEntries', entryId);
+  await dbMod2.del('cashEntries', cardId);
+  settingsMod3.saveSettings({ mojoodiRestoreDone: true });
+});
+
+await test('editSalePayments: جابه‌جایی کامل نقدی → کارت‌خوان (و برگشت) همه‌چیز را هم‌خوان می‌کند', async () => {
+  const salesSvc2 = await import('../js/services/salesService.js');
+  const menuSvc2 = await import('../js/services/menuService.js');
+  const cashMod4 = await import('../js/services/cashService.js');
+  const dbMod3 = await import('../js/core/db.js');
+  const cats = await menuSvc2.listCategories();
+  const food = await menuSvc2.addFood({ categoryId: cats[0].id, name: 'غذای اصلاح پرداخت تست', price: 50000 });
+  const { sale } = await salesSvc2.createSale({ items: [{ foodId: food.id, qty: 2 }], payments: { cash: 100000 } });
+  const balance = await cashMod4.cashBalance();
+
+  const { sale: after } = await salesSvc2.editSalePayments(sale.id, { cash: 0, card: 100000 });
+  assert.equal(after.payments.cash, 0);
+  assert.equal(after.payments.card, 100000);
+  assert.equal(after.payments.credit, 0);
+  assert.equal(after.received, 100000);
+  assert.equal(await cashMod4.cashBalance(), balance, 'جمع ورودی صندوق نباید تغییر کند');
+  let entries = await dbMod3.getAll('cashEntries');
+  assert.ok(!entries.some((e) => e.refType === 'sale' && e.refId === sale.id), 'سند نقدی صفر باید حذف شود');
+  assert.equal(entries.find((e) => e.refType === 'saleCard' && e.refId === sale.id)?.amount, 100000);
+
+  const back = await salesSvc2.editSalePayments(sale.id, { cash: 100000, card: 0 });
+  assert.equal(back.sale.payments.cash, 100000);
+  entries = await dbMod3.getAll('cashEntries');
+  assert.ok(!entries.some((e) => e.refType === 'saleCard' && e.refId === sale.id), 'سند کارت‌خوان صفر باید حذف شود');
+  assert.equal(entries.find((e) => e.refType === 'sale' && e.refId === sale.id)?.amount, 100000);
+  assert.equal(await cashMod4.cashBalance(), balance);
+
+  await salesSvc2.deleteSale(sale.id);
+});
+
+await test('editSalePayments: مجموع نقدی+کارت‌خوان ثابت می‌ماند و نسیه دست‌نخورده است', async () => {
+  const salesSvc3 = await import('../js/services/salesService.js');
+  const menuSvc3 = await import('../js/services/menuService.js');
+  const cats = await menuSvc3.listCategories();
+  const food = await menuSvc3.addFood({ categoryId: cats[0].id, name: 'غذای اصلاح پرداخت دوم', price: 40000 });
+  const { sale } = await salesSvc3.createSale({ items: [{ foodId: food.id, qty: 1 }], payments: { cash: 30000, card: 5000, credit: 5000 }, customer: { name: 'مشتری اصلاح پرداخت' } });
+
+  await assert.rejects(
+    () => salesSvc3.editSalePayments(sale.id, { cash: 10000, card: 0 }),
+    /باید برابر/,
+    'که‌شدن مجموع باید رد شود'
+  );
+
+  const ok = await salesSvc3.editSalePayments(sale.id, { cash: 0, card: 35000 });
+  assert.equal(ok.sale.payments.credit, 5000, 'نسیه نباید تغییر کند');
+  assert.equal(ok.sale.payments.cash, 0);
+  assert.equal(ok.sale.payments.card, 35000);
+  assert.equal(ok.sale.received, 35000);
+
+  await salesSvc3.deleteSale(sale.id);
+});
+
+section('ویرایش مشتری');
+
+await test('ویرایش نام/تلفن/نشانی مشتری: دفترچه و اسناد فروش هماهنگ می‌شوند', async () => {
+  const menuSvc = await import('../js/services/menuService.js');
+  const svc = await import('../js/services/customerService.js');
+  const salesMod = await import('../js/services/salesService.js');
+  const dbMod = await import('../js/core/db.js');
+  const cats = await menuSvc.listCategories();
+  const food = await menuSvc.addFood({ categoryId: cats[0].id, name: 'غذای ویرایش مشتری تست', price: 50000 });
+  await salesMod.createSale({
+    items: [{ foodId: food.id, qty: 2 }],
+    payments: { credit: 100000 },
+    customer: { name: 'مشتری قبل از ویرایش', phone: '09120001111' },
+  });
+  await app.navigate('customers');
+  await new Promise((r) => setTimeout(r, 250));
+  const page = document.getElementById('page');
+  const search = page.querySelector('[data-search]');
+  assert.ok(search, 'کادر جست‌وجو در صفحهٔ مشتریان نیست');
+  search.value = 'مشتری قبل از ویرایش';
+  search.dispatchEvent(new window.Event('input', { bubbles: true }));
+  await new Promise((r) => setTimeout(r, 450));
+  const btn = page.querySelector('tbody tr [data-edit]');
+  assert.ok(btn, 'دکمهٔ ویرایش در ردیف مشتری نیست');
+  btn.click();
+  await new Promise((r) => setTimeout(r, 150));
+  const modal = document.querySelector('.modal-backdrop');
+  assert.ok(modal, 'مودال ویرایش باز نشد');
+  modal.querySelector('#ec-name').value = 'مشتری بعد از ویرایش';
+  modal.querySelector('#ec-phone').value = '09120002222';
+  modal.querySelector('#ec-address').value = 'نشانی ویرایش تست';
+  modal.querySelector('[data-save]').click();
+  await new Promise((r) => setTimeout(r, 300));
+  const merged = await svc.listMergedCustomers();
+  const c = merged.find((x) => x.name === 'مشتری بعد از ویرایش');
+  assert.ok(c, 'مشتری با نام جدید در فهرست نیست');
+  assert.equal(c.phone, '09120002222');
+  assert.equal(c.address, 'نشانی ویرایش تست');
+  assert.equal(c.credit, 100000, 'طلب نسیه پس از ویرایش باید باقی بماند');
+  assert.ok(!merged.some((x) => x.name === 'مشتری قبل از ویرایش'), 'ردیف قدیمیِ نام قبلی باقی مانده');
+  const sale = (await dbMod.getAll('sales')).find((x) => x.customer?.name === 'مشتری بعد از ویرایش');
+  assert.ok(sale, 'سند فروش با هویت جدید یافت نشد');
+  assert.equal(sale.customer.phone, '09120002222');
+  assert.ok((await svc.listRegistry()).some((x) => x.name === 'مشتری بعد از ویرایش' && x.phone === '09120002222'), 'رکورد دفترچه ثبت نشد');
+  document.querySelectorAll('.modal-backdrop').forEach((m) => m.remove());
+});
+
+section('تاریخ‌های پرفروش ماه و سود قلم منو');
+
+await test('monthDaysSales: روزهای ماه با فروش امروز و بهترین روز', async () => {
+  const svc = await import('../js/services/reportService.js');
+  const salesMod = await import('../js/services/salesService.js');
+  const menuSvc = await import('../js/services/menuService.js');
+  const cats = await menuSvc.listCategories();
+  const food = await menuSvc.addFood({ categoryId: cats[0].id, name: 'غذای روزهای پرفروش تست', price: 60000 });
+  await salesMod.createSale({ items: [{ foodId: food.id, qty: 1 }], payments: { cash: 60000 } });
+  const t = U.todayJalali();
+  const [jy, jm] = t.split('-').map(Number);
+  const md = await svc.monthDaysSales(jy, jm);
+  assert.equal(md.days.length, U.daysInMonth(jy, jm));
+  assert.ok(md.totalCount >= 1, 'تعداد سندهای ماه صفر است');
+  assert.ok(md.totalRevenue >= 60000, `totalRevenue=${md.totalRevenue}`);
+  assert.ok(md.best && md.best.revenue >= 60000, 'بهترین روز محاسبه نشد');
+  assert.ok(md.days.find((d) => d.date === t).count >= 1, 'فروش امروز در گرید نیست');
+  assert.ok(md.top3.length >= 1 && md.top3.length <= 3);
+  await assert.rejects(() => svc.monthDaysSales(jy, 13), /ماه نامعتبر/);
+});
+
+await test('menuItemProfit: مقدار و سود/زیان قلم در ماه (بهای تمام‌شده + تخفیف سرشکن)', async () => {
+  const svc = await import('../js/services/reportService.js');
+  const rec = await import('../js/services/recipeService.js');
+  const menuSvc = await import('../js/services/menuService.js');
+  const salesMod = await import('../js/services/salesService.js');
+  const newIng = await inv.addIngredient({ name: 'مادهٔ سود قلم تست', baseUnit: 'گرم', minStock: 0 });
+  await inv.manualIn({ ingredientId: newIng.id, qty: 1000, unit: 'گرم', unitCost: 300000 }); // ۳۰۰ هر گرم
+  const cats = await menuSvc.listCategories();
+  const food = await menuSvc.addFood({ categoryId: cats[0].id, name: 'غذای سود قلم تست', price: 120000 });
+  await rec.saveRecipe(food.id, [{ ingredientId: newIng.id, qty: 100, unit: 'گرم' }]); // بهای هر پرس ۳۰٬۰۰۰
+  await salesMod.createSale({
+    items: [{ foodId: food.id, qty: 3 }],
+    payments: { cash: 300000 },
+    discount: 60000,
+  });
+  const t = U.todayJalali();
+  const [jy, jm] = t.split('-').map(Number);
+  const { from, to } = U.jalaliMonthRange(jy, jm);
+  const r = await svc.menuItemProfit({ from, to, foodId: food.id });
+  assert.equal(r.foodName, 'غذای سود قلم تست');
+  assert.equal(r.qty, 3);
+  assert.equal(r.orders, 1);
+  assert.equal(r.revenue, 360000);
+  assert.equal(r.discountShare, 60000);
+  assert.equal(r.netRevenue, 300000);
+  assert.equal(r.cogs, 90000, `cogs=${r.cogs}`);
+  assert.equal(r.profit, 210000, `profit=${r.profit}`);
+  assert.equal(r.margin, 70);
+  assert.equal(r.avgProfit, 70000);
+  await assert.rejects(() => svc.menuItemProfit({ from, to, foodId: '' }), /قلم منو/);
+});
+
+await test('UI داشبورد: کارت «تاریخ‌های پرفروش ماه» رندر می‌شود', async () => {
+  await app.navigate('dashboard');
+  await new Promise((r) => setTimeout(r, 450));
+  const page = document.getElementById('page');
+  assert.ok(page.querySelector('#days-card'), 'کارت تاریخ‌های پرفروش ماه نیست');
+  assert.ok(page.querySelector('#md-wrap .md-day.on'), 'هیچ روز پرفروشی رندر نشد');
+  assert.equal(page.querySelector('#md-next').disabled, true, 'دکمهٔ ماه بعد در ماه جاری باید غیرفعال باشد');
+  assert.ok(page.querySelector('#md-label').textContent.trim().length > 0, 'برچسب ماه خالی است');
+});
+
+await test('UI سود و زیان: کارت «سود و زیان یک قلم منو» محاسبه می‌کند', async () => {
+  await app.navigate('profitloss');
+  await new Promise((r) => setTimeout(r, 500));
+  const page = document.getElementById('page');
+  const card = page.querySelector('#mi-card');
+  assert.ok(card, 'کارت سود و زیان قلم منو نیست');
+  const foodOpt = [...card.querySelectorAll('#mi-food option')].find((o) => o.textContent.includes('غذای سود قلم تست'));
+  assert.ok(foodOpt, 'قلم تست در فهرست منو نیست');
+  card.querySelector('#mi-food').value = foodOpt.value;
+  card.querySelector('#mi-show').click();
+  await new Promise((r) => setTimeout(r, 350));
+  const text = card.querySelector('#mi-result').textContent;
+  assert.ok(text.includes('میزان فروش این قلم'), 'خروجی سود و زیان قلم نمایش داده نشد');
+  assert.ok(text.includes('سود') || text.includes('زیان'), 'ردیف سود/زیان نیست');
+});
+
+section('مهر و امضای مجموعه روی اسناد چاپی');
+
+await test('مهر و امضا از تنظیمات، روی فاکتور رسمی و پیش‌فاکتور چاپ می‌شود و با حذف ناپدید می‌شود', async () => {
+  const { saveSettings } = await import('../js/core/settings.js');
+  const stamp = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const oi = await import('../js/core/officialInvoice.js');
+  const { buildProformaDocument } = await import('../js/core/proformaDocument.js');
+  const sale = {
+    id: 'sale-stamp-test', date: '1405-09-03', time: '12:00', ts: 1,
+    items: [{ foodName: 'نیمرو مهر تست', qty: 1, unitPrice: 90000, total: 90000 }],
+    subtotal: 90000, discount: 0, total: 90000,
+    payments: { cash: 90000, card: 0, credit: 0 }, creditRemaining: 0,
+  };
+  try {
+    saveSettings({ restaurantStamp: stamp });
+    const el = await oi.buildOfficialInvoice(sale, { officialNo: 7777 });
+    const img = el.querySelector('.oi-stamp');
+    assert.ok(img, 'مهر روی فاکتور رسمی چاپ نشد');
+    assert.equal(img.getAttribute('src'), stamp);
+    // سند پیش‌فاکتور ساختگی — بدون مصرف شماره واقعی سری پیش‌فاکتور
+    const pf = {
+      id: 'pf-stamp-test', number: 9999, date: '1405-09-03', title: 'پیش‌فاکتور',
+      buyer: { type: 'company', name: 'شرکت مهر تست' },
+      lines: [{ name: 'قلم مهر تست', qty: 1, unit: 'عدد', unitPrice: 10000, total: 10000 }],
+      subtotal: 10000, discount: 0, net: 10000, vatEnabled: false, vatRate: 0, vat: 0, payable: 10000,
+      status: 'draft', validUntil: '1405-09-10',
+    };
+    const doc = buildProformaDocument(pf);
+    const img2 = doc.querySelector('.oi-stamp');
+    assert.ok(img2, 'مهر روی پیش‌فاکتور چاپ نشد');
+    assert.equal(img2.getAttribute('src'), stamp);
+  } finally {
+    saveSettings({ restaurantStamp: null });
+  }
+  const clean = await oi.buildOfficialInvoice(sale, { officialNo: 7778 });
+  assert.ok(!clean.querySelector('.oi-stamp'), 'مهر پس از حذف از تنظیمات نباید چاپ شود');
+});
+
+section('پیش‌فاکتور (شماره مستقل + محاسبات + چرخهٔ تبدیل)');
+
+const pfSvc = await import('../js/services/proformaService.js');
+
+await test('پیش‌فاکتور: ساخت با شماره مستقل، تخفیف و ارزش افزوده افزوده', async () => {
+  const a = await pfSvc.createProforma({
+    buyer: { type: 'company', name: 'شرکت نمونه تست', phone: '02100000000', economicId: '411000000000' },
+    items: [{ name: 'بستهٔ پذیرایی سازمانی', qty: 50, unit: 'پرس', unitPrice: 60000 }],
+    discount: 100000, vatEnabled: true, vatRate: 10,
+  });
+  assert.equal(a.number, 1, `number=${a.number}`); // سری مستقل از فاکتور فروش
+  assert.equal(a.subtotal, 3000000);
+  assert.equal(a.net, 2900000);
+  assert.equal(a.vat, 290000);
+  assert.equal(a.payable, 3190000);
+  assert.equal(a.status, 'draft');
+  const b = await pfSvc.createProforma({
+    buyer: { name: 'آقای عادلی' },
+    items: [{ name: 'صبحانه VIP', qty: 2, unit: 'پرس', unitPrice: 250000 }],
+    vatEnabled: false,
+  });
+  assert.equal(b.number, 2);
+  assert.equal(b.payable, 500000);
+  assert.equal(b.vat, 0);
+});
+
+await test('پیش‌فاکتور: اعتبارسنجی ورودی (خریدار، قلم، تعداد، تخفیف، اعتبار)', async () => {
+  await assert.rejects(() => pfSvc.createProforma({ buyer: { name: '  ' }, items: [{ name: 'x', qty: 1, unitPrice: 1 }] }), /نام خریدار/);
+  await assert.rejects(() => pfSvc.createProforma({ buyer: { name: 'الف' }, items: [] }), /حداقل یک قلم/);
+  await assert.rejects(() => pfSvc.createProforma({ buyer: { name: 'الف' }, items: [{ name: 'x', qty: 0, unitPrice: 1 }] }), /بزرگ‌تر از صفر/);
+  await assert.rejects(() => pfSvc.createProforma({ buyer: { name: 'الف' }, items: [{ name: 'x', qty: 1, unitPrice: 10 }], discount: 100 }), /تخفیف/);
+  await assert.rejects(() => pfSvc.createProforma({ buyer: { name: 'الف' }, items: [{ name: 'x', qty: 1, unitPrice: 10 }], validUntil: '1399-01-01', date: '1405-01-01' }), /اعتبار/);
+});
+
+await test('پیش‌فاکتور: ویرایش شماره را ثابت نگه می‌دارد؛ تبدیل‌شده قابل ویرایش/حذف نیست', async () => {
+  const pf = await pfSvc.createProforma({
+    buyer: { name: 'شرکت تبدیل تست' },
+    items: [{ name: 'قلم تبدیل', qty: 1, unit: 'عدد', unitPrice: 10000 }],
+  });
+  const edited = await pfSvc.updateProforma(pf.id, {
+    buyer: { name: 'شرکت تبدیل تست ویرایش' },
+    items: [{ name: 'قلم تبدیل', qty: 3, unit: 'عدد', unitPrice: 10000 }],
+  });
+  assert.equal(edited.number, pf.number, 'شماره سند عوض شد');
+  assert.equal(edited.subtotal, 30000);
+  await pfSvc.markConverted(pf.id, 'sale-test-ref');
+  await assert.rejects(() => pfSvc.updateProforma(pf.id, { buyer: { name: 'x' }, items: [{ name: 'x', qty: 1, unitPrice: 1 }] }), /تبدیل شده/);
+  await assert.rejects(() => pfSvc.removeProforma(pf.id), /تبدیل شده/);
+  const got = await pfSvc.getProforma(pf.id);
+  assert.equal(got.status, 'converted');
+  assert.equal(got.convertedSaleId, 'sale-test-ref');
+});
+
+await test('UI پیش‌فاکتور: صفحه رندر می‌شود و دکمهٔ ثبت سند وجود دارد', async () => {
+  await app.navigate('proforma');
+  await new Promise((r) => setTimeout(r, 250));
+  const page = document.getElementById('page');
+  assert.ok(page.querySelector('#pf-new'), 'دکمهٔ پیش‌فاکتور جدید نیست');
+  assert.ok(page.querySelector('#pf-defaults'), 'دکمهٔ تنظیمات پیش‌فاکتور نیست');
+});
+
+
+await test('پیش‌فاکتور → تبدیل به فروش: سبد POS پیش‌پر می‌شود و پس از ثبت فروش «تبدیل‌شده» می‌شود', async () => {
+  const pf = await pfSvc.createProforma({
+    buyer: { name: 'شرکت تبدیل کلیک تست', phone: '02111111111' },
+    items: [{ name: 'قلم تبدیل کلیک', qty: 2, unit: 'عدد', unitPrice: 75000 }],
+    discount: 10000,
+  });
+  await app.navigate('proforma');
+  await new Promise((r) => setTimeout(r, 250));
+  const page = document.getElementById('page');
+  const btn = page.querySelector(`[data-convert="${pf.id}"]`);
+  assert.ok(btn, 'دکمه تبدیل در ردیف پیش‌فاکتور نیست');
+  btn.click();
+  await new Promise((r) => setTimeout(r, 150));
+  const yes = document.querySelector('.modal-backdrop [data-yes]');
+  assert.ok(yes, 'مودال تأیید تبدیل باز نشد');
+  yes.click();
+  await new Promise((r) => setTimeout(r, 400));
+  assert.equal(document.getElementById('page-title').textContent, 'ثبت فروش');
+  const salesPage = document.getElementById('page');
+  const line = salesPage.querySelector('.cart-line');
+  assert.ok(line, 'سبد فروش پیش‌پر نشد');
+  assert.ok(line.textContent.includes('قلم تبدیل کلیک'), 'قلم پیش‌فاکتور در سبد نیست');
+  salesPage.querySelector('#pay-full').click();
+  salesPage.querySelector('#btn-submit-sale').click();
+  await new Promise((r) => setTimeout(r, 300));
+  const got = await pfSvc.getProforma(pf.id);
+  assert.equal(got.status, 'converted', `status=${got.status}`);
+  assert.ok(got.convertedSaleId, 'فروش ثبت‌شده به پیش‌فاکتور وصل نشد');
+  assert.equal(sessionStorage.getItem('proforma-prefill'), null, 'prefill پاک نشد');
+});
+
+section('صورت‌حساب بدهکاری مشتری');
+
+await test('customerStatementCfg: فاکتورهای باز، اقلام و جمع‌های سازگار', async () => {
+  const menuSvc = await import('../js/services/menuService.js');
+  const salesSvc = await import('../js/services/salesService.js');
+  const cats = await menuSvc.listCategories();
+  const food = await menuSvc.addFood({ categoryId: cats[0].id, name: 'غذای صورت‌حساب تست', price: 70000 });
+  await salesSvc.createSale({
+    items: [{ foodId: food.id, qty: 2 }],
+    payments: { credit: 140000 },
+    customer: { name: 'بدهکار صورت‌حساب تست', phone: '09128887766' },
+  });
+  const merged = await import('../js/services/customerService.js');
+  const list = await merged.listMergedCustomers();
+  const debtor = list.find((c) => (c.name || '').includes('صورت‌حساب تست') && c.credit > 0);
+  assert.ok(debtor, 'مشتری بدهکار در فهرست ادغام‌شده نیست');
+  const svc = await import('../js/core/exporters.js');
+  const cfg = svc.customerStatementCfg(debtor);
+  assert.ok(cfg.filename.endsWith('.pdf'));
+  assert.ok(cfg.brand);
+  const recap = cfg.blocks.find((b) => b.type === 'table' && b.title === 'فاکتورهای تسویه‌نشده');
+  assert.ok(recap, 'جدول فاکتورهای باز نیست');
+  assert.ok(recap.rows.length >= 1);
+  for (const b of cfg.blocks) {
+    if (b.type !== 'table') continue;
+    for (const row of b.rows) assert.equal(row.length, b.columns.length, `${b.title}: ناهمخوانی ستون‌ها`);
+    if (b.totals) assert.equal(b.totals.length, b.columns.length, `${b.title}: ناهمخوانی ردیف جمع`);
+  }
+  const kpi = cfg.blocks.find((b) => b.type === 'kpis');
+  assert.ok(kpi.items.some((i) => i.label.includes('طلب')), 'کارت KPI طلب نیست');
+  assert.ok(cfg.blocks.some((b) => b.type === 'table' && b.title === 'ریز اقلام فاکتورهای باز'), 'جدول ریز اقلام نیست');
+});
+
+await test('UI فاکتورها: بعد از جست‌وجو، دکمه‌های ردیف فعال می‌مانند (onRender)', async () => {
+  const menuSvc = await import('../js/services/menuService.js');
+  const salesSvc = await import('../js/services/salesService.js');
+  const cats = await menuSvc.listCategories();
+  const food = await menuSvc.addFood({ categoryId: cats[0].id, name: 'غذای onRender تست', price: 40000 });
+  const r = await salesSvc.createSale({ items: [{ foodId: food.id, qty: 1 }], payments: { cash: 40000 } });
+  const no = String(r.sale.officialNo);
+  await app.navigate('invoices');
+  await new Promise((res) => setTimeout(res, 300));
+  const page = document.getElementById('page');
+  const search = page.querySelector('[data-search]');
+  assert.ok(search, 'کادر جست‌وجو در صفحهٔ فاکتورها نیست');
+  search.value = no;
+  search.dispatchEvent(new window.Event('input', { bubbles: true }));
+  await new Promise((res) => setTimeout(res, 450));
+  const viewBtn = page.querySelector('tbody tr [data-view]');
+  assert.ok(viewBtn, 'ردیف جست‌وجوشده دکمهٔ جزئیات ندارد');
+  viewBtn.click();
+  await new Promise((res) => setTimeout(res, 150));
+  assert.ok(document.querySelector('.modal-backdrop'), 'بعد از جست‌وجو، دکمهٔ ردیف کار نمی‌کند');
+  document.querySelectorAll('.modal-backdrop').forEach((m) => m.remove());
 });
 
 section('حذف مشتری از دفترچه');

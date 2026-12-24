@@ -1094,6 +1094,22 @@ html.phone-wide .table-toolbar .search-box { min-width: 100%; max-width: none; }
   border: 1px solid rgba(20,80,61,.25);
 }
 
+/* ---------- تاریخ‌های پرفروش ماه ---------- */
+.month-days { display: flex; flex-direction: column; gap: 3px; padding: 4px 2px 8px; }
+.md-row { display: grid; grid-template-columns: repeat(7, minmax(34px, 1fr)); gap: 3px; }
+.md-head { font-size: 11px; color: var(--muted); text-align: center; font-weight: 800; padding-block: 2px; }
+.md-day {
+  height: 46px; border-radius: 8px; background: var(--surface-2);
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 1px; border: 1px solid rgba(0,0,0,.04); color: var(--text-soft);
+  font-variant-numeric: tabular-nums; cursor: default; line-height: 1.25;
+}
+.md-day.on { color: inherit; }
+.md-day .md-daynum { font-size: 12px; font-weight: 800; }
+.md-day .md-rev { font-size: 9px; font-weight: 600; opacity: .85; }
+.md-day.best { outline: 2px solid var(--gold-500, #d4a017); outline-offset: 1px; }
+.md-day-blank { height: 46px; }
+
 /* ---------- داشبورد: کاشی هدف فروش روزانه ---------- */
 .goal-tile {
   background: var(--surface);
@@ -1254,3 +1270,9 @@ html.phone-wide .table-toolbar .search-box { min-width: 100%; max-width: none; }
 .rtype-label { font-size: 13.5px; font-weight: 800; color: var(--green-800); }
 .rtype-desc { font-size: 11px; color: var(--muted); margin-top: 2px; line-height: 1.8; }
 .report-actions { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+
+/* روند ماهانه داشبورد — تیک‌های روشن/خاموش سری‌ها */
+.month-toggles { display: flex; gap: 8px; flex-wrap: wrap; margin: 0; padding: 0; overflow: visible; }
+.month-toggle { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; user-select: none; }
+.month-toggle input { accent-color: var(--green-700, #14503d); width: 17px; height: 17px; cursor: pointer; margin: 0; }
+.month-toggle.off { opacity: 0.45; }
