@@ -238,7 +238,7 @@ export async function createSale(input) {
         id: uid('cash'), date, time: sale.time, ts: Date.now(),
         type: 'in', amount: pay.cash, category: 'فروش نقدی',
         description: `فروش ${sale.items.reduce((s, i) => s + i.qty, 0)} قلم غذا`,
-        refType: 'sale', refId: sale.id,
+        account: 'cash', refType: 'sale', refId: sale.id,
       },
     });
   }
@@ -248,6 +248,7 @@ export async function createSale(input) {
       value: {
         id: uid('cash'), date, time: sale.time, ts: Date.now(),
         type: 'in', amount: pay.card, category: 'فروش کارت‌خوان',
+        account: 'bank',
         description: `کارت‌خوان${cardSplits.length > 1
           ? ` (${cardSplits.map((sp) => `${sp.name} ${fmtMoneyLocal(sp.amount)}`).join(' + ')})`
           : (cardSplits[0]?.name ? ` ${cardSplits[0].name}` : (termName ? ` ${termName}` : ''))} — فروش ${sale.items.reduce((s, i) => s + i.qty, 0)} قلم`,
@@ -328,7 +329,7 @@ export async function editSalePayments(saleId, { cash, card, cardTerminalId } = 
         value: {
           id: uid('cash'), date: sale.date, time: sale.time, ts: Date.now(),
           type: 'in', amount: newCash, category: 'فروش نقدی',
-          description: `فروش ${totalQty} قلم غذا`, refType: 'sale', refId: sale.id,
+          description: `فروش ${totalQty} قلم غذا`, account: 'cash', refType: 'sale', refId: sale.id,
         },
       });
     }
@@ -348,7 +349,7 @@ export async function editSalePayments(saleId, { cash, card, cardTerminalId } = 
         value: {
           id: uid('cash'), date: sale.date, time: sale.time, ts: Date.now(),
           type: 'in', amount: newCard, category: 'فروش کارت‌خوان',
-          description: desc, refType: 'saleCard', refId: sale.id,
+          description: desc, account: 'bank', refType: 'saleCard', refId: sale.id,
         },
       });
     }
@@ -402,6 +403,7 @@ export async function receiveCredit({ saleId, amount, date = todayJalali(), note
   const entry = {
     id: uid('cash'), date, time: nowTime(), ts: Date.now(),
     type: 'in', amount: amt,
+    account: (m === 'card' || m === 'transfer') ? 'bank' : 'cash',
     category: 'دریافت نسیه',
     description: `دریافت از ${sale.customer?.name?.trim() || 'مشتری'}${note ? ` — ${note}` : ''}`,
     method: m,

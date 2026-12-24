@@ -144,6 +144,7 @@ export async function paySalary({
         id: uid('cash'), date, time: rec.time, ts: Date.now(),
         type: 'out', amount: amt, category: 'حقوق',
         description: rec.description,
+        account: 'cash',
         refType: 'staffPayment', refId: staffId, expenseId: rec.id,
       },
     },

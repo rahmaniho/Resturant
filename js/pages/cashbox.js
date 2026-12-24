@@ -4,7 +4,7 @@
 
 import {
   cashBalance, listCashEntries, addCashEntry, deleteCashEntry, cashFlow, cardSalesFlow, cardTerminalsFlow,
-  cashReport, ensureInitialCash,
+  cashReport, ensureInitialCash, accountBalances, createTransfer, deleteTransfer, entryAccount,
 } from '../services/cashService.js';
 import { getSettings } from '../core/settings.js';
 import { creditReceiptsBreakdown } from '../services/salesService.js';
@@ -19,13 +19,14 @@ export const title = 'دخل و صندوق';
 export const iconKey = 'wallet';
 
 let ctx = null;
-let filters = { from: '', to: '', type: '' };
+let filters = { from: '', to: '', type: '', account: '' };
 
 export async function render(root) {
   await ensureInitialCash();
   const month = currentMonth();
   ctx = {
     balance: await cashBalance(),
+    balances: await accountBalances(),
     entries: await listCashEntries(),
     monthFlow: await cashFlow(month.from, month.to),
     monthCard: await cardSalesFlow(month.from, month.to),
@@ -39,16 +40,18 @@ export async function render(root) {
         <h2>صندوق و گردش نقدی</h2>
         <div class="spacer"></div>
         <button class="btn btn-primary" id="btn-add" type="button">${icon('plus')} ثبت دریافت/پرداخت</button>
+        <button class="btn btn-outline" id="btn-transfer" type="button" title="جابه‌جایی پول بین نقد دخل و حساب بانکی">${icon('refresh')} انتقال نقد ↔ بانک</button>
         <button class="btn btn-outline" id="btn-report" type="button">${icon('chart')} گزارش صندوق</button>
         <button class="btn btn-outline" id="btn-excel" type="button">${icon('excel')} اکسل</button>
       </div>
 
-      <div class="kpi-grid kpi-5">
-        <div class="kpi gold"><div class="kpi-label">${icon('wallet')} مانده صندوق</div><div class="kpi-value">${fmtMoney(ctx.balance)}<span class="unit">تومان</span></div></div>
+      <div class="kpi-grid">
+        <div class="kpi good"><div class="kpi-label">${icon('wallet')} موجودی نقدی دخل</div><div class="kpi-value">${fmtMoney(ctx.balances.cash)}<span class="unit">تومان</span></div><div class="kpi-sub">پول فیزیکی داخل دخل</div></div>
+        <div class="kpi"><div class="kpi-label">${icon('wallet')} مانده حساب بانکی</div><div class="kpi-value">${fmtMoney(ctx.balances.bank)}<span class="unit">تومان</span></div><div class="kpi-sub">متصل به کارت‌خوان — فروش کارت‌خوان ماه ${fmtMoney(ctx.monthCard)}</div></div>
+        <div class="kpi gold"><div class="kpi-label">${icon('wallet')} جمع کل دخل</div><div class="kpi-value">${fmtMoney(ctx.balances.total)}<span class="unit">تومان</span></div><div class="kpi-sub">نقد + بانک</div></div>
         <div class="kpi good"><div class="kpi-label">${icon('arrowIn')} ورودی ماه جاری</div><div class="kpi-value">${fmtMoney(ctx.monthFlow.in)}<span class="unit">تومان</span></div></div>
         <div class="kpi bad"><div class="kpi-label">${icon('arrowOut')} خروجی ماه جاری</div><div class="kpi-value">${fmtMoney(ctx.monthFlow.out)}<span class="unit">تومان</span></div></div>
         <div class="kpi"><div class="kpi-label">${icon('chart')} خالص ماه جاری</div><div class="kpi-value ${ctx.monthFlow.net >= 0 ? 'text-success' : 'text-danger'}">${fmtMoney(ctx.monthFlow.net)}<span class="unit">تومان</span></div></div>
-        <div class="kpi"><div class="kpi-label">${icon('wallet')} فروش کارت‌خوان ماه</div><div class="kpi-value">${fmtMoney(ctx.monthCard)}<span class="unit">تومان</span></div><div class="kpi-sub">در گردش صندوق</div></div>
       </div>
 
 
@@ -103,6 +106,13 @@ export async function render(root) {
               <option value="out" ${filters.type === 'out' ? 'selected' : ''}>خروج</option>
             </select>
           </div>
+          <div class="field" style="width:150px"><label>حساب</label>
+            <select class="select" id="f-account">
+              <option value="">همه</option>
+              <option value="cash" ${filters.account === 'cash' ? 'selected' : ''}>نقد دخل</option>
+              <option value="bank" ${filters.account === 'bank' ? 'selected' : ''}>حساب بانکی</option>
+            </select>
+          </div>
           <button class="btn btn-outline btn-sm" id="f-apply" type="button" style="align-self:flex-end">اعمال</button>
           <button class="btn btn-ghost btn-sm" id="f-clear" type="button" style="align-self:flex-end">پاک‌سازی</button>
         </div>
@@ -111,6 +121,7 @@ export async function render(root) {
     </div>`;
 
   root.querySelector('#btn-add').addEventListener('click', () => entryModal());
+  root.querySelector('#btn-transfer').addEventListener('click', () => transferModal());
   root.querySelector('#btn-report').addEventListener('click', () => reportModal());
   root.querySelector('#btn-term-excel')?.addEventListener('click', async () => {
     const { exportTableExcel } = await import('../core/exporters.js');
@@ -127,12 +138,13 @@ export async function render(root) {
     const rows = await listCashEntries(filters);
     try { await exportTableExcel(`cashbox-${todayJalali()}`, 'صندوق', [
       { key: 'date', label: 'تاریخ' }, { key: 'time', label: 'ساعت' },
-      { key: 'typeLabel', label: 'نوع' }, { key: 'category', label: 'دسته' },
+      { key: 'typeLabel', label: 'نوع' }, { key: 'accountLabel', label: 'حساب' }, { key: 'category', label: 'دسته' },
       { key: 'methodLabel', label: 'روش دریافت' },
       { key: 'amount', label: 'مبلغ' }, { key: 'description', label: 'شرح' },
     ], rows.map((r) => ({
       ...r,
       typeLabel: r.type === 'in' ? 'ورود' : 'خروج',
+      accountLabel: entryAccount(r) === 'bank' ? 'حساب بانکی' : 'نقد دخل',
       methodLabel: r.category === 'دریافت نسیه' ? (r.methodLabel || 'نقدی') : '—',
     })));
     toast('فایل اکسل ساخته شد'); } catch (e) { toast(e.message || 'خطا در ساخت اکسل', 'error'); }
@@ -142,11 +154,12 @@ export async function render(root) {
       from: toEn(root.querySelector('#f-from').value).trim(),
       to: toEn(root.querySelector('#f-to').value).trim(),
       type: root.querySelector('#f-type').value,
+      account: root.querySelector('#f-account').value,
     };
     await renderList();
   });
   root.querySelector('#f-clear').addEventListener('click', async () => {
-    filters = { from: '', to: '', type: '' };
+    filters = { from: '', to: '', type: '', account: '' };
     await render(document.getElementById('page'));
   });
 
@@ -165,6 +178,9 @@ async function renderList() {
       { key: 'date', label: 'تاریخ', cls: 'num', width: '95px' },
       { key: 'time', label: 'ساعت', cls: 'num', width: '70px' },
       { key: 'typeLabel', label: 'نوع', render: (r) => (r.type === 'in' ? '<span class="badge green">ورود</span>' : '<span class="badge red">خروج</span>') },
+      { key: 'accountLabel', label: 'حساب', render: (r) => (entryAccount(r) === 'bank'
+        ? '<span class="badge blue">بانک</span>'
+        : '<span class="badge green">نقد</span>') },
       { key: 'category', label: 'دسته' },
       { key: 'methodLabel', label: 'روش دریافت', render: (r) => (r.category === 'دریافت نسیه'
         ? `<span class="badge gold">${escapeHtml(r.methodLabel || 'نقدی')}</span>`
@@ -172,16 +188,25 @@ async function renderList() {
       { key: 'description', label: 'شرح' },
       { key: 'amountText', label: 'مبلغ', cls: 'num', render: (r) => `<b class="${r.type === 'in' ? 'text-success' : 'text-danger'}">${r.type === 'in' ? '+' : '−'}${fmtMoney(r.amount)}</b>` },
     ],
-    rows: rows.map((r) => ({ ...r, amountText: fmtMoney(r.amount), methodLabel: r.methodLabel || '' })),
-    searchKeys: ['description', 'category', 'methodLabel'],
+    rows: rows.map((r) => ({ ...r, amountText: fmtMoney(r.amount), methodLabel: r.methodLabel || '', accountLabel: entryAccount(r) === 'bank' ? 'حساب بانکی' : 'نقد دخل' })),
+    searchKeys: ['description', 'category', 'methodLabel', 'accountLabel'],
     excel: { filename: `cash-${todayJalali()}`, sheetName: 'صندوق' },
-    rowActions: (r) => (r.refType === 'manual'
-      ? `<button class="btn btn-ghost btn-sm text-danger" data-del="${r.id}" type="button">${icon('trash')}</button>` : ''),
+    rowActions: (r) => {
+      if (r.refType === 'transfer') return `<button class="btn btn-ghost btn-sm text-danger" data-del-transfer="${r.refId}" type="button" title="حذف کل انتقال (هر دو سمت)">${icon('trash')} انتقال</button>`;
+      if (r.refType === 'manual') return `<button class="btn btn-ghost btn-sm text-danger" data-del="${r.id}" type="button">${icon('trash')}</button>`;
+      return '';
+    },
     onRender: (wrap) => {
       wrap.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
         const ok = await confirmDialog('این ثبت دستی حذف شود؟', { danger: true, confirmText: 'حذف' });
         if (!ok) return;
         try { await deleteCashEntry(b.dataset.del); toast('حذف شد'); await render(document.getElementById('page')); }
+        catch (e) { toast(e.message, 'error'); }
+      }));
+      wrap.querySelectorAll('[data-del-transfer]').forEach((b) => b.addEventListener('click', async () => {
+        const ok = await confirmDialog('این انتقال (هر دو سمت) حذف شود؟ ماندهٔ نقد و بانک به قبل برمی‌گردد.', { danger: true, confirmText: 'حذف انتقال' });
+        if (!ok) return;
+        try { await deleteTransfer(b.dataset.delTransfer); toast('انتقال حذف شد'); await render(document.getElementById('page')); }
         catch (e) { toast(e.message, 'error'); }
       }));
     },
@@ -388,6 +413,43 @@ function reportModal() {
   refresh();
 }
 
+/** مودال انتقال پول بین نقد دخل و حساب بانکی */
+function transferModal() {
+  const content = document.createElement('div');
+  content.innerHTML = `
+    <div class="form-grid">
+      ${fieldSelect({ id: 'tr-dir', label: 'جهت انتقال', options: [
+        { value: 'toBank', label: 'واریز — از نقد دخل به حساب بانکی' },
+        { value: 'toCash', label: 'برداشت — از حساب بانکی به نقد دخل' },
+      ], value: 'toBank', placeholder: null })}
+      ${fieldNum({ id: 'tr-amount', label: 'مبلغ (تومان)', placeholder: '0' })}
+      ${fieldDate({ id: 'tr-date', label: 'تاریخ', value: todayJalali() })}
+    </div>
+    <div class="mt-8">${fieldText({ id: 'tr-note', label: 'شرح', placeholder: 'اختیاری — مثلاً واریز روزانه به بانک' })}</div>
+    <div class="alert info mt-8">${icon('info')}<div>انتقال، جابه‌جایی پول بین دو بخش دخل است و <b>درآمد یا هزینه محسوب نمی‌شود</b>؛ جمع کل دخل تغییر نمی‌کند.</div></div>`;
+  const modal = openModal({
+    title: 'انتقال نقد ↔ بانک',
+    content,
+    footer: `<button class="btn btn-primary" data-save type="button">${icon('check')} ثبت انتقال</button><button class="btn btn-ghost" data-cancel type="button">انصراف</button>`,
+  });
+  modal.foot.querySelector('[data-cancel]').addEventListener('click', modal.close);
+  modal.foot.querySelector('[data-save]').addEventListener('click', async () => {
+    const btn = modal.foot.querySelector('[data-save]');
+    btn.disabled = true;
+    try {
+      await createTransfer({
+        amount: content.querySelector('#tr-amount').value,
+        direction: content.querySelector('#tr-dir').value,
+        note: content.querySelector('#tr-note').value,
+        date: toEn(content.querySelector('#tr-date').value).trim() || todayJalali(),
+      });
+      modal.close();
+      toast('انتقال ثبت شد');
+      await render(document.getElementById('page'));
+    } catch (e) { toast(e.message || 'خطا در انتقال', 'error'); btn.disabled = false; }
+  });
+}
+
 function entryModal() {
   const content = document.createElement('div');
   content.innerHTML = `
@@ -395,6 +457,7 @@ function entryModal() {
       ${fieldSelect({ id: 'e-type', label: 'نوع', options: [{ value: 'in', label: 'دریافت (ورود)' }, { value: 'out', label: 'پرداخت (خروج)' }], placeholder: null })}
       ${fieldNum({ id: 'e-amount', label: 'مبلغ (تومان)', placeholder: '0' })}
       ${fieldText({ id: 'e-cat', label: 'دسته', placeholder: 'مثلاً تنخواه' })}
+      ${fieldSelect({ id: 'e-account', label: 'حساب', options: [{ value: 'cash', label: 'نقد دخل' }, { value: 'bank', label: 'حساب بانکی' }], value: 'cash', placeholder: null })}
       ${fieldDate({ id: 'e-date', label: 'تاریخ', value: todayJalali() })}
     </div>
     <div class="mt-8">${fieldText({ id: 'e-desc', label: 'شرح', placeholder: 'اختیاری' })}</div>
@@ -413,6 +476,7 @@ function entryModal() {
         category: content.querySelector('#e-cat').value || 'دستی',
         description: content.querySelector('#e-desc').value,
         date: toEn(content.querySelector('#e-date').value).trim() || todayJalali(),
+        account: content.querySelector('#e-account').value,
       });
       modal.close();
       toast('تراکنش ثبت شد');

@@ -67,6 +67,7 @@ export async function addExpense({ date = todayJalali(), category, amount, descr
       id: uid('cash'), date, time: rec.time, ts: Date.now(),
       type: 'out', amount: amt, category: `هزینه: ${cat}`,
       description: description || cat,
+      account: source === 'card' ? 'bank' : 'cash',
       refType: 'expense', refId: rec.id,
     },
   });
@@ -100,14 +101,16 @@ export async function updateExpense(id, patch) {
   const linked = cash.find((c) => (c.refType === 'expense' && c.refId === id) || c.expenseId === id);
   // سند صندوق همیشه با هزینه هم‌گام است (بی‌توجه به منبع پرداخت)
   if (linked) {
-    ops.push({ store: 'cashEntries', value: { ...linked, amount: after.amount, date: after.date, category: linked.expenseId ? linked.category : `هزینه: ${after.category}`, description: after.description || after.category } });
+    ops.push({ store: 'cashEntries', value: { ...linked, amount: after.amount, date: after.date, account: after.source === 'card' ? 'bank' : 'cash', category: linked.expenseId ? linked.category : `هزینه: ${after.category}`, description: after.description || after.category } });
   } else {
     ops.push({
       store: 'cashEntries',
       value: {
         id: uid('cash'), date: after.date, time: after.time, ts: Date.now(),
         type: 'out', amount: after.amount, category: `هزینه: ${after.category}`,
-        description: after.description || after.category, refType: 'expense', refId: id,
+        description: after.description || after.category,
+        account: after.source === 'card' ? 'bank' : 'cash',
+        refType: 'expense', refId: id,
       },
     });
   }
@@ -221,7 +224,9 @@ export async function generateRecurring(month = null) {
       value: {
         id: uid('cash'), date, time: rec.time, ts: Date.now(),
         type: 'out', amount: rec.amount, category: `هزینه: ${rec.category}`,
-        description: rec.description, refType: 'expense', refId: rec.id,
+        description: rec.description,
+        account: rec.source === 'card' ? 'bank' : 'cash',
+        refType: 'expense', refId: rec.id,
       },
     });
     await db.writeBatch(ops);

@@ -188,6 +188,11 @@ export async function initApp() {
       const rf = await restoreManualMojjodiEntry();
       if (rf.restored) console.log(`[boot] ${rf.restored} سند «موجودی صندوق» به گردش دخل برگشت`);
     } catch (e) { console.warn('[boot] برگرداندن سند موجودی صندوق', e); }
+    try {
+      const { ensureAccountSplit } = await import('./services/cashService.js');
+      const sp = await ensureAccountSplit();
+      if (sp.assigned) console.log(`[boot] تفکیک نقد/بانک روی ${sp.assigned} سند دخل اعمال شد`);
+    } catch (e) { console.warn('[boot] تفکیک نقد/بانک', e); }
     const { ensureNoNegativeStock } = await import('./services/inventoryService.js');
     await ensureNoNegativeStock();
   } catch (e) {

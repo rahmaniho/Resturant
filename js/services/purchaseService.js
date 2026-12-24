@@ -63,7 +63,8 @@ export async function deleteSupplier(id) {
 /**
  * ثبت خرید: ورود کالا به انبار با میانگین موزون + خریدار + منبع تأمین مبلغ.
  * paymentSource:
- *  - 'cash'             → پرداخت از صندوق کسب‌وکار (بقیه بدهی به تأمین‌کننده)
+ *  - 'cash'             → پرداخت از وجه نقد دخل (باقی بدهی به تأمین‌کننده)
+ *  - 'card'             → پرداخت از حساب بانکی (حساب متصل به دستگاه کارتخوان)؛ باقی بدهی به تأمین‌کننده
  *  - 'personal-capital' → حساب شخصی؛ مبلغ به «سرمایه (آورده)» شریک/سرمایه‌گذار اضافه می‌شود
  *  - 'personal-loan'    → حساب شخصی؛ مبلغ «بدهی کسب‌وکار به شریک» می‌شود
  * در دو حالت شخصی، پولی از صندوق خارج نمی‌شود و بدهی تأمین‌کننده صفر است.
@@ -82,8 +83,8 @@ export async function createPurchase({
   // سازگاری با مقادیر قدیمی
   const legacy = { 'partner-capital': 'personal-capital', 'partner-loan': 'personal-loan' };
   const rawSource = legacy[paymentSource] || paymentSource;
-  const source = ['cash', 'personal-capital', 'personal-loan'].includes(rawSource) ? rawSource : 'cash';
-  const byPartner = source !== 'cash';
+  const source = ['cash', 'card', 'personal-capital', 'personal-loan'].includes(rawSource) ? rawSource : 'cash';
+  const byPartner = source === 'personal-capital' || source === 'personal-loan';
   let partner = null;
   if (byPartner) {
     if (!partnerId) throw new Error('شریک/سرمایه‌گذاری که مبلغ به حساب او اضافه می‌شود را انتخاب کنید');
@@ -180,6 +181,7 @@ export async function createPurchase({
         type: 'out', amount: paidN,
         category: 'خرید کالا',
         description: `پرداخت به ${purchase.supplierName}`,
+        account: source === 'card' ? 'bank' : 'cash',
         refType: 'purchase', refId: purchase.id,
       },
     });
@@ -270,6 +272,7 @@ export async function paySupplier({ supplierId, amount, date = todayJalali(), no
   const entry = {
     id: uid('cash'), date, time: nowTime(), ts: Date.now(),
     type: 'out', amount: amt,
+    account: 'cash',
     category: 'پرداخت بدهی',
     description: `پرداخت به ${sup.name}${note ? ` — ${note}` : ''}`,
     refType: 'supplierPayment', refId: supplierId,
