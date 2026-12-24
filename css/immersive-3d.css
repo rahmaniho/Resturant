@@ -1,0 +1,725 @@
+/* ============================================================
+   MIZINO — 3D Immersive Premium
+   محیط مدیریتی سه‌بعدی: پنل‌های شناور، نورپردازی محیطی، عمق فضایی
+   شناسه‌های تم: 3d-immersive (طرح تیره — اصلی) | 3d-immersive-light (طرح روشن)
+   نکته: فقط لایهٔ نمایش؛ هیچ تغییری در منطق/داده‌ها وجود ندارد.
+   ============================================================ */
+
+/* ============ طرح تیره — «Deep Navy Command Deck» (طرح اصلی) ============ */
+[data-theme='3d-immersive'] {
+  --bg-soft: #0b0e1e;
+  --surface: #202b50;
+  --surface-2: #1a2242;
+  --text: #f0f3ff;
+  --text-soft: #c6cdea;
+  --muted: #75809b;
+  --border: rgba(155, 131, 255, 0.16);
+  --border-strong: rgba(155, 131, 255, 0.30);
+  --border-soft: rgba(155, 131, 255, 0.12);
+  --hover: rgba(155, 131, 255, 0.10);
+
+  --sidebar-bg: #121831;
+  --sidebar-text: #dfe4ff;
+  --sidebar-muted: #8b95bd;
+  --sidebar-active: rgba(101, 88, 217, 0.32);
+  --sidebar-hover: rgba(240, 243, 255, 0.05);
+
+  --gold-600: #29b6d1;
+  --gold-500: #29b6d1;
+  --gold-400: #6ee3f5;
+  --gold-100: #152a3a;
+  --gold-text: #8be9ff;
+  --cream-100: #18203c;
+  --cream-200: #141b34;
+
+  --green-800: #232c54;
+  --green-700: #9b83ff;   /* خط سود خالص و نمودار برتر: بنفش ویولت */
+  --green-100: #1c2140;
+
+  --success: #28b889;
+  --success-soft: #153a30;
+  --warning: #f0b84a;
+  --warning-soft: #3a2f14;
+  --danger: #ea6474;
+  --danger-soft: #3a1d26;
+  --info: #45a9d6;
+  --info-soft: #152c3a;
+
+  --overlay: rgba(5, 7, 18, 0.7);
+  --chart-grid: rgba(240, 243, 255, 0.07);
+  --chart-text: #93a0c9;
+
+  --radius-sm: 12px;
+  --radius: 16px;
+  --radius-lg: 20px;
+
+  --neon-purple: #6558d9;
+  --neon-cyan: #29b6d1;
+  --neon-violet: #9b83ff;
+  --neon-amber: #f0b84a;
+
+  --shadow-sm: 0 1px 2px rgba(0,0,0,0.5), 0 6px 14px rgba(0,0,0,0.35), inset 0 1px 0 rgba(240,243,255,0.07);
+  --shadow:    0 2px 4px rgba(0,0,0,0.5), 0 14px 32px rgba(0,0,0,0.45), inset 0 1px 0 rgba(240,243,255,0.08);
+  --shadow-lg: 0 10px 20px rgba(0,0,0,0.55), 0 34px 64px rgba(0,0,0,0.6), inset 0 1px 0 rgba(240,243,255,0.1);
+
+  --grad-panel: linear-gradient(165deg, #232e55 0%, #1c2444 45%, #151b35 100%);
+  --grad-glass: linear-gradient(165deg, rgba(240,243,255,0.075) 0%, rgba(240,243,255,0.03) 55%, rgba(240,243,255,0.06) 100%);
+  --grad-primary: linear-gradient(160deg, #7c6ef0 0%, #6558d9 45%, #4a3fb8 100%);
+  --grad-cyan: linear-gradient(160deg, #5fd4e6 0%, #29b6d1 45%, #1a88a0 100%);
+  --grad-gold: linear-gradient(160deg, #f6cd72 0%, #e6b53a 45%, #b8860b 100%);
+  --grad-green: var(--grad-primary);
+  --grad-navy: linear-gradient(170deg, #1a2144 0%, #131a36 55%, #0e1226 100%);
+  --grad-metal: linear-gradient(180deg, #3a4470 0%, #262e55 20%, #1c2342 48%, #141a33 62%, #2a3358 85%, #39436c 100%);
+
+  --body-bg:
+    radial-gradient(1200px 620px at 85% -10%, rgba(101, 88, 217, 0.33), transparent 55%),
+    radial-gradient(900px 520px at -8% 15%, rgba(41, 182, 209, 0.16), transparent 55%),
+    radial-gradient(1000px 700px at 50% 118%, rgba(155, 131, 255, 0.14), transparent 60%),
+    linear-gradient(165deg, #121831 0%, #101426 45%, #0b0e1f 100%);
+
+  --noise: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/></filter><rect width='180' height='180' filter='url(%23n)' opacity='0.05'/></svg>");
+
+  color-scheme: dark;
+}
+
+/* ============ طرح روشن — «Aurora Light Deck» ============ */
+[data-theme='3d-immersive-light'] {
+  --bg-soft: #e2e6f2;
+  --surface: #ffffff;
+  --surface-2: #f3f5fc;
+  --text: #1b2340;
+  --text-soft: #3d4670;
+  --muted: #5d678c;
+  --border: rgba(101, 88, 217, 0.18);
+  --border-strong: rgba(101, 88, 217, 0.32);
+  --border-soft: rgba(101, 88, 217, 0.12);
+  --hover: rgba(101, 88, 217, 0.09);
+
+  --sidebar-bg: #141a36;
+  --sidebar-text: #dfe4ff;
+  --sidebar-muted: #8b95bd;
+  --sidebar-active: rgba(101, 88, 217, 0.34);
+  --sidebar-hover: rgba(240, 243, 255, 0.06);
+
+  --gold-600: #6558d9;
+  --gold-500: #6558d9;
+  --gold-400: #8f83ea;
+  --gold-100: #e6e3fb;
+  --gold-text: #4f3fd0;
+  --cream-100: #f3f5fc;
+  --cream-200: #e9edf8;
+
+  --green-800: #2a3260;
+  --green-700: #29b6d1;   /* خط سود خالص: فیروزه‌ای روی روشن */
+  --green-100: #e2ecf3;
+
+  --success: #1f9e76;
+  --success-soft: #dff3ea;
+  --warning: #b97e18;
+  --warning-soft: #f7ecd4;
+  --danger: #d6455b;
+  --danger-soft: #f9e2e6;
+  --info: #1f7ba6;
+  --info-soft: #e0edf5;
+
+  --overlay: rgba(16, 20, 38, 0.45);
+  --chart-grid: rgba(16, 20, 38, 0.09);
+  --chart-text: #5d678c;
+
+  --radius-sm: 12px;
+  --radius: 16px;
+  --radius-lg: 20px;
+
+  --neon-purple: #6558d9;
+  --neon-cyan: #29b6d1;
+  --neon-violet: #8f83ea;
+  --neon-amber: #e6b53a;
+
+  --shadow-sm: 0 1px 2px rgba(27,35,64,0.10), 0 8px 18px rgba(27,35,64,0.10), inset 0 1px 0 #ffffff;
+  --shadow:    0 2px 4px rgba(27,35,64,0.12), 0 18px 38px rgba(27,35,64,0.16), inset 0 1px 0 #ffffff;
+  --shadow-lg: 0 14px 28px rgba(27,35,64,0.20), 0 36px 72px rgba(27,35,64,0.22), inset 0 1px 0 #ffffff;
+
+  --grad-panel: linear-gradient(165deg, #ffffff 0%, #f3f5fc 55%, #e8ebf8 100%);
+  --grad-glass: linear-gradient(165deg, rgba(255,255,255,0.85) 0%, rgba(255,255,255,0.55) 100%);
+  --grad-primary: linear-gradient(160deg, #7c6ef0 0%, #6558d9 45%, #4a3fb8 100%);
+  --grad-cyan: linear-gradient(160deg, #5fd4e6 0%, #29b6d1 45%, #1a88a0 100%);
+  --grad-gold: linear-gradient(160deg, #f6cd72 0%, #e6b53a 45%, #b8860b 100%);
+  --grad-green: var(--grad-primary);
+  --grad-navy: linear-gradient(170deg, #1a2144 0%, #131a36 55%, #0e1226 100%);
+  --grad-metal: linear-gradient(180deg, #ffffff 0%, #eef0fa 20%, #d8dcee 47%, #b9c0dc 60%, #e3e6f5 85%, #ffffff 100%);
+
+  --body-bg:
+    radial-gradient(1200px 620px at 85% -10%, rgba(101, 88, 217, 0.16), transparent 55%),
+    radial-gradient(900px 520px at -8% 15%, rgba(41, 182, 209, 0.18), transparent 55%),
+    radial-gradient(1000px 700px at 50% 118%, rgba(155, 131, 255, 0.12), transparent 60%),
+    linear-gradient(165deg, #f2f4fb 0%, #edf0f8 45%, #e2e6f2 100%);
+
+  --noise: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/></filter><rect width='180' height='180' filter='url(%23n)' opacity='0.035'/></svg>");
+
+  color-scheme: light;
+}
+
+/* ============ Level 0 — پس‌زمینهٔ فضایی ============ */
+[data-theme^='3d-immersive'] body {
+  background: var(--noise), var(--body-bg);
+  background-attachment: fixed;
+}
+
+/* ============ Level 1 — سایدبار: کنسول شناور ============ */
+[data-theme^='3d-immersive'] #sidebar {
+  background:
+    var(--noise),
+    radial-gradient(700px 340px at 50% -80px, rgba(155, 131, 255, 0.30), transparent 62%),
+    radial-gradient(500px 300px at 50% 118%, rgba(41, 182, 209, 0.16), transparent 60%),
+    var(--grad-navy);
+  border-left: 1px solid rgba(155, 131, 255, 0.22);
+  box-shadow: inset -1px 0 0 rgba(240,243,255,0.05), inset 1px 0 0 rgba(0,0,0,0.4), 12px 0 44px rgba(0,0,0,0.35);
+}
+[data-theme^='3d-immersive'] .brand {
+  border-bottom: 1px solid rgba(155, 131, 255, 0.18);
+  box-shadow: 0 1px 0 rgba(240,243,255,0.04);
+}
+[data-theme^='3d-immersive'] .brand-logo {
+  border-radius: 14px;
+  border: 1px solid rgba(155, 131, 255, 0.4);
+  box-shadow: 0 0 0 1px rgba(0,0,0,0.4), 0 8px 22px rgba(0,0,0,0.5), 0 0 24px rgba(101,88,217,0.45);
+}
+[data-theme^='3d-immersive'] .brand-title {
+  color: #f0f3ff;
+  letter-spacing: 0.3px;
+  text-shadow: 0 0 18px rgba(155, 131, 255, 0.55);
+}
+[data-theme^='3d-immersive'] .nav-group-label {
+  color: #9b8cf0;
+  font-size: 10.5px;
+  letter-spacing: 1.8px;
+  font-weight: 800;
+  opacity: 0.85;
+  border-bottom: 1px solid rgba(155, 131, 255, 0.16);
+  margin: 10px 8px 7px;
+  padding-bottom: 5px;
+}
+
+/* کلیدهای شناور سه‌بعدی */
+[data-theme^='3d-immersive'] .nav-item {
+  border-radius: 14px;
+  margin-bottom: 6px;
+  padding: 11px 12px;
+  color: #c6cdea;
+  border: 1px solid transparent;
+  position: relative;
+  background: linear-gradient(180deg, rgba(240,243,255,0.028), rgba(240,243,255,0.008));
+  box-shadow: inset 0 1px 0 rgba(240,243,255,0.06), 0 2px 4px rgba(0,0,0,0.28);
+  transition: transform 0.16s ease, box-shadow 0.16s ease, background 0.16s ease, color 0.16s ease;
+}
+[data-theme^='3d-immersive'] .nav-item:hover {
+  background: linear-gradient(180deg, rgba(155,131,255,0.14), rgba(41,182,209,0.06));
+  color: #f0f3ff;
+  transform: translateY(-1px);
+  box-shadow: inset 0 1px 0 rgba(240,243,255,0.1), 0 8px 18px rgba(0,0,0,0.4), 0 0 22px rgba(101,88,217,0.35);
+}
+[data-theme^='3d-immersive'] .nav-item.active {
+  background:
+    radial-gradient(150px 70px at 80% 50%, rgba(41,182,209,0.28), transparent 70%),
+    var(--grad-primary);
+  border-color: rgba(159, 148, 255, 0.55);
+  color: #ffffff;
+  font-weight: 800;
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,0.35),
+    inset 0 -3px 6px rgba(0,0,0,0.35),
+    0 10px 26px rgba(101,88,217,0.45),
+    0 0 34px rgba(101,88,217,0.5);
+}
+[data-theme^='3d-immersive'] .nav-icon {
+  color: #aab4e8;
+  filter: drop-shadow(0 2px 3px rgba(0,0,0,0.55));
+  transition: filter 0.16s ease, color 0.16s ease;
+}
+[data-theme^='3d-immersive'] .nav-item:hover .nav-icon {
+  color: #dfe4ff;
+  filter: drop-shadow(0 0 8px rgba(155,131,255,0.7));
+}
+[data-theme^='3d-immersive'] .nav-item.active .nav-icon {
+  color: #ffffff;
+  filter: drop-shadow(0 0 10px rgba(110,227,245,0.85));
+}
+[data-theme^='3d-immersive'] .sidebar-foot {
+  border-top: 1px solid rgba(155, 131, 255, 0.16);
+  color: #8b95bd;
+}
+
+/* ============ Level 3 — نوار بالا: شیشهٔ شناور ============ */
+[data-theme^='3d-immersive'] #topbar {
+  background: linear-gradient(180deg, rgba(21,27,52,0.88), rgba(15,19,38,0.78));
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid rgba(155, 131, 255, 0.18);
+  box-shadow: 0 10px 34px rgba(0,0,0,0.35);
+}
+[data-theme='3d-immersive-light'] #topbar {
+  background: linear-gradient(180deg, rgba(255,255,255,0.9), rgba(243,245,252,0.85));
+  border-bottom: 1px solid rgba(101,88,217,0.18);
+  box-shadow: 0 10px 30px rgba(27,35,64,0.14);
+}
+[data-theme^='3d-immersive'] .topbar-title {
+  color: var(--text);
+  font-weight: 900;
+  letter-spacing: 0.2px;
+}
+[data-theme^='3d-immersive'] .topbar-date {
+  background: var(--grad-glass);
+  border: 1px solid var(--border-strong);
+  color: var(--text-soft);
+  border-radius: 12px;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.08);
+}
+[data-theme^='3d-immersive'] .topbar-backup {
+  background: var(--grad-glass);
+  border: 1px solid var(--border-strong);
+  color: var(--text-soft);
+}
+[data-theme^='3d-immersive'] .topbar-backup.is-fresh { color: #35d6a0; border-color: rgba(40,184,137,.4); }
+[data-theme^='3d-immersive'] .topbar-backup.is-stale { color: #f0b84a; border-color: rgba(240,184,74,.4); background: rgba(240,184,74,.07); }
+[data-theme^='3d-immersive'] .topbar-backup.is-never { color: #ea6474; border-color: rgba(234,100,116,.4); background: rgba(234,100,116,.07); }
+
+/* ============ Level 2 — کارت‌ها و KPIهای حجمی ============ */
+[data-theme^='3d-immersive'] .card {
+  background: var(--grad-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+  position: relative;
+}
+[data-theme^='3d-immersive'] .card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 18px;
+  right: 18px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(240,243,255,0.35), transparent);
+  pointer-events: none;
+}
+[data-theme='3d-immersive-light'] .card::before {
+  background: linear-gradient(90deg, transparent, rgba(101,88,217,0.35), transparent);
+}
+[data-theme^='3d-immersive'] .card-title,
+[data-theme^='3d-immersive'] .kpi-label {
+  color: var(--text-soft);
+  letter-spacing: 0.3px;
+}
+[data-theme^='3d-immersive'] .card-title svg { color: var(--neon-violet); filter: drop-shadow(0 0 7px rgba(155,131,255,0.55)); }
+
+[data-theme^='3d-immersive'] .kpi {
+  background: var(--grad-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+[data-theme^='3d-immersive'] .kpi:hover {
+  transform: translateY(-3px);
+  box-shadow: var(--shadow-lg), 0 0 36px rgba(101,88,217,0.22);
+}
+[data-theme^='3d-immersive'] .kpi::after {
+  width: 5px;
+  background: linear-gradient(180deg, var(--neon-cyan), var(--neon-purple));
+  opacity: 0.9;
+  box-shadow: 0 0 14px rgba(41,182,209,0.55);
+}
+[data-theme^='3d-immersive'] .kpi:hover::after { opacity: 1; }
+[data-theme^='3d-immersive'] .kpi-label { display:flex; align-items:center; gap:9px; font-weight: 700; }
+[data-theme^='3d-immersive'] .kpi-label svg {
+  width: 26px; height: 26px; flex: none;
+  color: var(--neon-violet);
+  padding: 4px;
+  border-radius: 9px;
+  background: var(--grad-glass);
+  border: 1px solid var(--border-strong);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.15), 0 4px 10px rgba(0,0,0,0.35);
+  filter: drop-shadow(0 0 7px rgba(155,131,255,0.6));
+  box-sizing: content-box;
+}
+[data-theme^='3d-immersive'] .kpi-value {
+  color: var(--text);
+  font-weight: 800;
+  letter-spacing: 0.2px;
+  font-variant-numeric: tabular-nums;
+}
+[data-theme^='3d-immersive'] .kpi.good .kpi-value { color: #3fe0a8; }
+[data-theme^='3d-immersive'] .kpi.bad .kpi-value  { color: #ff8a95; }
+[data-theme^='3d-immersive'] .kpi.gold .kpi-value { color: var(--gold-text); }
+[data-theme='3d-immersive-light'] .kpi.good .kpi-value { color: #127a54; }
+[data-theme='3d-immersive-light'] .kpi.bad .kpi-value  { color: #c02f47; }
+[data-theme='3d-immersive-light'] .kpi-label svg { box-shadow: inset 0 1px 0 rgba(255,255,255,0.9), 0 4px 10px rgba(27,35,64,0.18); }
+
+/* Bento سه‌بعدی — فقط نمایشگرهای عریض */
+@media (min-width: 1180px) {
+  [data-theme^='3d-immersive'] .kpi-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+  [data-theme^='3d-immersive'] .kpi-grid .kpi:nth-child(1) { grid-column: span 2; }
+  [data-theme^='3d-immersive'] .kpi-grid .kpi:nth-child(5) { grid-column: span 2; }
+}
+
+/* ============ Level 3 — دکمه‌ها: پنج خانوادهٔ سه‌بعدی ============ */
+/* Soft Clay — دکمهٔ پیش‌فرض برجسته */
+[data-theme^='3d-immersive'] .btn {
+  background: var(--grad-glass);
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  color: var(--text);
+  font-weight: 700;
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,0.12),
+    0 4px 10px rgba(0,0,0,0.4),
+    0 1px 2px rgba(0,0,0,0.35);
+  transition: transform 0.14s ease, box-shadow 0.14s ease, filter 0.14s ease;
+}
+[data-theme='3d-immersive-light'] .btn {
+  background: linear-gradient(180deg, #ffffff, #e9ecf9);
+  box-shadow: inset 0 1px 0 #ffffff, 0 4px 10px rgba(27,35,64,0.16), 0 1px 2px rgba(27,35,64,0.2);
+}
+[data-theme^='3d-immersive'] .btn:hover { transform: translateY(-1px); filter: brightness(1.06); }
+[data-theme^='3d-immersive'] .btn:active,
+[data-theme^='3d-immersive'] .btn.is-pressed {
+  transform: translateY(2px) scale(0.99);
+  box-shadow: inset 0 3px 8px rgba(0,0,0,0.45), 0 1px 1px rgba(0,0,0,0.3);
+}
+[data-theme^='3d-immersive'] .btn:disabled { opacity: 0.45; transform: none; box-shadow: none; }
+
+/* 3D Primary — اکشن اصلی با نور بنفش الکتریکی */
+[data-theme^='3d-immersive'] .btn-primary {
+  background: var(--grad-primary);
+  border: 1px solid rgba(159,148,255,0.6);
+  color: #ffffff;
+  text-shadow: 0 1px 2px rgba(0,0,0,0.4);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,0.4),
+    inset 0 -3px 6px rgba(0,0,0,0.35),
+    0 6px 16px rgba(101,88,217,0.5),
+    0 0 28px rgba(101,88,217,0.4);
+}
+[data-theme^='3d-immersive'] .btn-primary:hover { filter: brightness(1.1); box-shadow: inset 0 1px 0 rgba(255,255,255,0.4), inset 0 -3px 6px rgba(0,0,0,0.35), 0 8px 22px rgba(101,88,217,0.55), 0 0 36px rgba(101,88,217,0.5); }
+[data-theme^='3d-immersive'] .btn-primary:active,
+[data-theme^='3d-immersive'] .btn-primary.is-pressed {
+  transform: translateY(2px) scale(0.99);
+  box-shadow: inset 0 4px 10px rgba(0,0,0,0.45), 0 2px 4px rgba(101,88,217,0.4);
+}
+
+/* Elevated Action — ثبت فروش/پرداخت با گلوی طلایی */
+[data-theme^='3d-immersive'] .btn-gold {
+  background: var(--grad-gold);
+  border: 1px solid rgba(246,205,114,0.65);
+  color: #2c1e05;
+  text-shadow: 0 1px 0 rgba(255,255,255,0.45);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,0.65),
+    inset 0 -3px 6px rgba(90,60,5,0.4),
+    0 6px 16px rgba(230,181,58,0.4),
+    0 0 30px rgba(240,184,74,0.35);
+}
+[data-theme^='3d-immersive'] .btn-gold:hover { filter: brightness(1.07); }
+[data-theme^='3d-immersive'] .btn-gold:active {
+  transform: translateY(2px) scale(0.99);
+  box-shadow: inset 0 4px 10px rgba(90,60,5,0.45), 0 2px 4px rgba(230,181,58,0.35);
+}
+
+/* Glass 3D — اکشن ثانویه */
+[data-theme^='3d-immersive'] .btn-outline {
+  background: var(--grad-glass);
+  border: 1px solid var(--border-strong);
+  color: var(--text-soft);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.1), 0 3px 8px rgba(0,0,0,0.3);
+}
+[data-theme^='3d-immersive'] .btn-outline:hover { color: var(--text); border-color: rgba(155,131,255,0.5); filter: none; }
+[data-theme^='3d-immersive'] .btn-ghost { background: transparent; border-color: transparent; box-shadow: none; color: var(--text-soft); }
+[data-theme^='3d-immersive'] .btn-ghost:hover { background: var(--hover); color: var(--text); box-shadow: inset 0 1px 3px rgba(0,0,0,0.35); }
+
+[data-theme^='3d-immersive'] .btn:focus-visible,
+[data-theme^='3d-immersive'] .input:focus-visible,
+[data-theme^='3d-immersive'] .select:focus-visible,
+[data-theme^='3d-immersive'] .textarea:focus-visible {
+  outline: 2px solid var(--neon-cyan);
+  outline-offset: 2px;
+}
+
+/* ============ Level 2 — جداول شناور ============ */
+[data-theme^='3d-immersive'] .table-wrap {
+  background: var(--grad-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+}
+[data-theme^='3d-immersive'] table.data th {
+  background: linear-gradient(180deg, rgba(41, 182, 209, 0.16), rgba(101, 88, 217, 0.16));
+  color: var(--text);
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  border-bottom: 2px solid rgba(155, 131, 255, 0.4);
+  text-shadow: none;
+}
+[data-theme^='3d-immersive'] table.data td { border-bottom: 1px solid var(--border-soft); color: var(--text-soft); }
+[data-theme^='3d-immersive'] table.data tbody tr:nth-child(even) td { background: rgba(155,131,255,0.045); }
+[data-theme^='3d-immersive'] table.data tbody tr:hover td { background: rgba(41,182,209,0.10); }
+[data-theme^='3d-immersive'] table.data tbody tr.selected td,
+[data-theme^='3d-immersive'] table.data tr.clickable:hover { background: rgba(101,88,217,0.18); }
+
+/* ============ Level 2 — فرم‌ها: ورودی‌های برجسته با فوکوس نورانی ============ */
+[data-theme^='3d-immersive'] .input,
+[data-theme^='3d-immersive'] .select,
+[data-theme^='3d-immersive'] .textarea {
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: inset 0 2px 5px rgba(0,0,0,0.35), inset 0 -1px 0 rgba(255,255,255,0.05);
+}
+[data-theme='3d-immersive-light'] .input,
+[data-theme='3d-immersive-light'] .select,
+[data-theme='3d-immersive-light'] .textarea {
+  box-shadow: inset 0 2px 4px rgba(27,35,64,0.12), inset 0 -1px 0 #ffffff;
+}
+[data-theme^='3d-immersive'] .input:focus,
+[data-theme^='3d-immersive'] .select:focus,
+[data-theme^='3d-immersive'] .textarea:focus {
+  background: var(--surface);
+  border-color: var(--neon-cyan);
+  box-shadow: inset 0 1px 3px rgba(0,0,0,0.3), 0 0 0 3px rgba(41,182,209,0.28), 0 0 22px rgba(41,182,209,0.35);
+  outline: none;
+}
+[data-theme^='3d-immersive'] .input::placeholder,
+[data-theme^='3d-immersive'] .textarea::placeholder,
+[data-theme^='3d-immersive'] .select option { color: var(--muted); }
+[data-theme^='3d-immersive'] .field label { color: var(--text-soft); }
+[data-theme^='3d-immersive'] .field .hint { color: var(--muted); }
+[data-theme^='3d-immersive'] .checkbox-row input { accent-color: var(--neon-purple); }
+
+/* ============ چیپ‌ها، badgeها، تب‌ها ============ */
+[data-theme^='3d-immersive'] .chip,
+[data-theme^='3d-immersive'] .cust-chip {
+  background: var(--grad-glass);
+  border: 1px solid var(--border-strong);
+  color: var(--text-soft);
+  border-radius: 999px;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.08);
+}
+[data-theme^='3d-immersive'] .chip.active {
+  background: var(--grad-primary);
+  border-color: rgba(159,148,255,0.6);
+  color: #fff;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.35), 0 4px 14px rgba(101,88,217,0.45);
+}
+[data-theme^='3d-immersive'] .badge { background: var(--grad-glass); border: 1px solid var(--border-strong); color: var(--text-soft); }
+[data-theme^='3d-immersive'] .badge.gold  { background: rgba(240,184,74,0.14); border-color: rgba(240,184,74,0.4); color: #f6cd72; }
+[data-theme^='3d-immersive'] .badge.green { background: rgba(40,184,137,0.14); border-color: rgba(40,184,137,0.4); color: #3fe0a8; }
+[data-theme^='3d-immersive'] .badge.red   { background: rgba(234,100,116,0.14); border-color: rgba(234,100,116,0.4); color: #ff8a95; }
+[data-theme^='3d-immersive'] .badge.blue  { background: rgba(69,169,214,0.14); border-color: rgba(69,169,214,0.4); color: #7fd0f2; }
+[data-theme^='3d-immersive'] .badge.warn  { background: rgba(240,184,74,0.14); border-color: rgba(240,184,74,0.4); color: #f6cd72; }
+[data-theme='3d-immersive-light'] .badge.gold,
+[data-theme='3d-immersive-light'] .badge.warn  { color: #8a5c00; }
+[data-theme='3d-immersive-light'] .badge.green { color: #127a54; }
+[data-theme='3d-immersive-light'] .badge.red   { color: #c02f47; }
+[data-theme='3d-immersive-light'] .badge.blue  { color: #155a80; }
+
+[data-theme^='3d-immersive'] .tabs { border-bottom: 1px solid var(--border-strong); gap: 8px; }
+[data-theme^='3d-immersive'] .tab { background: transparent; border: 1px solid transparent; border-radius: 12px 12px 0 0; color: var(--muted); }
+[data-theme^='3d-immersive'] .tab:hover { color: var(--text); background: var(--hover); }
+[data-theme^='3d-immersive'] .tab.active {
+  background: var(--grad-glass);
+  color: var(--neon-violet);
+  border-color: var(--border-strong);
+  border-bottom: 2px solid var(--neon-cyan);
+  box-shadow: 0 -4px 18px rgba(41,182,209,0.12);
+}
+[data-theme='3d-immersive-light'] .tab.active { color: #4f3fd0; }
+
+/* ============ Level 4 — مودال‌ها: ورودی سینمایی کوتاه ============ */
+@keyframes immersive-modal-in {
+  from { opacity: 0; transform: translateY(14px) scale(0.96); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+[data-theme^='3d-immersive'] .modal-backdrop {
+  background: var(--overlay);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+[data-theme^='3d-immersive'] .modal {
+  background: var(--grad-panel);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg), 0 0 48px rgba(101,88,217,0.28);
+  animation: immersive-modal-in 0.22s ease;
+}
+[data-theme^='3d-immersive'] .modal-head {
+  background: linear-gradient(180deg, rgba(101,88,217,0.18), rgba(41,182,209,0.06));
+  border-bottom: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+}
+[data-theme^='3d-immersive'] .modal-head h3 { color: var(--text); font-weight: 800; }
+[data-theme^='3d-immersive'] .modal-close {
+  background: var(--grad-glass);
+  border: 1px solid var(--border-strong);
+  color: var(--text-soft);
+}
+[data-theme^='3d-immersive'] .modal-close:hover { color: #ff8a95; border-color: rgba(234,100,116,0.5); }
+[data-theme^='3d-immersive'] .modal-foot { border-top: 1px solid var(--border-strong); background: transparent; border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
+
+/* Toast — چیپ شیشه‌ای شناور */
+[data-theme^='3d-immersive'] .toast {
+  background: rgba(18, 24, 49, 0.92);
+  border: 1px solid var(--border-strong);
+  border-right: 4px solid var(--neon-cyan);
+  color: #e7ecff;
+  border-radius: 14px;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 14px 36px rgba(0,0,0,0.5), 0 0 26px rgba(41,182,209,0.18);
+}
+[data-theme='3d-immersive-light'] .toast { background: rgba(27,35,64,0.94); }
+[data-theme^='3d-immersive'] .toast.success { border-right-color: var(--success); }
+[data-theme^='3d-immersive'] .toast.error   { border-right-color: var(--danger); }
+[data-theme^='3d-immersive'] .toast.warn    { border-right-color: var(--warning); }
+[data-theme^='3d-immersive'] .toast.info    { border-right-color: var(--info); }
+
+/* هشدارها */
+[data-theme^='3d-immersive'] .alert { border: 1px solid var(--border-strong); border-radius: 14px; }
+[data-theme^='3d-immersive'] .alert.info    { background: rgba(69,169,214,0.12); color: #8fd4f2; }
+[data-theme^='3d-immersive'] .alert.warn    { background: rgba(240,184,74,0.12); color: #f6cd72; }
+[data-theme^='3d-immersive'] .alert.danger  { background: rgba(234,100,116,0.12); color: #ff9aa5; }
+[data-theme^='3d-immersive'] .alert.success { background: rgba(40,184,137,0.12); color: #4fe3ac; }
+[data-theme='3d-immersive-light'] .alert.info    { color: #155a80; }
+[data-theme='3d-immersive-light'] .alert.warn    { color: #8a5c00; }
+[data-theme='3d-immersive-light'] .alert.danger  { color: #c02f47; }
+[data-theme='3d-immersive-light'] .alert.success { color: #127a54; }
+
+/* ============ ماژول فروش — دستگاه فروش آینده‌نگر ============ */
+[data-theme^='3d-immersive'] .food-card {
+  background: var(--grad-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+}
+[data-theme^='3d-immersive'] .food-card:hover {
+  transform: translateY(-3px);
+  border-color: rgba(155,131,255,0.5);
+  box-shadow: var(--shadow), 0 0 30px rgba(101,88,217,0.28);
+}
+[data-theme^='3d-immersive'] .food-card:active { transform: translateY(0) scale(0.99); }
+[data-theme^='3d-immersive'] .food-card .fc-name { color: var(--text); }
+[data-theme^='3d-immersive'] .food-card .fc-price { color: var(--gold-text); font-weight: 800; }
+[data-theme^='3d-immersive'] .food-card img { border: 1px solid var(--border-strong); border-radius: 12px; box-shadow: 0 6px 16px rgba(0,0,0,0.4); }
+
+[data-theme^='3d-immersive'] .cart-panel {
+  background: var(--grad-panel);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow), inset 0 1px 0 rgba(240,243,255,0.07);
+}
+[data-theme^='3d-immersive'] .cart-line {
+  background: var(--grad-glass);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  margin-bottom: 6px;
+}
+[data-theme^='3d-immersive'] .qty-box { background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: 12px; }
+[data-theme^='3d-immersive'] .qty-box button { background: linear-gradient(180deg, #39436c, #262e55); border: 1px solid rgba(155,131,255,0.4); color: #eef0ff; }
+[data-theme^='3d-immersive-light'] .qty-box button { background: linear-gradient(180deg, #ffffff, #e9ecf9); color: #1b2340; border-color: rgba(101,88,217,0.35); }
+[data-theme^='3d-immersive'] .qty-box span { color: var(--text); font-weight: 800; }
+
+[data-theme^='3d-immersive'] #cart-fab {
+  background: var(--grad-primary);
+  border: 1px solid rgba(159,148,255,0.6);
+  color: #fff;
+  box-shadow: 0 10px 26px rgba(101,88,217,0.55), 0 0 34px rgba(101,88,217,0.4), inset 0 1px 0 rgba(255,255,255,0.35);
+}
+[data-theme^='3d-immersive'] #cart-fab .fab-count { background: var(--grad-gold); color: #2c1e05; }
+
+[data-theme^='3d-immersive'] #btn-submit-sale {
+  font-size: 16px;
+  padding: 15px 22px;
+  border-radius: 18px;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.65), inset 0 -3px 6px rgba(90,60,5,0.4), 0 8px 22px rgba(230,181,58,0.45), 0 0 38px rgba(240,184,74,0.4);
+}
+
+/* خلاصهٔ مالی */
+[data-theme^='3d-immersive'] .summary-rows {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px;
+  box-shadow: inset 0 2px 6px rgba(0,0,0,0.35);
+}
+[data-theme='3d-immersive-light'] .summary-rows { box-shadow: inset 0 2px 5px rgba(27,35,64,0.12); }
+[data-theme^='3d-immersive'] .summary-rows .s-row { border-bottom: 1px dashed var(--border-strong); }
+[data-theme^='3d-immersive'] .summary-rows .s-row:last-child { border-bottom: none; }
+[data-theme^='3d-immersive'] .summary-rows .s-row.total { border-top: 2px solid rgba(155,131,255,0.4); padding-top: 10px; }
+
+/* آیکون‌های اکشن شناور — Enhancement عمومی */
+[data-theme^='3d-immersive'] .icon-btn,
+[data-theme^='3d-immersive'] #topbar .btn-ghost.btn-icon {
+  background: var(--grad-glass);
+  border: 1px solid var(--border-strong);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.1), 0 3px 8px rgba(0,0,0,0.32);
+}
+
+/* اسکرول‌بار و انتخاب */
+[data-theme^='3d-immersive'] ::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, var(--neon-purple), #3d348f);
+  border-radius: 99px;
+}
+[data-theme^='3d-immersive'] ::-webkit-scrollbar-track { background: transparent; }
+[data-theme^='3d-immersive'] ::selection { background: rgba(101,88,217,0.4); color: #ffffff; }
+
+/* کارت‌های انتخاب تم در همین تم */
+[data-theme^='3d-immersive'] .theme-card { background: var(--surface-2); border-color: var(--border-strong); }
+[data-theme^='3d-immersive'] .theme-card.active { border-color: var(--neon-cyan); box-shadow: 0 0 0 3px rgba(41,182,209,0.35), var(--shadow); }
+
+/* ============ حرکت — کوتاه و هدفمند ============ */
+@media (prefers-reduced-motion: reduce) {
+  [data-theme^='3d-immersive'] *,
+  [data-theme^='3d-immersive'] *::before,
+  [data-theme^='3d-immersive'] *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  [data-theme^='3d-immersive'] .kpi:hover,
+  [data-theme^='3d-immersive'] .food-card:hover,
+  [data-theme^='3d-immersive'] .nav-item:hover { transform: none; }
+}
+
+/* ============ موبایل — تجمل بدون هزینه ============ */
+@media (max-width: 560px) {
+  [data-theme^='3d-immersive'] .card,
+  [data-theme^='3d-immersive'] .kpi,
+  [data-theme^='3d-immersive'] .food-card { box-shadow: var(--shadow-sm); }
+  [data-theme^='3d-immersive'] .nav-item.active { box-shadow: inset 0 1px 0 rgba(255,255,255,0.3), 0 4px 12px rgba(101,88,217,0.4); }
+  [data-theme^='3d-immersive'] .modal { animation: none; }
+}
+
+/* ============ چاپ و PDF — کاملاً خنثی ============ */
+@media print {
+  [data-theme^='3d-immersive'] body { background: #fff !important; }
+  [data-theme^='3d-immersive'] .card,
+  [data-theme^='3d-immersive'] .kpi,
+  [data-theme^='3d-immersive'] .table-wrap,
+  [data-theme^='3d-immersive'] .modal,
+  [data-theme^='3d-immersive'] .food-card,
+  [data-theme^='3d-immersive'] .btn,
+  [data-theme^='3d-immersive'] .toast {
+    background: #fff !important;
+    box-shadow: none !important;
+    border: 1px solid #ddd !important;
+    color: #000 !important;
+    animation: none !important;
+  }
+  [data-theme^='3d-immersive'] #sidebar,
+  [data-theme^='3d-immersive'] #topbar,
+  [data-theme^='3d-immersive'] #cart-fab { display: none !important; }
+}

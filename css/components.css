@@ -1279,9 +1279,15 @@ html.phone-wide .table-toolbar .search-box { min-width: 100%; max-width: none; }
 
 
 /* ---------- تنظیمات تم: پیش‌نمایش واقعی هر تم ---------- */
+.theme-families { display: flex; flex-direction: column; gap: 22px; }
+.theme-family { border-top: 1px dashed var(--border-strong); padding-top: 16px; }
+.theme-family:first-child { border-top: none; padding-top: 0; }
+.theme-family-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.theme-family-name { font-weight: 800; font-size: 13.5px; }
+.theme-family-desc { color: var(--muted); font-size: 11.5px; margin: 6px 0 10px; line-height: 1.8; }
 .theme-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
 }
 @media (max-width: 1080px) { .theme-grid { grid-template-columns: 1fr; } }

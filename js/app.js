@@ -2,7 +2,7 @@
    میزینو | MIZINO — نقطه ورود برنامه (روتر و چیدمان)
    ============================================================ */
 
-import { getSettings, getTheme, saveTheme, applyTheme, THEMES, syncBrandLogo } from './core/settings.js';
+import { getSettings, getTheme, saveTheme, applyTheme, themeById, siblingTheme, syncBrandLogo } from './core/settings.js';
 import { openDB } from './core/db.js';
 import { ensureInitialCash } from './services/cashService.js';
 import { generateRecurring } from './services/expenseService.js';
@@ -238,12 +238,10 @@ export async function initApp() {
     document.getElementById('app')?.classList.remove('sidebar-open');
   });
   document.getElementById('theme-toggle')?.addEventListener('click', () => {
-    const order = THEMES.map((t) => t.id);
-    const cur = order.indexOf(getTheme());
-    const next = order[(cur + 1) % order.length];
+    const next = siblingTheme(getTheme());
     saveTheme(next);
-    const meta = THEMES.find((t) => t.id === next);
-    toast(`تم «${meta?.name.split('— ')[1] || next}» فعال شد`, 'info', 1600);
+    const meta = themeById(next);
+    toast(`${meta.variantName} «${meta.familyName}» فعال شد`, 'info', 1600);
     if (currentPath === 'dashboard' || currentPath === 'profitloss') {
       const mod = PAGE_MODULES.find((m) => m.path === currentPath);
       renderPage(mod);

@@ -1061,21 +1061,38 @@ await test('تعامل کامل صفحه فروش (POS): انتخاب غذا →
   assert.ok(page.querySelector('#sales-list tbody tr'), 'ردیف فروش در سوابق نمایش داده نشد');
 });
 
-await test('تغییر تم از نوار بالا (چرخش: روشن → تاریک → پریمیوم)', async () => {
+await test('دکمهٔ روز/شب فقط بین دو طرح همان خانواده می‌چرخد', async () => {
+  const { saveTheme } = await import('../js/core/settings.js');
+  saveTheme('light');
   document.getElementById('theme-toggle').click();
   assert.equal(document.documentElement.getAttribute('data-theme'), 'dark');
   document.getElementById('theme-toggle').click();
-  assert.equal(document.documentElement.getAttribute('data-theme'), 'skeuomorphism-premium');
-  document.getElementById('theme-toggle').click();
   assert.equal(document.documentElement.getAttribute('data-theme'), 'light');
+  // در خانوادهٔ پریمیوم اسکئومورفیسم، سوییچ بین طرح روشن و تیره همان خانواده است
+  saveTheme('skeuomorphism-premium');
+  document.getElementById('theme-toggle').click();
+  assert.equal(document.documentElement.getAttribute('data-theme'), 'skeuomorphism-premium-dark');
+  document.getElementById('theme-toggle').click();
+  assert.equal(document.documentElement.getAttribute('data-theme'), 'skeuomorphism-premium');
+  saveTheme('3d-immersive-light');
+  document.getElementById('theme-toggle').click();
+  assert.equal(document.documentElement.getAttribute('data-theme'), '3d-immersive');
+  saveTheme('light');
 });
 
 await test('موتور تم: ذخیره‌سازی مستقل و مهاجرت از تنظیمات قدیمی', async () => {
   const { getTheme, saveTheme, THEMES } = await import('../js/core/settings.js');
-  assert.equal(THEMES.length, 3);
-  saveTheme('skeuomorphism-premium');
-  assert.equal(getTheme(), 'skeuomorphism-premium');
-  assert.equal(localStorage.getItem('aftab.theme.v1'), 'skeuomorphism-premium');
+  assert.equal(THEMES.length, 6);
+  const { siblingTheme } = await import('../js/core/settings.js');
+  assert.equal(siblingTheme('light'), 'dark');
+  assert.equal(siblingTheme('dark'), 'light');
+  assert.equal(siblingTheme('skeuomorphism-premium'), 'skeuomorphism-premium-dark');
+  assert.equal(siblingTheme('skeuomorphism-premium-dark'), 'skeuomorphism-premium');
+  assert.equal(siblingTheme('3d-immersive'), '3d-immersive-light');
+  assert.equal(siblingTheme('3d-immersive-light'), '3d-immersive');
+  saveTheme('3d-immersive');
+  assert.equal(getTheme(), '3d-immersive');
+  assert.equal(localStorage.getItem('aftab.theme.v1'), '3d-immersive');
   saveTheme('bogus-id');
   assert.equal(getTheme(), 'light', 'شناسهٔ نامعتبر به پیش‌فرض برمی‌گردد');
   saveTheme('light');
@@ -1529,9 +1546,10 @@ await test('DOM: تنظیمات تم — سه تم نمایش داده می‌ش
   const page = document.getElementById('page');
   assert.ok(page.querySelector('#theme-grid'), 'بخش «تنظیمات تم» در صفحه نیست');
   const cards = [...page.querySelectorAll('.theme-card')];
-  assert.equal(cards.length, 3, 'هر سه کارت تم باید دیده شوند');
+  assert.equal(cards.length, 6, 'هر شش طرح تم باید دیده شوند');
   const ids = cards.map((c) => c.getAttribute('data-theme-id'));
-  assert.deepEqual(ids, ['light', 'dark', 'skeuomorphism-premium']);
+  assert.deepEqual(ids, ['light', 'dark', 'skeuomorphism-premium', 'skeuomorphism-premium-dark', '3d-immersive-light', '3d-immersive']);
+  assert.equal(page.querySelectorAll('.theme-family').length, 3, 'سه خانوادهٔ تم باید دیده شوند');
   const premium = cards.find((c) => c.getAttribute('data-theme-id') === 'skeuomorphism-premium');
   assert.ok(premium.querySelector('.theme-preview[data-theme="skeuomorphism-premium"]'), 'پیش‌نمایش تم پریمیوم نیست');
   assert.ok(fs.readFileSync(path.join(root, 'index.html'), 'utf8').includes('./css/skeuomorphism.css'), 'لینک CSS پریمیوم در index.html نیست');
@@ -1540,6 +1558,15 @@ await test('DOM: تنظیمات تم — سه تم نمایش داده می‌ش
   assert.equal(localStorage.getItem('aftab.theme.v1'), 'skeuomorphism-premium');
   assert.equal(getTheme(), 'skeuomorphism-premium');
   assert.ok(premium.classList.contains('active'), 'کارت پریمیوم فعال نشد');
+  const immersive = cards.find((c) => c.getAttribute('data-theme-id') === '3d-immersive');
+  assert.ok(immersive.querySelector('.theme-preview[data-theme="3d-immersive"]'), 'پیش‌نمایش 3D Immersive نیست');
+  immersive.click();
+  assert.equal(document.documentElement.getAttribute('data-theme'), '3d-immersive');
+  assert.equal(localStorage.getItem('aftab.theme.v1'), '3d-immersive');
+  const skeuDark = cards.find((c) => c.getAttribute('data-theme-id') === 'skeuomorphism-premium-dark');
+  assert.ok(skeuDark.querySelector('.theme-preview[data-theme="skeuomorphism-premium-dark"]'), 'پیش‌نمایش طرح تیرهٔ اسکئومورفیسم نیست');
+  skeuDark.click();
+  assert.equal(document.documentElement.getAttribute('data-theme'), 'skeuomorphism-premium-dark');
   const light = cards.find((c) => c.getAttribute('data-theme-id') === 'light');
   light.click();
   assert.equal(document.documentElement.getAttribute('data-theme'), 'light');

@@ -2,7 +2,7 @@
    صفحه تنظیمات — هویت برند، ظاهر، صندوق، سیستم
    ============================================================ */
 
-import { getSettings, saveSettings, resetSettings, saveTheme, getTheme, THEMES, syncBrandLogo } from '../core/settings.js';
+import { getSettings, saveSettings, resetSettings, saveTheme, getTheme, THEMES, THEME_FAMILIES, themeById, syncBrandLogo } from '../core/settings.js';
 import { ensureInitialCash, cashBalance } from '../services/cashService.js';
 import { getHistory } from '../core/db.js';
 import {
@@ -35,25 +35,39 @@ export async function render(root) {
             <div class="spacer"></div>
             <span class="hint">با انتخاب تم، تمام صفحات فوراً تغییر می‌کنند و انتخاب در همین دستگاه ذخیره می‌شود</span>
           </div>
-          <div class="theme-grid" id="theme-grid" role="radiogroup" aria-label="انتخاب تم">
-            ${THEMES.map((t) => `
-              <button type="button" class="theme-card ${getTheme() === t.id ? 'active' : ''}" data-theme-id="${t.id}" role="radio" aria-checked="${getTheme() === t.id}">
-                <span class="theme-check">${icon('check')}</span>
-                <span class="theme-preview" data-theme="${t.id}" aria-hidden="true">
-                  <span class="tp-shell">
-                    <span class="tp-side"><i class="on"></i><i></i><i></i><i></i><i></i></span>
-                    <span class="tp-main">
-                      <span class="tp-bar"></span>
-                      <span class="tp-kpi"><span class="tp-kpi-label"></span><span class="tp-kpi-value"></span></span>
-                      <span class="tp-row"><span class="tp-btn"></span><span class="tp-input"></span></span>
+          <div class="theme-families" id="theme-grid">
+            ${THEME_FAMILIES.map((fam) => {
+              const members = THEMES.filter((t) => t.family === fam.family);
+              return `
+              <div class="theme-family" role="radiogroup" aria-label="${escapeHtml(fam.name)}">
+                <div class="theme-family-head">
+                  <span class="theme-family-name">${escapeHtml(fam.name)}</span>
+                  <span class="badge ${fam.badge === 'پریمیوم' ? 'gold' : ''}">${escapeHtml(fam.badge)}</span>
+                  <span class="theme-family-active hint">${themeById(getTheme()).family === fam.family ? 'طرح فعال: ' + escapeHtml(themeById(getTheme()).variantName) : ''}</span>
+                </div>
+                <p class="theme-family-desc">${escapeHtml(fam.desc)}</p>
+                <div class="theme-grid">
+                  ${members.map((t) => `
+                  <button type="button" class="theme-card ${getTheme() === t.id ? 'active' : ''}" data-theme-id="${t.id}" role="radio" aria-checked="${getTheme() === t.id}">
+                    <span class="theme-check">${icon('check')}</span>
+                    <span class="theme-preview" data-theme="${t.id}" aria-hidden="true">
+                      <span class="tp-shell">
+                        <span class="tp-side"><i class="on"></i><i></i><i></i><i></i><i></i></span>
+                        <span class="tp-main">
+                          <span class="tp-bar"></span>
+                          <span class="tp-kpi"><span class="tp-kpi-label"></span><span class="tp-kpi-value"></span></span>
+                          <span class="tp-row"><span class="tp-btn"></span><span class="tp-input"></span></span>
+                        </span>
+                      </span>
                     </span>
-                  </span>
-                </span>
-                <span class="theme-meta">
-                  <span class="theme-name">${escapeHtml(t.name)}${t.badge ? ` <span class="badge ${t.badge === 'پریمیوم' ? 'gold' : ''}">${escapeHtml(t.badge)}</span>` : ''}</span>
-                  <span class="theme-desc">${escapeHtml(t.desc)}</span>
-                </span>
-              </button>`).join('')}
+                    <span class="theme-meta">
+                      <span class="theme-name">${escapeHtml(t.variantName)}${t.variant === 'light' ? ' <span class="badge">روشن</span>' : ' <span class="badge solid">تیره</span>'}</span>
+                      <span class="theme-desc">${escapeHtml(t.desc)}</span>
+                    </span>
+                  </button>`).join('')}
+                </div>
+              </div>`;
+            }).join('')}
           </div>
         </div>
         <div class="card">
@@ -192,13 +206,19 @@ export async function render(root) {
     card.addEventListener('click', () => {
       const id = card.getAttribute('data-theme-id');
       saveTheme(id);
+      const meta = themeById(id);
       root.querySelectorAll('.theme-card').forEach((c) => {
         const on = c.getAttribute('data-theme-id') === id;
         c.classList.toggle('active', on);
         c.setAttribute('aria-checked', String(on));
       });
-      const meta = THEMES.find((t) => t.id === id);
-      toast(`تم «${meta?.name || id}» فعال شد`, 'success');
+      const cur = themeById(getTheme());
+      root.querySelectorAll('.theme-family').forEach((famEl, i) => {
+        const fam = THEME_FAMILIES[i];
+        const tag = famEl.querySelector('.theme-family-active');
+        if (tag && fam) tag.textContent = fam.family === cur.family ? `طرح فعال: ${cur.variantName}` : '';
+      });
+      toast(`${meta.variantName} «${meta.familyName}» فعال شد`, 'success');
     });
   });
 
