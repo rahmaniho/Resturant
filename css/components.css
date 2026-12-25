@@ -1278,19 +1278,25 @@ html.phone-wide .table-toolbar .search-box { min-width: 100%; max-width: none; }
 .month-toggle.off { opacity: 0.45; }
 
 
-/* ---------- تنظیمات تم: پیش‌نمایش واقعی هر تم ---------- */
-.theme-families { display: flex; flex-direction: column; gap: 22px; }
-.theme-family { border-top: 1px dashed var(--border-strong); padding-top: 16px; }
-.theme-family:first-child { border-top: none; padding-top: 0; }
-.theme-family-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.theme-family-name { font-weight: 800; font-size: 13.5px; }
-.theme-family-desc { color: var(--muted); font-size: 11.5px; margin: 6px 0 10px; line-height: 1.8; }
+/* ---------- تنظیمات تم: یک بخش واحد و فشرده با پیش‌نمایش واقعی ---------- */
 .theme-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
 }
 @media (max-width: 1080px) { .theme-grid { grid-template-columns: 1fr; } }
+.theme-grid-flat {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+}
+@media (max-width: 1440px) { .theme-grid-flat { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 1180px) { .theme-grid-flat { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 760px)  { .theme-grid-flat { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } }
+@media (max-width: 460px)  { .theme-grid-flat { grid-template-columns: 1fr; } }
+.theme-grid-flat .theme-preview { height: 96px; padding: 8px; }
+.theme-grid-flat .theme-meta { padding: 8px 10px 10px; }
+.theme-grid-flat .theme-name { font-size: 11.5px; line-height: 1.7; }
+.theme-sub { display: block; color: var(--muted); font-size: 10.5px; margin-top: 2px; }
 .theme-card {
   position: relative;
   display: block;
@@ -1382,4 +1388,3 @@ html.phone-wide .table-toolbar .search-box { min-width: 100%; max-width: none; }
 .tp-input { flex: 1; height: 15px; border-radius: 5px; background: var(--surface-2); border: 1px solid var(--border-strong); box-shadow: inset 0 1px 2px rgba(0,0,0,0.25); }
 .theme-meta { padding: 11px 13px 13px; border-top: 1px solid var(--border); background: var(--surface); }
 .theme-name { font-weight: 800; font-size: 13px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.theme-desc { color: var(--muted); font-size: 11px; margin-top: 4px; line-height: 1.7; }

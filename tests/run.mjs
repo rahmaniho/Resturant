@@ -1549,7 +1549,7 @@ await test('کارتخوان: اسنپ‌شات دستگاه روی فروش + �
   }
 });
 
-await test('DOM: تنظیمات تم — سه تم نمایش داده می‌شود؛ انتخاب فوری اعمال و در LocalStorage ذخیره می‌شود', async () => {
+await test('DOM: تنظیمات تم — هر ده طرح در یک بخش واحد نمایش داده می‌شوند؛ انتخاب فوری اعمال و در LocalStorage ذخیره می‌شود', async () => {
   const { saveTheme, getTheme } = await import('../js/core/settings.js');
   saveTheme('light');
   await app.navigate('settings');
@@ -1559,7 +1559,8 @@ await test('DOM: تنظیمات تم — سه تم نمایش داده می‌ش
   assert.equal(cards.length, 10, 'هر ده طرح تم باید دیده شوند');
   const ids = cards.map((c) => c.getAttribute('data-theme-id'));
   assert.deepEqual(ids, ['light', 'dark', 'skeuomorphism-premium', 'skeuomorphism-premium-dark', '3d-immersive-light', '3d-immersive', 'apple-crystal-glass', 'apple-crystal-glass-dark', 'handcrafted-sketch', 'handcrafted-sketch-dark']);
-  assert.equal(page.querySelectorAll('.theme-family').length, 5, 'پنج خانوادهٔ تم باید دیده شوند');
+  assert.ok(page.querySelector('#theme-grid').classList.contains('theme-grid-flat'), 'تم‌ها باید در یک شبکهٔ تخت و واحد نمایش داده شوند');
+  assert.equal(page.querySelectorAll('.theme-family').length, 0, 'خانواده‌ها دیگر بخش‌های جداگانه ندارند');
   const glass = cards.find((c) => c.getAttribute('data-theme-id') === 'apple-crystal-glass');
   assert.ok(glass.querySelector('.theme-preview[data-theme="apple-crystal-glass"]'), 'پیش‌نمایش کریستال گلس نیست');
   glass.click();
