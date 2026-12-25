@@ -1082,7 +1082,7 @@ await test('دکمهٔ روز/شب فقط بین دو طرح همان خانوا
 
 await test('موتور تم: ذخیره‌سازی مستقل و مهاجرت از تنظیمات قدیمی', async () => {
   const { getTheme, saveTheme, THEMES } = await import('../js/core/settings.js');
-  assert.equal(THEMES.length, 8);
+  assert.equal(THEMES.length, 10);
   const { siblingTheme } = await import('../js/core/settings.js');
   assert.equal(siblingTheme('light'), 'dark');
   assert.equal(siblingTheme('dark'), 'light');
@@ -1092,12 +1092,17 @@ await test('موتور تم: ذخیره‌سازی مستقل و مهاجرت ا
   assert.equal(siblingTheme('3d-immersive-light'), '3d-immersive');
   assert.equal(siblingTheme('handcrafted-sketch'), 'handcrafted-sketch-dark');
   assert.equal(siblingTheme('handcrafted-sketch-dark'), 'handcrafted-sketch');
+  assert.equal(siblingTheme('apple-crystal-glass'), 'apple-crystal-glass-dark');
+  assert.equal(siblingTheme('apple-crystal-glass-dark'), 'apple-crystal-glass');
   saveTheme('3d-immersive');
   assert.equal(getTheme(), '3d-immersive');
   assert.equal(localStorage.getItem('aftab.theme.v1'), '3d-immersive');
   saveTheme('handcrafted-sketch');
   assert.equal(getTheme(), 'handcrafted-sketch');
   assert.equal(localStorage.getItem('aftab.theme.v1'), 'handcrafted-sketch');
+  saveTheme('apple-crystal-glass');
+  assert.equal(getTheme(), 'apple-crystal-glass');
+  assert.equal(localStorage.getItem('aftab.theme.v1'), 'apple-crystal-glass');
   saveTheme('bogus-id');
   assert.equal(getTheme(), 'light', 'شناسهٔ نامعتبر به پیش‌فرض برمی‌گردد');
   saveTheme('light');
@@ -1551,10 +1556,20 @@ await test('DOM: تنظیمات تم — سه تم نمایش داده می‌ش
   const page = document.getElementById('page');
   assert.ok(page.querySelector('#theme-grid'), 'بخش «تنظیمات تم» در صفحه نیست');
   const cards = [...page.querySelectorAll('.theme-card')];
-  assert.equal(cards.length, 8, 'هر هشت طرح تم باید دیده شوند');
+  assert.equal(cards.length, 10, 'هر ده طرح تم باید دیده شوند');
   const ids = cards.map((c) => c.getAttribute('data-theme-id'));
-  assert.deepEqual(ids, ['light', 'dark', 'skeuomorphism-premium', 'skeuomorphism-premium-dark', '3d-immersive-light', '3d-immersive', 'handcrafted-sketch', 'handcrafted-sketch-dark']);
-  assert.equal(page.querySelectorAll('.theme-family').length, 4, 'چهار خانوادهٔ تم باید دیده شوند');
+  assert.deepEqual(ids, ['light', 'dark', 'skeuomorphism-premium', 'skeuomorphism-premium-dark', '3d-immersive-light', '3d-immersive', 'apple-crystal-glass', 'apple-crystal-glass-dark', 'handcrafted-sketch', 'handcrafted-sketch-dark']);
+  assert.equal(page.querySelectorAll('.theme-family').length, 5, 'پنج خانوادهٔ تم باید دیده شوند');
+  const glass = cards.find((c) => c.getAttribute('data-theme-id') === 'apple-crystal-glass');
+  assert.ok(glass.querySelector('.theme-preview[data-theme="apple-crystal-glass"]'), 'پیش‌نمایش کریستال گلس نیست');
+  glass.click();
+  assert.equal(document.documentElement.getAttribute('data-theme'), 'apple-crystal-glass');
+  assert.equal(getTheme(), 'apple-crystal-glass');
+  const glassDark = cards.find((c) => c.getAttribute('data-theme-id') === 'apple-crystal-glass-dark');
+  assert.ok(glassDark.querySelector('.theme-preview[data-theme="apple-crystal-glass-dark"]'), 'پیش‌نمایش Crystal Night نیست');
+  glassDark.click();
+  assert.equal(document.documentElement.getAttribute('data-theme'), 'apple-crystal-glass-dark');
+  glass.click();
   assert.ok(page.querySelector('#theme-settings'), 'کارت مجزای «تنظیمات تم» نیست');
   const premium = cards.find((c) => c.getAttribute('data-theme-id') === 'skeuomorphism-premium');
   assert.ok(premium.querySelector('.theme-preview[data-theme="skeuomorphism-premium"]'), 'پیش‌نمایش تم پریمیوم نیست');

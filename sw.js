@@ -2,7 +2,7 @@
    Service Worker — اجرای آفلاین پس از اولین بارگذاری
    ============================================================ */
 
-const CACHE = 'aftab-cache-v44';
+const CACHE = 'aftab-cache-v45';
 
 const PRECACHE = [
   './',
@@ -15,6 +15,7 @@ const PRECACHE = [
   './css/skeuomorphism.css',
   './css/immersive-3d.css',
   './css/handcrafted-sketch.css',
+  './css/apple-crystal-glass.css',
   './fonts/XzBz-Regular.ttf',
   './js/app.js',
   './js/core/utils.js',
