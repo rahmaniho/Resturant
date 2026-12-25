@@ -1,0 +1,760 @@
+/* ============================================================
+   MIZINO — Handcrafted Sketch («دست‌نویس و اسکچ»)
+   دفتر مدیریت رستوران دست‌ساز: کاغذ، مدادرنگی، نوار چسب و یادداشت‌های هنری
+   شناسه‌ها: handcrafted-sketch (طرح روشن — «دفتر طراحی» | Default Mode)
+             handcrafted-sketch-dark (طرح تیره — «دفتر شب‌نگار»)
+   یادداشت فنی: تایپوگرافی اصلی و اعداد مالی = Vazirmatn (محلی)
+                 تایپوگرافی دست‌نویس = XzBz (MIT، محلی) — فقط برای
+                 عنوان‌های تزئینی، برچسب‌های کوچک و یادداشت‌ها
+   نکته: فقط لایهٔ نمایش؛ داده و منطق دست‌نخورده‌اند.
+   ============================================================ */
+
+@font-face {
+  font-family: 'XzBz';
+  src: url('../fonts/XzBz-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* ============ طرح روشن — «دفتر طراحی» (Paper Cream) ============ */
+[data-theme='handcrafted-sketch'] {
+  --paper-cream: #F4EBDD;
+  --paper-warm: #FFF9EE;
+  --paper-vintage: #E8D8BF;
+  --ink: #292724;
+  --pencil-gray: #77736D;
+  --sketch-brown: #8D7965;
+  --pencil-blue: #478CCB;
+  --pencil-green: #6DA56B;
+  --marker-yellow: #F2C75C;
+  --marker-orange: #E99B54;
+  --sketch-red: #D66F61;
+  --pencil-purple: #9581C8;
+  --leather: #554235;
+
+  --bg: var(--paper-cream);
+  --bg-soft: #EDE0CE;
+  --surface: var(--paper-warm);
+  --surface-2: #FAF1E2;
+  --text: var(--ink);
+  --text-soft: #4E4A44;
+  --muted: var(--pencil-gray);
+  --border: #CBB89E;
+  --border-strong: var(--sketch-brown);
+  --border-soft: #E3D5BE;
+  --hover: #F3E7D2;
+
+  --sidebar-bg: #554235;
+  --sidebar-text: #F6EDDF;
+  --sidebar-muted: #CBB89E;
+  --sidebar-active: rgba(242, 199, 92, 0.28);
+  --sidebar-hover: rgba(255, 249, 238, 0.08);
+
+  --gold-600: #B8860B;
+  --gold-500: var(--pencil-blue);   /* نوارها/نمودار فروش: آبی مدادی */
+  --gold-400: #6FA8DC;
+  --gold-100: #E9EEF4;
+  --gold-text: #2F628F;
+  --cream-100: #FAF1E2;
+  --cream-200: #EFE3CE;
+
+  --green-800: #554235;   /* چیپ‌های فعال: قهوه‌ای چرم */
+  --green-700: var(--pencil-green); /* خط سود خالص: سبز مدادی */
+  --green-100: #EAF0E6;
+
+  --success: #55854F;
+  --success-soft: #E7EDDE;
+  --warning: #A66A12;
+  --warning-soft: #F7ECD2;
+  --danger: #C05A4C;
+  --danger-soft: #F6E1DC;
+  --info: #3F6FA0;
+  --info-soft: #E5EDF3;
+
+  --overlay: rgba(41, 39, 36, 0.45);
+  --chart-grid: rgba(141, 121, 101, 0.25);
+  --chart-text: #5B5751;
+
+  --radius-sm: 12px;
+  --radius: 16px;
+  --radius-lg: 20px;
+
+  --shadow-sm: 0 1px 2px rgba(41,39,36,0.10), 0 3px 7px rgba(41,39,36,0.12);
+  --shadow:    0 2px 3px rgba(41,39,36,0.12), 0 8px 18px rgba(41,39,36,0.16), 0 1.5px 0 rgba(141,121,101,0.35);
+  --shadow-lg: 0 6px 10px rgba(41,39,36,0.18), 0 22px 44px rgba(41,39,36,0.22), 0 2px 0 rgba(141,121,101,0.4);
+
+  --grad-panel: linear-gradient(168deg, #FFFDF6 0%, #FFF9EE 55%, #F7EDDC 100%);
+  --grad-gold: linear-gradient(160deg, #F6D878 0%, #F2C75C 45%, #D9A93E 100%);
+  --grad-green: linear-gradient(160deg, #6DA56B 0%, #55854F 100%);
+  --grad-leather: linear-gradient(165deg, #635040 0%, #554235 55%, #443325 100%);
+
+  /* قاب مدادی: گوشه‌های کمی نامتقارن */
+  --sketch-radius: 16px 20px 14px 22px / 20px 15px 21px 14px;
+  --sketch-radius-sm: 12px 16px 11px 17px / 15px 12px 16px 12px;
+
+  --body-bg:
+    radial-gradient(900px 500px at 88% -8%, rgba(233,155,84,0.14), transparent 55%),
+    radial-gradient(1000px 620px at -10% 12%, rgba(149,129,200,0.12), transparent 55%),
+    radial-gradient(1100px 700px at 55% 118%, rgba(71,140,203,0.10), transparent 60%),
+    repeating-linear-gradient(0deg, transparent 0 34px, rgba(141,121,101,0.10) 34px 35px),
+    linear-gradient(170deg, #F8EFE0 0%, #F4EBDD 45%, #ECE0CD 100%);
+
+  --noise: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.72' numOctaves='2' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/></filter><rect width='220' height='220' filter='url(%23n)' opacity='0.05'/></svg>");
+
+  color-scheme: light;
+}
+
+/* ============ طرح تیره — «دفتر شب‌نگار» ============ */
+[data-theme='handcrafted-sketch-dark'] {
+  --paper-cream: #221F1B;
+  --paper-warm: #2E2A25;
+  --paper-vintage: #2A2620;
+  --ink: #EDE4D3;
+  --pencil-gray: #A89F8F;
+  --sketch-brown: #6E6252;
+  --pencil-blue: #7FB2E5;
+  --pencil-green: #93C092;
+  --marker-yellow: #F2C75C;
+  --marker-orange: #EFAF7C;
+  --sketch-red: #E08B7E;
+  --pencil-purple: #B3A6DE;
+  --leather: #1B1713;
+
+  --bg: var(--paper-cream);
+  --bg-soft: #1C1915;
+  --surface: #2E2A25;
+  --surface-2: #332F28;
+  --text: var(--ink);
+  --text-soft: #D8CDBB;
+  --muted: #A89F8F;
+  --border: #4A4237;
+  --border-strong: #6E6252;
+  --border-soft: #39332A;
+  --hover: #35302A;
+
+  --sidebar-bg: #1B1713;
+  --sidebar-text: #EDE4D3;
+  --sidebar-muted: #8F867A;
+  --sidebar-active: rgba(242, 199, 92, 0.24);
+  --sidebar-hover: rgba(237, 228, 211, 0.06);
+
+  --gold-600: #D9A93E;
+  --gold-500: var(--pencil-blue);
+  --gold-400: #A9CDF0;
+  --gold-100: #1E2A33;
+  --gold-text: #9CC6EC;
+  --cream-100: #332F28;
+  --cream-200: #2A2620;
+
+  --green-800: #3A2F24;
+  --green-700: var(--pencil-green);
+  --green-100: #242A21;
+
+  --success: #93C092;
+  --success-soft: #22301F;
+  --warning: #F2C75C;
+  --warning-soft: #33290F;
+  --danger: #E08B7E;
+  --danger-soft: #33201D;
+  --info: #7FB2E5;
+  --info-soft: #1D2831;
+
+  --overlay: rgba(10, 8, 6, 0.68);
+  --chart-grid: rgba(237, 228, 211, 0.12);
+  --chart-text: #C9BFA9;
+
+  --radius-sm: 12px;
+  --radius: 16px;
+  --radius-lg: 20px;
+
+  --shadow-sm: 0 1px 2px rgba(0,0,0,0.4), 0 4px 9px rgba(0,0,0,0.4);
+  --shadow:    0 2px 4px rgba(0,0,0,0.45), 0 10px 22px rgba(0,0,0,0.5), 0 1.5px 0 rgba(110,98,82,0.5);
+  --shadow-lg: 0 8px 14px rgba(0,0,0,0.55), 0 28px 56px rgba(0,0,0,0.65), 0 2px 0 rgba(110,98,82,0.55);
+
+  --grad-panel: linear-gradient(168deg, #342F27 0%, #2E2A25 55%, #26211C 100%);
+  --grad-gold: linear-gradient(160deg, #F6D878 0%, #F2C75C 45%, #B8860B 100%);
+  --grad-green: linear-gradient(160deg, #93C092 0%, #55854F 100%);
+  --grad-leather: linear-gradient(165deg, #241E19 0%, #1B1713 55%, #120F0C 100%);
+
+  --sketch-radius: 16px 20px 14px 22px / 20px 15px 21px 14px;
+  --sketch-radius-sm: 12px 16px 11px 17px / 15px 12px 16px 12px;
+
+  --body-bg:
+    radial-gradient(900px 500px at 88% -8%, rgba(233,155,84,0.10), transparent 55%),
+    radial-gradient(1000px 620px at -10% 12%, rgba(149,129,200,0.10), transparent 55%),
+    radial-gradient(1100px 700px at 55% 118%, rgba(127,178,229,0.07), transparent 60%),
+    repeating-linear-gradient(0deg, transparent 0 34px, rgba(237,228,211,0.05) 34px 35px),
+    linear-gradient(170deg, #28241F 0%, #221F1B 45%, #191612 100%);
+
+  --noise: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.72' numOctaves='2' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/></filter><rect width='220' height='220' filter='url(%23n)' opacity='0.07'/></svg>");
+
+  color-scheme: dark;
+}
+
+/* ============ Level 0 — پس‌زمینهٔ کاغذ طراحی ============ */
+[data-theme^='handcrafted-sketch'] body {
+  background: var(--noise), var(--body-bg);
+  background-attachment: fixed;
+}
+
+/* تایپوگرافی دست‌نویس — فقط عنوان‌های تزئینی و برچسب‌های کوچک */
+[data-theme^='handcrafted-sketch'] .section-head h2,
+[data-theme^='handcrafted-sketch'] .nav-group-label,
+[data-theme^='handcrafted-sketch'] .kpi-sub,
+[data-theme^='handcrafted-sketch'] .empty-state h4,
+[data-theme^='handcrafted-sketch'] .brand-sub {
+  font-family: 'XzBz', 'Vazirmatn', Tahoma, sans-serif;
+  letter-spacing: 0.2px;
+}
+[data-theme^='handcrafted-sketch'] .section-head h2 {
+  display: inline-block;
+  padding-bottom: 12px;
+  background:
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 8' width='100%25' height='8' preserveAspectRatio='none'><path d='M2 5.2c18-3.4 34 2.4 52-1.2 16-3.2 30 1.8 48-1.6 15-2.8 28 2.2 44-1.4 17-3.4 34 1.6 52-1.4' fill='none' stroke='%23478CCB' stroke-width='2.3' stroke-linecap='round' opacity='0.85'/></svg>")
+    left bottom / 100% 8px no-repeat;
+}
+[data-theme='handcrafted-sketch-dark'] .section-head h2 {
+  background:
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 8' width='100%25' height='8' preserveAspectRatio='none'><path d='M2 5.2c18-3.4 34 2.4 52-1.2 16-3.2 30 1.8 48-1.6 15-2.8 28 2.2 44-1.4 17-3.4 34 1.6 52-1.4' fill='none' stroke='%237FB2E5' stroke-width='2.3' stroke-linecap='round' opacity='0.9'/></svg>")
+    left bottom / 100% 8px no-repeat;
+}
+
+/* ============ سایدبار — ورق چرمِ دفتر ============ */
+[data-theme^='handcrafted-sketch'] #sidebar {
+  background:
+    var(--noise),
+    radial-gradient(700px 340px at 50% -80px, rgba(242,199,92,0.14), transparent 62%),
+    var(--grad-leather);
+  border-left: 2px solid #3B2D24;
+  box-shadow: inset -1px 0 0 rgba(255,249,238,0.07);
+}
+[data-theme^='handcrafted-sketch'] .brand { border-bottom: 1px dashed rgba(255,249,238,0.22); }
+[data-theme^='handcrafted-sketch'] .brand-logo {
+  border-radius: var(--sketch-radius-sm);
+  border: 2px solid rgba(255,249,238,0.25);
+  box-shadow: 0 4px 10px rgba(0,0,0,0.4), 0 0 0 1px rgba(0,0,0,0.25);
+}
+[data-theme^='handcrafted-sketch'] .brand-title { color: #FFF9EE; }
+[data-theme^='handcrafted-sketch'] .brand-sub { color: var(--marker-yellow); }
+
+[data-theme^='handcrafted-sketch'] .nav-group-label {
+  color: var(--marker-yellow);
+  font-size: 13px;
+  letter-spacing: 0.4px;
+  font-weight: 400;
+  opacity: 0.95;
+  border-bottom: 1px dashed rgba(255,249,238,0.22);
+  margin: 10px 10px 6px;
+  padding-bottom: 5px;
+}
+
+[data-theme^='handcrafted-sketch'] .nav-item {
+  border-radius: var(--sketch-radius-sm);
+  color: #EBDFCC;
+  border: 1.5px solid transparent;
+  margin-bottom: 5px;
+  padding: 10px 12px;
+  transition: background 0.15s ease, transform 0.12s ease;
+}
+[data-theme^='handcrafted-sketch'] .nav-item:hover {
+  background: rgba(255,249,238,0.08);
+  transform: translateX(-2px);
+  color: #FFFDF6;
+}
+/* حالت انتخاب‌شده: برچسب زرد چسبیده */
+[data-theme^='handcrafted-sketch'] .nav-item.active {
+  background: linear-gradient(172deg, #F6D878 0%, #F2C75C 60%, #E5B448 100%);
+  color: #3A2F12;
+  border-color: #B98A1E;
+  font-weight: 800;
+  transform: rotate(-0.6deg);
+  box-shadow: 0 4px 9px rgba(0,0,0,0.4), 0 1px 0 rgba(255,255,255,0.5) inset;
+}
+[data-theme^='handcrafted-sketch'] .nav-icon { color: #D8C7AC; }
+[data-theme^='handcrafted-sketch'] .nav-item:hover .nav-icon { color: #FFF9EE; }
+[data-theme^='handcrafted-sketch'] .nav-item.active .nav-icon { color: #4A3A08; }
+[data-theme^='handcrafted-sketch'] .sidebar-foot { border-top: 1px dashed rgba(255,249,238,0.22); color: #CBB89E; }
+
+/* ============ نوار بالا — سربرگ دفتر ============ */
+[data-theme^='handcrafted-sketch'] #topbar {
+  background:
+    var(--noise),
+    linear-gradient(180deg, #FFFDF6 0%, #F8EFDD 100%);
+  border-bottom: 2px solid var(--sketch-brown);
+  box-shadow: 0 2px 0 rgba(141,121,101,0.35);
+}
+[data-theme='handcrafted-sketch-dark'] #topbar {
+  background: var(--noise), linear-gradient(180deg, #2F2B25 0%, #26221D 100%);
+}
+[data-theme^='handcrafted-sketch'] .topbar-title { color: var(--text); font-weight: 800; }
+[data-theme^='handcrafted-sketch'] .topbar-date {
+  background: var(--paper-warm, #FFF9EE);
+  background: var(--surface-2);
+  border: 1.5px solid var(--sketch-brown);
+  color: var(--text-soft);
+  border-radius: var(--sketch-radius-sm);
+  font-weight: 600;
+}
+[data-theme^='handcrafted-sketch'] .topbar-backup {
+  background: var(--surface-2);
+  border: 1.5px solid var(--sketch-brown);
+  color: var(--text-soft);
+  border-radius: var(--sketch-radius-sm);
+}
+
+/* ============ آیکون‌های مدادی — با لرزش ترسیمی SVG ============ */
+[data-theme^='handcrafted-sketch'] .nav-icon,
+[data-theme^='handcrafted-sketch'] .kpi-label svg,
+[data-theme^='handcrafted-sketch'] .card-title svg {
+  filter: url(#mz-sketch);
+}
+[data-theme^='handcrafted-sketch'] .card-title svg,
+[data-theme^='handcrafted-sketch'] .kpi-label svg { color: var(--pencil-blue); }
+
+/* ============ کارت‌ها — برگه‌های چسبانده روی دفتر ============ */
+[data-theme^='handcrafted-sketch'] .card {
+  background: var(--grad-panel);
+  border: 2px solid var(--sketch-brown);
+  border-radius: var(--sketch-radius);
+  box-shadow: var(--shadow);
+  position: relative;
+}
+/* نوار چسب کاغذی روی بالای کارت */
+[data-theme^='handcrafted-sketch'] .card::before {
+  content: '';
+  position: absolute;
+  top: -11px;
+  left: 50%;
+  width: 96px;
+  height: 21px;
+  transform: translateX(-50%) rotate(-1.3deg);
+  background:
+    repeating-linear-gradient(-45deg, rgba(255,255,255,0.25) 0 6px, transparent 6px 12px),
+    linear-gradient(180deg, rgba(242,199,92,0.85), rgba(242,199,92,0.55));
+  border: 1px solid rgba(141,121,101,0.5);
+  border-radius: 3px;
+  box-shadow: 0 2px 3px rgba(41,39,36,0.25);
+  pointer-events: none;
+  z-index: 1;
+}
+[data-theme='handcrafted-sketch-dark'] .card::before {
+  background:
+    repeating-linear-gradient(-45deg, rgba(255,255,255,0.15) 0 6px, transparent 6px 12px),
+    linear-gradient(180deg, rgba(242,199,92,0.75), rgba(242,199,92,0.4));
+}
+[data-theme^='handcrafted-sketch'] .card-title,
+[data-theme^='handcrafted-sketch'] .kpi-label {
+  color: var(--text-soft);
+  letter-spacing: 0.2px;
+}
+
+/* کارت‌های شاخص مالی — کاغذهای رنگی */
+[data-theme^='handcrafted-sketch'] .kpi {
+  background: var(--grad-panel);
+  border: 2px solid var(--sketch-brown);
+  border-radius: var(--sketch-radius);
+  box-shadow: var(--shadow);
+  position: relative;
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+[data-theme^='handcrafted-sketch'] .kpi:nth-child(odd)  { transform: rotate(-0.35deg); }
+[data-theme^='handcrafted-sketch'] .kpi:nth-child(even) { transform: rotate(0.3deg); }
+[data-theme^='handcrafted-sketch'] .kpi:hover { transform: rotate(0deg) translateY(-2px); box-shadow: var(--shadow-lg); }
+[data-theme^='handcrafted-sketch'] .kpi::after {
+  width: 6px;
+  background: var(--pencil-blue);
+  opacity: 0.85;
+}
+[data-theme^='handcrafted-sketch'] .kpi:nth-child(2)::after { background: var(--pencil-green); }
+[data-theme^='handcrafted-sketch'] .kpi:nth-child(3)::after { background: var(--marker-orange); }
+[data-theme^='handcrafted-sketch'] .kpi:nth-child(4)::after { background: var(--sketch-red); }
+[data-theme^='handcrafted-sketch'] .kpi:nth-child(5)::after { background: var(--pencil-purple); }
+[data-theme^='handcrafted-sketch'] .kpi-value {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.2px;
+}
+[data-theme^='handcrafted-sketch'] .kpi.good .kpi-value { color: #3F6B3C; }
+[data-theme^='handcrafted-sketch'] .kpi.bad .kpi-value  { color: var(--sketch-red); }
+[data-theme^='handcrafted-sketch'] .kpi.gold .kpi-value { color: #2F628F; }
+[data-theme='handcrafted-sketch-dark'] .kpi.good .kpi-value { color: var(--pencil-green); }
+[data-theme='handcrafted-sketch-dark'] .kpi.gold .kpi-value { color: var(--gold-text); }
+[data-theme^='handcrafted-sketch'] .kpi-label svg { width: 22px; height: 22px; color: var(--leather); }
+[data-theme='handcrafted-sketch-dark'] .kpi-label svg { color: #D8C7AC; }
+[data-theme^='handcrafted-sketch'] .kpi-sub { color: var(--muted); font-size: 12.5px; }
+
+/* ============ دکمه‌ها — برچسب‌های دفتر ============ */
+/* Secondary: کاغذی با خط مدادی */
+[data-theme^='handcrafted-sketch'] .btn {
+  background: var(--grad-panel);
+  border: 2px solid var(--sketch-brown);
+  border-radius: var(--sketch-radius-sm);
+  color: var(--text);
+  font-weight: 700;
+  box-shadow: 0 2px 0 rgba(141,121,101,0.5), 0 4px 8px rgba(41,39,36,0.12);
+  transition: transform 0.12s ease, box-shadow 0.12s ease, background 0.12s ease;
+}
+[data-theme^='handcrafted-sketch'] .btn:hover { transform: translate(-1px, -1px); background: #FFFDF6; box-shadow: 0 3px 0 rgba(141,121,101,0.5), 0 7px 14px rgba(41,39,36,0.18); }
+[data-theme='handcrafted-sketch-dark'] .btn:hover { background: #3E3931; }
+[data-theme^='handcrafted-sketch'] .btn:active,
+[data-theme^='handcrafted-sketch'] .btn.is-pressed { transform: translateY(2px); box-shadow: 0 1px 0 rgba(141,121,101,0.5); }
+[data-theme^='handcrafted-sketch'] .btn:disabled { opacity: 0.45; transform: none; box-shadow: none; }
+
+/* Primary: ماژیک زرد با متن جوهری */
+[data-theme^='handcrafted-sketch'] .btn-primary {
+  background: linear-gradient(172deg, #F8D67C 0%, #F2C75C 55%, #DFA93F 100%);
+  border: 2px solid #B98A1E;
+  color: #3A2F12;
+  text-shadow: 0 1px 0 rgba(255,255,255,0.5);
+  box-shadow: 0 3px 0 #B98A1E, 0 6px 12px rgba(41,39,36,0.22);
+}
+[data-theme^='handcrafted-sketch'] .btn-primary:hover { filter: brightness(1.05); transform: translate(-1px, -1px); box-shadow: 0 4px 0 #B98A1E, 0 9px 16px rgba(41,39,36,0.25); }
+[data-theme^='handcrafted-sketch'] .btn-primary:active { transform: translateY(3px); box-shadow: 0 1px 0 #B98A1E; }
+
+/* Elevated Action: آبی مدادی — اکشن نهایی (ثبت فروش/پرداخت) */
+[data-theme^='handcrafted-sketch'] .btn-gold {
+  background: linear-gradient(172deg, #5E9BD6 0%, #478CCB 55%, #356B9C 100%);
+  border: 2px solid #274E6E;
+  color: #FFFDF6;
+  text-shadow: 0 1px 1px rgba(23,45,64,0.6);
+  box-shadow: 0 3px 0 #274E6E, 0 6px 14px rgba(47,98,143,0.35);
+}
+[data-theme^='handcrafted-sketch'] .btn-gold:hover { filter: brightness(1.08); transform: translate(-1px, -1px); }
+[data-theme^='handcrafted-sketch'] .btn-gold:active { transform: translateY(3px); box-shadow: 0 1px 0 #274E6E; }
+
+/* دکمهٔ خطر مدادی */
+[data-theme^='handcrafted-sketch'] .btn-danger-outline {
+  border-color: var(--sketch-red);
+  color: #A94435;
+  background: #FBEAE6;
+}
+[data-theme='handcrafted-sketch-dark'] .btn-danger-outline { color: var(--sketch-red); background: #33201D; }
+[data-theme^='handcrafted-sketch'] .btn-danger-outline:hover { background: #F7DCD6; }
+[data-theme='handcrafted-sketch-dark'] .btn-danger-outline:hover { background: #3D2521; }
+
+/* Outline = Secondary کاغذی */
+[data-theme^='handcrafted-sketch'] .btn-outline {
+  background: transparent;
+  border: 2px solid var(--sketch-brown);
+  color: var(--text-soft);
+  box-shadow: none;
+}
+[data-theme^='handcrafted-sketch'] .btn-outline:hover { background: var(--hover); }
+[data-theme^='handcrafted-sketch'] .btn-ghost { border-color: transparent; box-shadow: none; color: var(--text-soft); background: transparent; }
+[data-theme^='handcrafted-sketch'] .btn-ghost:hover { background: var(--hover); }
+
+[data-theme^='handcrafted-sketch'] .btn:focus-visible,
+[data-theme^='handcrafted-sketch'] .input:focus-visible,
+[data-theme^='handcrafted-sketch'] .select:focus-visible,
+[data-theme^='handcrafted-sketch'] .textarea:focus-visible {
+  outline: 2.5px solid var(--pencil-blue);
+  outline-offset: 2px;
+}
+
+/* ============ فرم‌ها — برگهٔ ثبت اطلاعات دفتر ============ */
+[data-theme^='handcrafted-sketch'] .input,
+[data-theme^='handcrafted-sketch'] .select,
+[data-theme^='handcrafted-sketch'] .textarea {
+  background: #FFFDF6;
+  border: 2px solid var(--sketch-brown);
+  border-radius: var(--sketch-radius-sm);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: inset 0 2px 3px rgba(41,39,36,0.08);
+}
+[data-theme='handcrafted-sketch-dark'] .input,
+[data-theme='handcrafted-sketch-dark'] .select,
+[data-theme='handcrafted-sketch-dark'] .textarea {
+  background: #332F28;
+  box-shadow: inset 0 2px 4px rgba(0,0,0,0.35);
+}
+[data-theme^='handcrafted-sketch'] .input:focus,
+[data-theme^='handcrafted-sketch'] .select:focus,
+[data-theme^='handcrafted-sketch'] .textarea:focus {
+  border-color: var(--pencil-blue);
+  background: #FFFFFF;
+  box-shadow: inset 0 1px 2px rgba(41,39,36,0.08), 0 0 0 3px rgba(71,140,203,0.3);
+  outline: none;
+}
+[data-theme='handcrafted-sketch-dark'] .input:focus,
+[data-theme='handcrafted-sketch-dark'] .select:focus,
+[data-theme='handcrafted-sketch-dark'] .textarea:focus {
+  background: #3A352D;
+  box-shadow: inset 0 1px 3px rgba(0,0,0,0.4), 0 0 0 3px rgba(127,178,229,0.3);
+}
+[data-theme^='handcrafted-sketch'] .input::placeholder,
+[data-theme^='handcrafted-sketch'] .textarea::placeholder,
+[data-theme^='handcrafted-sketch'] .select option { color: var(--pencil-gray); }
+[data-theme^='handcrafted-sketch'] .field label { color: var(--text-soft); font-weight: 700; }
+[data-theme^='handcrafted-sketch'] .field .hint { color: var(--muted); }
+[data-theme^='handcrafted-sketch'] .checkbox-row input { accent-color: var(--pencil-blue); }
+[data-theme^='handcrafted-sketch'] input[type='checkbox'],
+[data-theme^='handcrafted-sketch'] input[type='radio'] { accent-color: var(--pencil-blue); }
+
+/* ============ جداول — دفتر حسابداری ============ */
+[data-theme^='handcrafted-sketch'] .table-wrap {
+  background: var(--grad-panel);
+  border: 2px solid var(--sketch-brown);
+  border-radius: var(--sketch-radius);
+  box-shadow: var(--shadow);
+}
+[data-theme^='handcrafted-sketch'] table.data th {
+  background: linear-gradient(180deg, #EFE3CE, #E7D8BE);
+  color: #4A4034;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+  border-bottom: 2px solid var(--sketch-brown);
+}
+[data-theme='handcrafted-sketch-dark'] table.data th {
+  background: linear-gradient(180deg, #3B352C, #322D26);
+  color: #E3D8C6;
+}
+[data-theme^='handcrafted-sketch'] table.data td { border-bottom: 1px dashed rgba(141,121,101,0.45); color: var(--text-soft); }
+[data-theme^='handcrafted-sketch'] table.data tbody tr:nth-child(even) td { background: rgba(233,216,191,0.28); }
+[data-theme='handcrafted-sketch-dark'] table.data tbody tr:nth-child(even) td { background: rgba(237,228,211,0.04); }
+[data-theme^='handcrafted-sketch'] table.data tbody tr:hover td { background: rgba(242,199,92,0.30); }
+[data-theme^='handcrafted-sketch'] table.data tbody tr.selected td { background: rgba(242,199,92,0.42); }
+[data-theme^='handcrafted-sketch'] table.data .num,
+[data-theme^='handcrafted-sketch'] .mono-num { font-variant-numeric: tabular-nums; }
+
+/* ============ چیپ‌ها، badgeها، تب‌ها ============ */
+[data-theme^='handcrafted-sketch'] .chip,
+[data-theme^='handcrafted-sketch'] .cust-chip {
+  background: var(--surface-2);
+  border: 1.5px solid var(--sketch-brown);
+  color: var(--text-soft);
+  border-radius: 999px;
+}
+[data-theme^='handcrafted-sketch'] .chip.active {
+  background: var(--leather);
+  border-color: #3B2D24;
+  color: #FFF9EE;
+  box-shadow: 0 2px 0 rgba(0,0,0,0.3);
+}
+[data-theme^='handcrafted-sketch'] .badge {
+  border: 1.5px solid var(--sketch-brown);
+  background: var(--surface-2);
+  color: var(--text-soft);
+  transform: rotate(-0.7deg);
+  display: inline-flex;
+}
+[data-theme^='handcrafted-sketch'] .badge.gold  { background: #F7E3AC; border-color: #C9A23F; color: #6B4E0C; }
+[data-theme^='handcrafted-sketch'] .badge.green { background: #DDE8D2; border-color: #6DA56B; color: #3F5A38; }
+[data-theme^='handcrafted-sketch'] .badge.red   { background: #F6DCD6; border-color: #D66F61; color: #7A3A2E; }
+[data-theme^='handcrafted-sketch'] .badge.blue  { background: #DCE9F4; border-color: #478CCB; color: #2F5578; }
+[data-theme^='handcrafted-sketch'] .badge.warn  { background: #F7E3AC; border-color: #D9A93E; color: #6B4E0C; }
+[data-theme='handcrafted-sketch-dark'] .badge        { color: #D8CDBB; }
+[data-theme='handcrafted-sketch-dark'] .badge.gold,
+[data-theme='handcrafted-sketch-dark'] .badge.warn  { background: #3A2F14; border-color: #D9A93E; color: #F2C75C; }
+[data-theme='handcrafted-sketch-dark'] .badge.green { background: #22301F; border-color: #6DA56B; color: #A8D49E; }
+[data-theme='handcrafted-sketch-dark'] .badge.red   { background: #33201D; border-color: #D66F61; color: #F0A294; }
+[data-theme='handcrafted-sketch-dark'] .badge.blue  { background: #1D2831; border-color: #478CCB; color: #9CC6EC; }
+
+[data-theme^='handcrafted-sketch'] .tabs { border-bottom: 2px dashed rgba(141,121,101,0.5); gap: 10px; }
+[data-theme^='handcrafted-sketch'] .tab { background: transparent; color: var(--muted); border: 1.5px solid transparent; border-radius: var(--sketch-radius-sm) var(--sketch-radius-sm) 0 0; }
+[data-theme^='handcrafted-sketch'] .tab:hover { color: var(--text); background: var(--hover); }
+[data-theme^='handcrafted-sketch'] .tab.active {
+  background: var(--paper-warm);
+  background: var(--surface);
+  border-color: var(--sketch-brown);
+  border-bottom-color: var(--surface);
+  color: var(--pencil-blue);
+  font-weight: 800;
+  box-shadow: 0 -2px 6px rgba(41,39,36,0.08);
+}
+
+/* ============ مودال — برگه‌ای روی میز ============ */
+[data-theme^='handcrafted-sketch'] .modal-backdrop { background: var(--overlay); }
+[data-theme^='handcrafted-sketch'] .modal {
+  background: var(--grad-panel);
+  border: 2px solid var(--sketch-brown);
+  border-radius: var(--sketch-radius);
+  box-shadow: var(--shadow-lg);
+}
+[data-theme^='handcrafted-sketch'] .modal-head {
+  border-bottom: 1px dashed rgba(141,121,101,0.6);
+  border-radius: var(--sketch-radius) var(--sketch-radius) 0 0;
+  background: transparent;
+}
+[data-theme^='handcrafted-sketch'] .modal-head h3 { color: var(--text); font-weight: 800; }
+[data-theme^='handcrafted-sketch'] .modal-close {
+  background: var(--surface-2);
+  border: 1.5px solid var(--sketch-brown);
+  color: var(--text-soft);
+  border-radius: var(--sketch-radius-sm);
+}
+[data-theme^='handcrafted-sketch'] .modal-close:hover { color: var(--sketch-red); border-color: var(--sketch-red); }
+[data-theme^='handcrafted-sketch'] .modal-foot {
+  border-top: 1px dashed rgba(141,121,101,0.6);
+  background: transparent;
+  border-radius: 0 0 var(--sketch-radius) var(--sketch-radius);
+}
+
+/* ============ Toast — یادداشت چسبان ============ */
+[data-theme^='handcrafted-sketch'] .toast {
+  background: #FFF9D6;
+  border: 1.5px solid #C9A23F;
+  border-right: 5px solid var(--marker-orange);
+  color: #4A3A08;
+  border-radius: var(--sketch-radius-sm);
+  transform: rotate(-0.5deg);
+  box-shadow: 3px 4px 0 rgba(41,39,36,0.18), 0 10px 22px rgba(41,39,36,0.22);
+}
+[data-theme^='handcrafted-sketch'] .toast.success { background: #E9F3DC; border-color: #6DA56B; border-right-color: var(--pencil-green); color: #2F4A28; }
+[data-theme^='handcrafted-sketch'] .toast.error   { background: #F8E0DA; border-color: #D66F61; border-right-color: var(--sketch-red); color: #6E2F24; }
+[data-theme^='handcrafted-sketch'] .toast.warn    { background: #FFF3C9; border-color: #D9A93E; border-right-color: var(--marker-yellow); color: #5A4808; }
+[data-theme^='handcrafted-sketch'] .toast.info    { background: #E2ECF5; border-color: #478CCB; border-right-color: var(--pencil-blue); color: #24425C; }
+
+/* ============ هشدارها — یادداشت‌های چسبان رنگی ============ */
+[data-theme^='handcrafted-sketch'] .alert {
+  border: 1.5px solid var(--sketch-brown);
+  border-radius: var(--sketch-radius-sm);
+  box-shadow: 2px 3px 0 rgba(141,121,101,0.35);
+}
+[data-theme^='handcrafted-sketch'] .alert.info    { background: #E2ECF5; color: #24425C; }
+[data-theme^='handcrafted-sketch'] .alert.warn    { background: #FFF3C9; color: #5A4808; }
+[data-theme^='handcrafted-sketch'] .alert.danger  { background: #F8E0DA; color: #6E2F24; }
+[data-theme^='handcrafted-sketch'] .alert.success { background: #E9F3DC; color: #2F4A28; }
+[data-theme='handcrafted-sketch-dark'] .alert.info    { background: #1D2831; color: #9CC6EC; }
+[data-theme='handcrafted-sketch-dark'] .alert.warn    { background: #33290F; color: #F2C75C; }
+[data-theme='handcrafted-sketch-dark'] .alert.danger  { background: #33201D; color: #F0A294; }
+[data-theme='handcrafted-sketch-dark'] .alert.success { background: #22301F; color: #A8D49E; }
+
+/* ============ حالت خالی — برگهٔ سفارشِ خالی ============ */
+[data-theme^='handcrafted-sketch'] .empty-state {
+  border: 2px dashed var(--sketch-brown);
+  border-radius: var(--sketch-radius);
+  background: var(--surface-2);
+}
+[data-theme^='handcrafted-sketch'] .es-icon {
+  border: 2px solid var(--sketch-brown);
+  background: var(--paper-warm);
+  border-radius: 50% 46% 54% 48% / 48% 54% 46% 52%;
+  color: var(--pencil-blue);
+}
+[data-theme='handcrafted-sketch-dark'] .es-icon { background: #332F28; }
+[data-theme^='handcrafted-sketch'] .skel { border-radius: var(--sketch-radius-sm); background: linear-gradient(100deg, #EFE3CE 20%, #F8EFDD 45%, #EFE3CE 70%); }
+[data-theme='handcrafted-sketch-dark'] .skel { background: linear-gradient(100deg, #2A2620 20%, #363128 45%, #2A2620 70%); }
+
+/* ============ فروش — برگهٔ سفارش ============ */
+[data-theme^='handcrafted-sketch'] .food-card {
+  background: var(--grad-panel);
+  border: 2px solid var(--sketch-brown);
+  border-radius: var(--sketch-radius-sm);
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+[data-theme^='handcrafted-sketch'] .food-card:hover { transform: translateY(-2px) rotate(-0.4deg); box-shadow: var(--shadow); border-color: var(--pencil-blue); }
+[data-theme^='handcrafted-sketch'] .food-card:active { transform: translateY(0); }
+[data-theme^='handcrafted-sketch'] .food-card .fc-name { color: var(--text); }
+[data-theme^='handcrafted-sketch'] .food-card .fc-price { color: #2F628F; font-weight: 800; font-variant-numeric: tabular-nums; }
+[data-theme='handcrafted-sketch-dark'] .food-card .fc-price { color: var(--gold-text); }
+[data-theme^='handcrafted-sketch'] .food-card img { border: 1.5px solid var(--sketch-brown); border-radius: var(--sketch-radius-sm); }
+
+[data-theme^='handcrafted-sketch'] .cart-panel {
+  background: var(--grad-panel);
+  border: 2px solid var(--sketch-brown);
+  border-radius: var(--sketch-radius);
+  box-shadow: var(--shadow);
+}
+[data-theme^='handcrafted-sketch'] .cart-line {
+  background: var(--surface-2);
+  border: 1.5px dashed rgba(141,121,101,0.6);
+  border-radius: var(--sketch-radius-sm);
+  margin-bottom: 6px;
+}
+[data-theme^='handcrafted-sketch'] .qty-box { background: var(--surface-2); border: 1.5px solid var(--sketch-brown); border-radius: var(--sketch-radius-sm); }
+[data-theme^='handcrafted-sketch'] .qty-box button { background: #FFFDF6; border: 1.5px solid var(--sketch-brown); color: var(--text); border-radius: 8px 10px 8px 10px/10px 8px 10px 8px; font-weight: 800; }
+[data-theme='handcrafted-sketch-dark'] .qty-box button { background: #3A352D; }
+[data-theme^='handcrafted-sketch'] .qty-box span { font-weight: 800; color: var(--text); }
+
+[data-theme^='handcrafted-sketch'] #cart-fab {
+  background: var(--leather);
+  border: 2px solid #3B2D24;
+  color: #FFF9EE;
+  box-shadow: 0 8px 18px rgba(41,39,36,0.45), inset 0 1px 0 rgba(255,255,255,0.2);
+}
+[data-theme^='handcrafted-sketch'] #cart-fab .fab-count { background: var(--marker-yellow); color: #3A2F12; }
+[data-theme^='handcrafted-sketch'] #btn-submit-sale {
+  font-size: 16px;
+  padding: 15px 22px;
+  border-radius: var(--sketch-radius);
+  box-shadow: 0 4px 0 #274E6E, 0 10px 20px rgba(47,98,143,0.4);
+}
+
+/* خلاصهٔ مالی */
+[data-theme^='handcrafted-sketch'] .summary-rows {
+  background: var(--surface-2);
+  border: 1.5px solid var(--sketch-brown);
+  border-radius: var(--sketch-radius);
+  padding: 14px;
+}
+[data-theme^='handcrafted-sketch'] .summary-rows .s-row { border-bottom: 1px dashed rgba(141,121,101,0.5); }
+[data-theme^='handcrafted-sketch'] .summary-rows .s-row:last-child { border-bottom: none; }
+[data-theme^='handcrafted-sketch'] .summary-rows .s-row.total { border-top: 2px solid var(--sketch-brown); padding-top: 10px; }
+
+/* آیکون‌های شناور و انتخاب */
+[data-theme^='handcrafted-sketch'] .icon-btn,
+[data-theme^='handcrafted-sketch'] #topbar .btn-ghost.btn-icon {
+  background: var(--surface-2);
+  border: 1.5px solid var(--sketch-brown);
+  border-radius: var(--sketch-radius-sm);
+}
+[data-theme^='handcrafted-sketch'] ::-webkit-scrollbar-thumb { background: #B9A582; border-radius: 99px; }
+[data-theme^='handcrafted-sketch'] ::-webkit-scrollbar-track { background: transparent; }
+[data-theme^='handcrafted-sketch'] ::selection { background: rgba(242,199,92,0.5); color: #3A2F12; }
+
+/* کارت‌های انتخاب تم در همین تم */
+[data-theme^='handcrafted-sketch'] .theme-card { background: var(--surface); border-color: var(--sketch-brown); border-width: 2px; border-radius: var(--sketch-radius); }
+[data-theme^='handcrafted-sketch'] .theme-card.active { border-color: var(--pencil-blue); box-shadow: 0 0 0 3px rgba(71,140,203,0.35), var(--shadow); }
+
+/* ============ حرکت و دسترس‌پذیری ============ */
+@media (prefers-reduced-motion: reduce) {
+  [data-theme^='handcrafted-sketch'] *,
+  [data-theme^='handcrafted-sketch'] *::before,
+  [data-theme^='handcrafted-sketch'] *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  [data-theme^='handcrafted-sketch'] .kpi,
+  [data-theme^='handcrafted-sketch'] .kpi:nth-child(odd),
+  [data-theme^='handcrafted-sketch'] .kpi:nth-child(even),
+  [data-theme^='handcrafted-sketch'] .food-card:hover,
+  [data-theme^='handcrafted-sketch'] .nav-item:hover,
+  [data-theme^='handcrafted-sketch'] .toast { transform: none; }
+}
+
+/* ============ موبایل — کمتر تزئین، بیشتر اطلاعات ============ */
+@media (max-width: 560px) {
+  [data-theme^='handcrafted-sketch'] .kpi:nth-child(odd),
+  [data-theme^='handcrafted-sketch'] .kpi:nth-child(even) { transform: none; }
+  [data-theme^='handcrafted-sketch'] .card::before { top: -9px; width: 72px; height: 17px; }
+  [data-theme^='handcrafted-sketch'] .card,
+  [data-theme^='handcrafted-sketch'] .kpi,
+  [data-theme^='handcrafted-sketch'] .food-card { box-shadow: var(--shadow-sm); }
+  [data-theme^='handcrafted-sketch'] .toast { transform: none; }
+}
+
+/* ============ چاپ و PDF — استاندارد و خنثی ============ */
+@media print {
+  [data-theme^='handcrafted-sketch'] body { background: #fff !important; }
+  [data-theme^='handcrafted-sketch'] .card,
+  [data-theme^='handcrafted-sketch'] .kpi,
+  [data-theme^='handcrafted-sketch'] .table-wrap,
+  [data-theme^='handcrafted-sketch'] .modal,
+  [data-theme^='handcrafted-sketch'] .food-card,
+  [data-theme^='handcrafted-sketch'] .btn,
+  [data-theme^='handcrafted-sketch'] .toast {
+    background: #fff !important;
+    box-shadow: none !important;
+    border: 1px solid #ddd !important;
+    border-radius: 4px !important;
+    color: #000 !important;
+  }
+  [data-theme^='handcrafted-sketch'] .card::before,
+  [data-theme^='handcrafted-sketch'] #sidebar,
+  [data-theme^='handcrafted-sketch'] #topbar,
+  [data-theme^='handcrafted-sketch'] #cart-fab { display: none !important; }
+}

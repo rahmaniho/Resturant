@@ -30,7 +30,7 @@ export async function render(root) {
       <div class="section-head"><h2>تنظیمات</h2></div>
 
       <div class="grid-2">
-        <div class="card" style="grid-column:1/-1">
+        <div class="card" id="theme-settings" style="grid-column:1/-1">
           <div class="card-title">${icon('settings')} تنظیمات تم
             <div class="spacer"></div>
             <span class="hint">با انتخاب تم، تمام صفحات فوراً تغییر می‌کنند و انتخاب در همین دستگاه ذخیره می‌شود</span>
@@ -56,6 +56,7 @@ export async function render(root) {
                         <span class="tp-main">
                           <span class="tp-bar"></span>
                           <span class="tp-kpi"><span class="tp-kpi-label"></span><span class="tp-kpi-value"></span></span>
+                          <span class="tp-chart" aria-hidden="true"><svg viewBox="0 0 120 26" preserveAspectRatio="none"><polyline points="2,21 22,15 40,18 58,9 78,13 98,5 118,10" fill="none" stroke="var(--gold-500)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" opacity="0.9"/></svg></span>
                           <span class="tp-row"><span class="tp-btn"></span><span class="tp-input"></span></span>
                         </span>
                       </span>

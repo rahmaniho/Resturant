@@ -1082,7 +1082,7 @@ await test('دکمهٔ روز/شب فقط بین دو طرح همان خانوا
 
 await test('موتور تم: ذخیره‌سازی مستقل و مهاجرت از تنظیمات قدیمی', async () => {
   const { getTheme, saveTheme, THEMES } = await import('../js/core/settings.js');
-  assert.equal(THEMES.length, 6);
+  assert.equal(THEMES.length, 8);
   const { siblingTheme } = await import('../js/core/settings.js');
   assert.equal(siblingTheme('light'), 'dark');
   assert.equal(siblingTheme('dark'), 'light');
@@ -1090,9 +1090,14 @@ await test('موتور تم: ذخیره‌سازی مستقل و مهاجرت ا
   assert.equal(siblingTheme('skeuomorphism-premium-dark'), 'skeuomorphism-premium');
   assert.equal(siblingTheme('3d-immersive'), '3d-immersive-light');
   assert.equal(siblingTheme('3d-immersive-light'), '3d-immersive');
+  assert.equal(siblingTheme('handcrafted-sketch'), 'handcrafted-sketch-dark');
+  assert.equal(siblingTheme('handcrafted-sketch-dark'), 'handcrafted-sketch');
   saveTheme('3d-immersive');
   assert.equal(getTheme(), '3d-immersive');
   assert.equal(localStorage.getItem('aftab.theme.v1'), '3d-immersive');
+  saveTheme('handcrafted-sketch');
+  assert.equal(getTheme(), 'handcrafted-sketch');
+  assert.equal(localStorage.getItem('aftab.theme.v1'), 'handcrafted-sketch');
   saveTheme('bogus-id');
   assert.equal(getTheme(), 'light', 'شناسهٔ نامعتبر به پیش‌فرض برمی‌گردد');
   saveTheme('light');
@@ -1546,10 +1551,11 @@ await test('DOM: تنظیمات تم — سه تم نمایش داده می‌ش
   const page = document.getElementById('page');
   assert.ok(page.querySelector('#theme-grid'), 'بخش «تنظیمات تم» در صفحه نیست');
   const cards = [...page.querySelectorAll('.theme-card')];
-  assert.equal(cards.length, 6, 'هر شش طرح تم باید دیده شوند');
+  assert.equal(cards.length, 8, 'هر هشت طرح تم باید دیده شوند');
   const ids = cards.map((c) => c.getAttribute('data-theme-id'));
-  assert.deepEqual(ids, ['light', 'dark', 'skeuomorphism-premium', 'skeuomorphism-premium-dark', '3d-immersive-light', '3d-immersive']);
-  assert.equal(page.querySelectorAll('.theme-family').length, 3, 'سه خانوادهٔ تم باید دیده شوند');
+  assert.deepEqual(ids, ['light', 'dark', 'skeuomorphism-premium', 'skeuomorphism-premium-dark', '3d-immersive-light', '3d-immersive', 'handcrafted-sketch', 'handcrafted-sketch-dark']);
+  assert.equal(page.querySelectorAll('.theme-family').length, 4, 'چهار خانوادهٔ تم باید دیده شوند');
+  assert.ok(page.querySelector('#theme-settings'), 'کارت مجزای «تنظیمات تم» نیست');
   const premium = cards.find((c) => c.getAttribute('data-theme-id') === 'skeuomorphism-premium');
   assert.ok(premium.querySelector('.theme-preview[data-theme="skeuomorphism-premium"]'), 'پیش‌نمایش تم پریمیوم نیست');
   assert.ok(fs.readFileSync(path.join(root, 'index.html'), 'utf8').includes('./css/skeuomorphism.css'), 'لینک CSS پریمیوم در index.html نیست');
@@ -1567,6 +1573,15 @@ await test('DOM: تنظیمات تم — سه تم نمایش داده می‌ش
   assert.ok(skeuDark.querySelector('.theme-preview[data-theme="skeuomorphism-premium-dark"]'), 'پیش‌نمایش طرح تیرهٔ اسکئومورفیسم نیست');
   skeuDark.click();
   assert.equal(document.documentElement.getAttribute('data-theme'), 'skeuomorphism-premium-dark');
+  const sketch = cards.find((c) => c.getAttribute('data-theme-id') === 'handcrafted-sketch');
+  assert.ok(sketch.querySelector('.theme-preview[data-theme="handcrafted-sketch"]'), 'پیش‌نمایش دست‌نویس و اسکچ نیست');
+  sketch.click();
+  assert.equal(document.documentElement.getAttribute('data-theme'), 'handcrafted-sketch');
+  assert.equal(getTheme(), 'handcrafted-sketch');
+  const sketchDark = cards.find((c) => c.getAttribute('data-theme-id') === 'handcrafted-sketch-dark');
+  assert.ok(sketchDark.querySelector('.theme-preview[data-theme="handcrafted-sketch-dark"]'), 'پیش‌نمایش دفتر شب‌نگار نیست');
+  sketchDark.click();
+  assert.equal(document.documentElement.getAttribute('data-theme'), 'handcrafted-sketch-dark');
   const light = cards.find((c) => c.getAttribute('data-theme-id') === 'light');
   light.click();
   assert.equal(document.documentElement.getAttribute('data-theme'), 'light');

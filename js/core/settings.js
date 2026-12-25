@@ -112,6 +112,18 @@ export const THEMES = [
     desc: 'محیط مدیریتی سه‌بعدی با کارت‌های شناور، آیکون‌های حجمی و تعاملات فضایی.',
     badge: 'پریمیوم',
   },
+  {
+    id: 'handcrafted-sketch', family: 'sketch', variant: 'light',
+    name: 'میزینو — دست‌نویس و اسکچ', familyName: 'میزینو — دست‌نویس و اسکچ', variantName: 'طرح روشن — دفتر طراحی',
+    desc: 'تجربه‌ای هنری با الهام از دفترهای طراحی، کاغذهای رنگی و تصویرسازی‌های دست‌کشیده. (MIZINO — Handcrafted Sketch)',
+    badge: 'طرح هنری',
+  },
+  {
+    id: 'handcrafted-sketch-dark', family: 'sketch', variant: 'dark',
+    name: 'میزینو — دست‌نویس و اسکچ', familyName: 'میزینو — دست‌نویس و اسکچ', variantName: 'طرح تیره — دفتر شب‌نگار',
+    desc: 'همان هویت دفتر طراحی و کاغذهای رنگی، در نسخهٔ شبِ «دفتر شب‌نگار» — آرام و خوانا برای کار شبانه.',
+    badge: 'طرح هنری',
+  },
 ];
 
 /** خانواده‌های تم به‌ترتیب نمایش (برای صفحهٔ تنظیمات) */
@@ -119,6 +131,7 @@ export const THEME_FAMILIES = [
   { family: 'default', name: 'میزینو — پیش‌فرض', desc: 'هویت کلاسیک میزینو؛ دو طرح روشن و تیره.', badge: 'پیش‌فرض برنامه' },
   { family: 'skeuomorphism', name: 'میزینو — Skeuomorphism Premium', desc: 'طراحی واقع‌گرایانه با الهام از تجهیزات حسابداری، سطوح فیزیکی و کنترل‌های سه‌بعدی.', badge: 'پریمیوم' },
   { family: 'immersive', name: 'میزینو — 3D Immersive Premium', desc: 'محیط مدیریتی سه‌بعدی با کارت‌های شناور، آیکون‌های حجمی و تعاملات فضایی.', badge: 'پریمیوم' },
+  { family: 'sketch', name: 'میزینو — دست‌نویس و اسکچ', desc: 'تجربه‌ای هنری با الهام از دفترهای طراحی، کاغذهای رنگی و تصویرسازی‌های دست‌کشیده. (Handcrafted Sketch)', badge: 'طرح هنری' },
 ];
 
 export const themeById = (id) => THEMES.find((t) => t.id === id) || THEMES[0];
@@ -139,6 +152,8 @@ const META_COLOR = {
   'skeuomorphism-premium-dark': '#16110e',
   '3d-immersive': '#101426',
   '3d-immersive-light': '#edf0f8',
+  'handcrafted-sketch': '#F4EBDD',
+  'handcrafted-sketch-dark': '#221F1B',
 };
 
 /** تم فعال — با مهاجرت یک‌باره از تنظیمات قدیمی */

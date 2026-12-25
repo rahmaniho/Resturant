@@ -30,7 +30,7 @@
         var __s = JSON.parse(localStorage.getItem('aftab.settings.v1') || '{}');
         __t = (__s && __s.theme) || 'light';
       }
-      if (['light', 'dark', 'skeuomorphism-premium', 'skeuomorphism-premium-dark', '3d-immersive', '3d-immersive-light'].indexOf(__t) === -1) __t = 'light';
+      if (['light', 'dark', 'skeuomorphism-premium', 'skeuomorphism-premium-dark', '3d-immersive', '3d-immersive-light', 'handcrafted-sketch', 'handcrafted-sketch-dark'].indexOf(__t) === -1) __t = 'light';
       document.documentElement.setAttribute('data-theme', __t);
     } catch (e) { /* تم پیش‌فرض می‌ماند */ }
   </script>
@@ -40,8 +40,17 @@
   <link rel="stylesheet" href="./css/invoice.css" />
   <link rel="stylesheet" href="./css/skeuomorphism.css" />
   <link rel="stylesheet" href="./css/immersive-3d.css" />
+  <link rel="stylesheet" href="./css/handcrafted-sketch.css" />
 </head>
 <body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+    <defs>
+      <filter id="mz-sketch" x="-12%" y="-12%" width="124%" height="124%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.032" numOctaves="3" seed="7" result="n" />
+        <feDisplacementMap in="SourceGraphic" in2="n" scale="1.6" xChannelSelector="R" yChannelSelector="G" />
+      </filter>
+    </defs>
+  </svg>
   <div id="app">
     <div id="sidebar-overlay"></div>
 
