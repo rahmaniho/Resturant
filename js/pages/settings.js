@@ -2,7 +2,7 @@
    صفحه تنظیمات — هویت برند، ظاهر، صندوق، سیستم
    ============================================================ */
 
-import { getSettings, saveSettings, resetSettings, saveTheme, getTheme, THEMES, THEME_FAMILIES, themeById, syncBrandLogo } from '../core/settings.js';
+import { getSettings, saveSettings, resetSettings, saveTheme, getTheme, THEMES, themeById, syncBrandLogo } from '../core/settings.js';
 import { ensureInitialCash, cashBalance } from '../services/cashService.js';
 import { getHistory } from '../core/db.js';
 import {
@@ -35,40 +35,26 @@ export async function render(root) {
             <div class="spacer"></div>
             <span class="hint">با انتخاب تم، تمام صفحات فوراً تغییر می‌کنند و انتخاب در همین دستگاه ذخیره می‌شود</span>
           </div>
-          <div class="theme-families" id="theme-grid">
-            ${THEME_FAMILIES.map((fam) => {
-              const members = THEMES.filter((t) => t.family === fam.family);
-              return `
-              <div class="theme-family" role="radiogroup" aria-label="${escapeHtml(fam.name)}">
-                <div class="theme-family-head">
-                  <span class="theme-family-name">${escapeHtml(fam.name)}</span>
-                  <span class="badge ${fam.badge === 'پریمیوم' ? 'gold' : ''}">${escapeHtml(fam.badge)}</span>
-                  <span class="theme-family-active hint">${themeById(getTheme()).family === fam.family ? 'طرح فعال: ' + escapeHtml(themeById(getTheme()).variantName) : ''}</span>
-                </div>
-                <p class="theme-family-desc">${escapeHtml(fam.desc)}</p>
-                <div class="theme-grid">
-                  ${members.map((t) => `
-                  <button type="button" class="theme-card ${getTheme() === t.id ? 'active' : ''}" data-theme-id="${t.id}" role="radio" aria-checked="${getTheme() === t.id}">
-                    <span class="theme-check">${icon('check')}</span>
-                    <span class="theme-preview" data-theme="${t.id}" aria-hidden="true">
-                      <span class="tp-shell">
-                        <span class="tp-side"><i class="on"></i><i></i><i></i><i></i><i></i></span>
-                        <span class="tp-main">
-                          <span class="tp-bar"></span>
-                          <span class="tp-kpi"><span class="tp-kpi-label"></span><span class="tp-kpi-value"></span></span>
-                          <span class="tp-chart" aria-hidden="true"><svg viewBox="0 0 120 26" preserveAspectRatio="none"><polyline points="2,21 22,15 40,18 58,9 78,13 98,5 118,10" fill="none" stroke="var(--gold-500)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" opacity="0.9"/></svg></span>
-                          <span class="tp-row"><span class="tp-btn"></span><span class="tp-input"></span></span>
-                        </span>
-                      </span>
-                    </span>
-                    <span class="theme-meta">
-                      <span class="theme-name">${escapeHtml(t.variantName)}${t.variant === 'light' ? ' <span class="badge">روشن</span>' : ' <span class="badge solid">تیره</span>'}</span>
-                      <span class="theme-desc">${escapeHtml(t.desc)}</span>
-                    </span>
-                  </button>`).join('')}
-                </div>
-              </div>`;
-            }).join('')}
+          <div class="theme-grid theme-grid-flat" id="theme-grid" role="radiogroup" aria-label="همهٔ طرح‌های تم">
+            ${THEMES.map((t) => `
+            <button type="button" class="theme-card ${getTheme() === t.id ? 'active' : ''}" data-theme-id="${t.id}" role="radio" aria-checked="${getTheme() === t.id}">
+              <span class="theme-check">${icon('check')}</span>
+              <span class="theme-preview" data-theme="${t.id}" aria-hidden="true">
+                <span class="tp-shell">
+                  <span class="tp-side"><i class="on"></i><i></i><i></i><i></i><i></i></span>
+                  <span class="tp-main">
+                    <span class="tp-bar"></span>
+                    <span class="tp-kpi"><span class="tp-kpi-label"></span><span class="tp-kpi-value"></span></span>
+                    <span class="tp-chart" aria-hidden="true"><svg viewBox="0 0 120 26" preserveAspectRatio="none"><polyline points="2,21 22,15 40,18 58,9 78,13 98,5 118,10" fill="none" stroke="var(--gold-500)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" opacity="0.9"/></svg></span>
+                    <span class="tp-row"><span class="tp-btn"></span><span class="tp-input"></span></span>
+                  </span>
+                </span>
+              </span>
+              <span class="theme-meta">
+                <span class="theme-name">${escapeHtml(t.familyName.replace(/^میزینو — /, ''))}${t.variant === 'light' ? ' <span class="badge">روشن</span>' : ' <span class="badge solid">تیره</span>'}</span>
+                <span class="theme-sub">${escapeHtml(t.variantName)}</span>
+              </span>
+            </button>`).join('')}
           </div>
         </div>
         <div class="card">
@@ -212,12 +198,6 @@ export async function render(root) {
         const on = c.getAttribute('data-theme-id') === id;
         c.classList.toggle('active', on);
         c.setAttribute('aria-checked', String(on));
-      });
-      const cur = themeById(getTheme());
-      root.querySelectorAll('.theme-family').forEach((famEl, i) => {
-        const fam = THEME_FAMILIES[i];
-        const tag = famEl.querySelector('.theme-family-active');
-        if (tag && fam) tag.textContent = fam.family === cur.family ? `طرح فعال: ${cur.variantName}` : '';
       });
       toast(`${meta.variantName} «${meta.familyName}» فعال شد`, 'success');
     });

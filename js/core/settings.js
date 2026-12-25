@@ -113,6 +113,18 @@ export const THEMES = [
     badge: 'پریمیوم',
   },
   {
+    id: 'apple-crystal-glass', family: 'glass', variant: 'light',
+    name: 'میزینو — شیشه‌ای کریستالی سه‌بعدی', familyName: 'میزینو — Apple Crystal Glass', variantName: 'طرح روشن — Light Glass',
+    desc: '«شیشه‌ای کریستالی سه‌بعدی» — فضای شیشه‌ای نسل‌جدید با عمق سه‌بعدی، نور محیطی و مینیمالیسم الهام‌گرفته از Apple (Apple Crystal Glass — 3D Neumorphism).',
+    badge: 'پریمیوم',
+  },
+  {
+    id: 'apple-crystal-glass-dark', family: 'glass', variant: 'dark',
+    name: 'میزینو — شیشه‌ای کریستالی سه‌بعدی', familyName: 'میزینو — Apple Crystal Glass', variantName: 'طرح تیره — Crystal Night',
+    desc: 'همان هویت شیشه‌ای کریستالی در نسخهٔ «شب کریستالی» — شیشهٔ تیره با هاله‌های بنفش و فیروزه‌ای روی آبی عمیق.',
+    badge: 'پریمیوم',
+  },
+  {
     id: 'handcrafted-sketch', family: 'sketch', variant: 'light',
     name: 'میزینو — دست‌نویس و اسکچ', familyName: 'میزینو — دست‌نویس و اسکچ', variantName: 'طرح روشن — دفتر طراحی',
     desc: 'تجربه‌ای هنری با الهام از دفترهای طراحی، کاغذهای رنگی و تصویرسازی‌های دست‌کشیده. (MIZINO — Handcrafted Sketch)',
@@ -131,6 +143,7 @@ export const THEME_FAMILIES = [
   { family: 'default', name: 'میزینو — پیش‌فرض', desc: 'هویت کلاسیک میزینو؛ دو طرح روشن و تیره.', badge: 'پیش‌فرض برنامه' },
   { family: 'skeuomorphism', name: 'میزینو — Skeuomorphism Premium', desc: 'طراحی واقع‌گرایانه با الهام از تجهیزات حسابداری، سطوح فیزیکی و کنترل‌های سه‌بعدی.', badge: 'پریمیوم' },
   { family: 'immersive', name: 'میزینو — 3D Immersive Premium', desc: 'محیط مدیریتی سه‌بعدی با کارت‌های شناور، آیکون‌های حجمی و تعاملات فضایی.', badge: 'پریمیوم' },
+  { family: 'glass', name: 'میزینو — شیشه‌ای کریستالی سه‌بعدی', desc: '«شیشه‌ای کریستالی سه‌بعدی» — Apple Crystal Glass · 3D Neumorphism: شیشهٔ یخی چندلایه، نور محیطی و رابط مینیمال نسل‌جدید.', badge: 'پریمیوم' },
   { family: 'sketch', name: 'میزینو — دست‌نویس و اسکچ', desc: 'تجربه‌ای هنری با الهام از دفترهای طراحی، کاغذهای رنگی و تصویرسازی‌های دست‌کشیده. (Handcrafted Sketch)', badge: 'طرح هنری' },
 ];
 
@@ -154,6 +167,8 @@ const META_COLOR = {
   '3d-immersive-light': '#edf0f8',
   'handcrafted-sketch': '#F4EBDD',
   'handcrafted-sketch-dark': '#221F1B',
+  'apple-crystal-glass': '#DCE9FA',
+  'apple-crystal-glass-dark': '#101728',
 };
 
 /** تم فعال — با مهاجرت یک‌باره از تنظیمات قدیمی */
