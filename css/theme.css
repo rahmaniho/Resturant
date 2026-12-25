@@ -49,6 +49,9 @@
   --sidebar-w: 264px;
   --topbar-h: 64px;
 
+  --border-soft: #ece6d8;
+  --hover: #f4f0e6;
+
   --font: 'Vazirmatn', 'Vazirmatn Farsi', Tahoma, 'Iranian Sans', sans-serif;
 }
 
@@ -102,5 +105,7 @@
   --info-soft: #123043;
   --green-100: #17362a;
   --gold-100: #3a3016;
+  --border-soft: #1d352b;
+  --hover: #16281f;
   color-scheme: dark;
 }

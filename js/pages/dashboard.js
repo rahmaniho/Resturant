@@ -426,6 +426,22 @@ function drawCharts(d) {
   const grid = cs.getPropertyValue('--chart-grid').trim() || 'rgba(0,0,0,.08)';
   const text = cs.getPropertyValue('--chart-text').trim() || '#666';
   Chart.defaults.font.family = "'Vazirmatn', Tahoma, sans-serif";
+  Chart.defaults.plugins = Chart.defaults.plugins || {};
+  Chart.defaults.plugins.tooltip = {
+    backgroundColor: cs.getPropertyValue('--surface').trim() || '#FFF9EE',
+    titleColor: cs.getPropertyValue('--text').trim() || '#292724',
+    bodyColor: cs.getPropertyValue('--text').trim() || '#292724',
+    borderColor: cs.getPropertyValue('--border-strong').trim() || '#8D7965',
+    borderWidth: 1.5,
+    cornerRadius: 8,
+    padding: 12,
+    rtl: true,
+    textDirection: 'rtl',
+    boxPadding: 6,
+    usePointStyle: true,
+    titleFont: { family: "'Vazirmatn'", weight: '800' },
+    bodyFont: { family: "'Vazirmatn'" },
+  };
   Chart.defaults.color = text;
 
   const baseOpts = {
