@@ -1875,6 +1875,35 @@ await test('UI صندوق: مودال گزارش صندوق با بازه، می
   assert.ok(!document.querySelector('.modal-backdrop'), 'مودال بسته نشد');
 });
 
+await test('اصلاح موجودی: افزایش دستی ماندهٔ بانک با سند «اصلاح موجودی» ثبت و قابل حذف است', async () => {
+  const cash = await import('../js/services/cashService.js');
+  const before = await cash.accountBalances();
+  await app.navigate('cashbox');
+  await new Promise((r) => setTimeout(r, 320));
+  const btn = document.querySelector('#btn-adjust');
+  assert.ok(btn, 'دکمه «اصلاح موجودی» در نوار ابزار نیست');
+  btn.click();
+  await new Promise((r) => setTimeout(r, 150));
+  const modal = document.querySelector('.modal');
+  assert.ok(modal, 'مودال اصلاح موجودی باز نشد');
+  modal.querySelector('#aj-account').value = 'bank';
+  modal.querySelector('#aj-dir').value = 'add';
+  modal.querySelector('#aj-amount').value = '250000';
+  modal.querySelector('#aj-reason').value = 'اصلاح موجودی تست';
+  modal.querySelector('[data-save]').click();
+  await new Promise((r) => setTimeout(r, 320));
+  const after = await cash.accountBalances();
+  assert.equal(after.bank - before.bank, 250000, `بانک باید ۲۵۰٬۰۰۰ افزایش یابد (قبل=${before.bank} بعد=${after.bank})`);
+  assert.equal(after.cash, before.cash, 'نقد دخل نباید تغییر کند');
+  const hits = await cash.listCashEntries({ search: 'اصلاح موجودی تست' });
+  assert.equal(hits.length, 1, `سند اصلاح یافت نشد: ${hits.length}`);
+  assert.equal(hits[0].category, 'اصلاح موجودی');
+  assert.equal(hits[0].refType, 'manual', 'سند اصلاح باید دستی و قابل حذف باشد');
+  await cash.deleteCashEntry(hits[0].id);
+  const fin = await cash.accountBalances();
+  assert.equal(fin.bank, before.bank, 'با حذف سند اصلاح، ماندهٔ بانک باید به قبل برگردد');
+});
+
 await test('صفحه دخل و صندوق: کارت تفکیک کارت‌خوان‌ها با مبلغ هر دستگاه', async () => {
   await app.navigate('cashbox');
   await new Promise((r) => setTimeout(r, 350));

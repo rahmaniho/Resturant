@@ -41,6 +41,7 @@ export async function render(root) {
         <div class="spacer"></div>
         <button class="btn btn-primary" id="btn-add" type="button">${icon('plus')} ثبت دریافت/پرداخت</button>
         <button class="btn btn-outline" id="btn-transfer" type="button" title="جابه‌جایی پول بین نقد دخل و حساب بانکی">${icon('refresh')} انتقال نقد ↔ بانک</button>
+        <button class="btn btn-outline" id="btn-adjust" type="button" title="افزایش یا کاهش دستی ماندهٔ نقد دخل و حساب بانکی — برای اصلاح مانده پس از پاک‌شدن کش یا اختلاف شمارش">${icon('edit')} اصلاح موجودی</button>
         <button class="btn btn-outline" id="btn-report" type="button">${icon('chart')} گزارش صندوق</button>
         <button class="btn btn-outline" id="btn-excel" type="button">${icon('excel')} اکسل</button>
       </div>
@@ -122,6 +123,7 @@ export async function render(root) {
 
   root.querySelector('#btn-add').addEventListener('click', () => entryModal());
   root.querySelector('#btn-transfer').addEventListener('click', () => transferModal());
+  root.querySelector('#btn-adjust').addEventListener('click', () => adjustModal());
   root.querySelector('#btn-report').addEventListener('click', () => reportModal());
   root.querySelector('#btn-term-excel')?.addEventListener('click', async () => {
     const { exportTableExcel } = await import('../core/exporters.js');
@@ -447,6 +449,53 @@ function transferModal() {
       toast('انتقال ثبت شد');
       await render(document.getElementById('page'));
     } catch (e) { toast(e.message || 'خطا در انتقال', 'error'); btn.disabled = false; }
+  });
+}
+
+/** مودال «اصلاح موجودی» — افزایش/کاهش دستی ماندهٔ نقد دخل یا حساب بانکی (برای بازیابی پس از پاک‌شدن کش یا اختلاف شمارش) */
+function adjustModal() {
+  const content = document.createElement('div');
+  content.innerHTML = `
+    <div class="form-grid">
+      ${fieldSelect({ id: 'aj-account', label: 'حساب', options: [
+        { value: 'cash', label: 'نقد دخل (پول فیزیکی)' },
+        { value: 'bank', label: 'حساب بانکی (متصل به کارت‌خوان)' },
+      ], value: 'cash', placeholder: null })}
+      ${fieldSelect({ id: 'aj-dir', label: 'نوع اصلاح', options: [
+        { value: 'add', label: 'افزودن به موجودی (+)' },
+        { value: 'sub', label: 'کاستن از موجودی (−)' },
+      ], value: 'add', placeholder: null })}
+      ${fieldNum({ id: 'aj-amount', label: 'مبلغ اصلاح (تومان)', placeholder: '0' })}
+      ${fieldDate({ id: 'aj-date', label: 'تاریخ', value: todayJalali() })}
+    </div>
+    <div class="mt-8">${fieldText({ id: 'aj-reason', label: 'علت اصلاح (الزامی)', placeholder: 'مثلاً «ماندهٔ واقعی دخل پس از پاک‌شدن کش کمتر از سیستم است»' })}</div>
+    <div class="alert info mt-8">${icon('info')}<div>این عمل، یک <b>سند اصلاح «موجودی»</b> در گردش دخل ثبت می‌کند (نه فروش و نه هزینه)؛ در گزارش‌ها و اکسل با دستهٔ «اصلاح موجودی» دیده می‌شود و هر زمان با دکمهٔ «حذف» کنار همان ردیف قابل برگشت است. اگر فایل پشتیبان JSON دارید، بهتر است ابتدا از «تنظیمات ← پشتیبان‌گیری ← بازیابی» وارد کنید.</div></div>`;
+  const modal = openModal({
+    title: 'اصلاح موجودی نقد / بانک',
+    content,
+    footer: `<button class="btn btn-primary" data-save type="button">${icon('check')} ثبت اصلاح</button><button class="btn btn-ghost" data-cancel type="button">انصراف</button>`,
+  });
+  modal.foot.querySelector('[data-cancel]').addEventListener('click', modal.close);
+  modal.foot.querySelector('[data-save]').addEventListener('click', async () => {
+    const btn = modal.foot.querySelector('[data-save]');
+    const reason = content.querySelector('#aj-reason').value.trim();
+    const amount = num(content.querySelector('#aj-amount').value, 0);
+    if (!(amount > 0)) { toast('مبلغ اصلاح باید بزرگ‌تر از صفر باشد', 'error'); return; }
+    if (!reason) { toast('علت اصلاح را بنویسید (مثلاً بازیابی پس از پاک‌شدن کش)', 'error'); return; }
+    btn.disabled = true;
+    try {
+      await addCashEntry({
+        type: content.querySelector('#aj-dir').value === 'add' ? 'in' : 'out',
+        amount,
+        category: 'اصلاح موجودی',
+        description: reason,
+        date: toEn(content.querySelector('#aj-date').value).trim() || todayJalali(),
+        account: content.querySelector('#aj-account').value,
+      });
+      modal.close();
+      toast('اصلاح موجودی ثبت شد');
+      await render(document.getElementById('page'));
+    } catch (e) { toast(e.message || 'خطا در ثبت اصلاح', 'error'); btn.disabled = false; }
   });
 }
 
