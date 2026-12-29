@@ -1736,6 +1736,41 @@ await test('DOM: تفکیک مبلغ کارت‌خوان بین دستگاه‌�
   }
 });
 
+await test('DOM: «تسویه سریع» — انتخاب دستگاه کارت‌خوان با یک دکمه، بدون وارد کردن دستی مبلغ', async () => {
+  const { saveSettings } = await import('../js/core/settings.js');
+  saveSettings({ cardTerminals: [{ id: 't-quick-1', name: 'کارتخوان بیرون‌بر' }, { id: 't-quick-2', name: 'کارتخوان پیشخوان' }] });
+  try {
+    await app.navigate('sales');
+    const page = document.getElementById('page');
+    page.querySelector('#btn-quick-sale').click();
+    document.querySelector('#qs-amount').value = '90000';
+    document.querySelector('.modal [data-save]').click();
+    await new Promise((r) => setTimeout(r, 100));
+
+    const btn = page.querySelector('#term-quick [data-quick-term="t-quick-2"]');
+    assert.ok(btn, 'دکمهٔ تسویهٔ سریع دستگاه پیشخوان نیست');
+    btn.click();
+    await new Promise((r) => setTimeout(r, 120));
+
+    assert.equal(U.num(page.querySelector('#pay-card').value, 0), 90000, 'مبلغ کارت با یک دکمه پر نشد');
+    assert.equal(U.num(page.querySelector('#pay-cash').value, 0), 0, 'نقدی نباید پر شود');
+    const amt = page.querySelector('.term-amt[data-amt="t-quick-2"]');
+    assert.ok(amt, 'ردیف دستگاه انتخاب‌شده ساخته نشد');
+    assert.equal(U.num(amt.value, 0), 90000, `مبلغ دستگاه انتخاب‌شده=${amt.value}`);
+
+    const salesMod = await import('../js/services/salesService.js');
+    page.querySelector('#btn-submit-sale').click();
+    await new Promise((r) => setTimeout(r, 200));
+    const last = (await salesMod.listSales({ date: U.todayJalali() }))[0];
+    assert.equal(last.cardTerminal?.name, 'کارتخوان پیشخوان');
+    assert.equal(last.cardSplits.length, 1);
+    assert.equal(last.cardSplits[0].id, 't-quick-2');
+    assert.equal(last.cardSplits[0].amount, 90000);
+  } finally {
+    saveSettings({ cardTerminals: [] });
+  }
+});
+
 section('کارت‌خوان: تفکیک مبلغ هر دستگاه');
 
 await test('createSale: تفکیک مبلغ کارت‌خوان بین دو دستگاه روی سند ثبت می‌شود', async () => {

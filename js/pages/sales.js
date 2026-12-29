@@ -610,6 +610,11 @@ function renderCart() {
         <div class="field"><label>کارت‌خوان</label><input class="input num" id="pay-card" inputmode="decimal" value="${p.card ? formatNumInput(p.card) : ''}" placeholder="0" /></div>
         <div class="field"><label>نسیه</label><input class="input num" id="pay-credit" inputmode="decimal" value="${p.credit ? formatNumInput(p.credit) : ''}" placeholder="0" /></div>
       </div>
+      ${(getSettings().cardTerminals || []).length ? `
+        <div class="term-quick mt-8" id="term-quick">
+          <span class="term-quick-label">${icon('wallet')} تسویه سریع با:</span>
+          ${(getSettings().cardTerminals || []).map((tm) => `<button class="btn btn-outline btn-sm term-quick-btn" data-quick-term="${escapeHtml(tm.id)}" type="button" title="باقیماندهٔ قابل پرداخت را کامل روی «${escapeHtml(tm.name)}» بگذار و به کارتخوان ارسال کن">${icon('arrowIn')}${escapeHtml(tm.name)}</button>`).join('')}
+        </div>` : ''}
       ${(getSettings().cardTerminals || []).length && num(p.card, 0) > 0 ? `
         <div class="term-split mt-8" id="term-split">
           <div class="term-split-head">
@@ -700,6 +705,17 @@ function renderCart() {
     state.cardSplits = first ? { [first.id]: num(state.payments.card, 0) } : {};
     renderCart();
   });
+  // تسویه سریع: یک دکمه برای هر دستگاه — باقیماندهٔ قابل پرداخت کامل روی همان دستگاه
+  el.querySelectorAll('[data-quick-term]').forEach((b) => b.addEventListener('click', () => {
+    const id = b.dataset.quickTerm;
+    const { total } = cartTotals();
+    const already = num(state.payments.cash, 0) + num(state.payments.credit, 0);
+    const card = Math.max(0, roundToman(total - already));
+    state.payments.card = card;
+    state.terminalId = id;
+    state.cardSplits = card > 0 ? { [id]: card } : {};
+    renderCart();
+  }));
 
   bindNum('#discount-input', (v) => { state.discount = v; });
   bindNum('#pay-cash', (v) => { state.payments.cash = v; });
