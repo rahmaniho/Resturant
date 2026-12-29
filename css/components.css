@@ -648,6 +648,10 @@ table.data .row-actions { display: inline-flex; gap: 5px; }
 
 /* ---------- تفکیک مبلغ کارت‌خوان بین دستگاه‌ها ---------- */
 .term-split { border: 1px dashed var(--border); border-radius: 12px; padding: 8px 10px; background: var(--surface-2); }
+.term-quick { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.term-quick-label { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--text-soft); }
+.term-quick-btn { border-style: dashed; font-weight: 800; }
+.term-quick-btn:hover { border-color: var(--gold-500); color: var(--gold-text); }
 .term-split-head { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
 .term-split-title { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 700; color: var(--text-soft); }
 .term-row { display: grid; grid-template-columns: minmax(0, 1fr) 110px auto; align-items: center; gap: 6px; padding: 3px 0; }
