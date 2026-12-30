@@ -2,3 +2,9 @@ node_modules/
 .DS_Store
 *.log
 .tmp/
+# خروجی‌های تولید اندروید (CI بازتولیدشان می‌کند)
+www/
+android/
+dist-apk/
+resources/*.tmp
+

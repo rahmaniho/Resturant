@@ -1,0 +1,85 @@
+# ساخت نسخهٔ اندرویدی (APK) میزینو با Capacitor و انتشار روی GitHub Releases
+#
+# - روی pull_request اجرا می‌شود تا مطمئن شویم بیلد APK سالم است (بدون انتشار؛ فقط artifact).
+# - انتشار Release فقط با اجرای دستی (workflow_dispatch) روی main انجام می‌شود؛
+#   تا هر ادغام PR یک Release اندروید جدید نسازید.
+# - برای انتشار: بعد از ادغام PR، در تب Actions این workflow را روی main اجرا کنید
+#   («Run workflow»)؛ سپس فایل APK روی Releases با تگ android-v<شمارهٔ اجرا> می‌نشیند.
+#
+# APK با امضای دیباگ (debug.keystore خودکار Gradle) ساخته می‌شود — برای نصب مستقیم
+# روی گوشی مناسب است، نه برای Google Play. برای Play به حساب توسعه‌دهنده و امضای
+# انتشار (secrets: KEYSTORE_B64 / KEYSTORE_PASSWORD / KEY_ALIAS) نیاز است.
+
+name: Build Android APK
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Stage web assets (www/)
+        run: |
+          mkdir -p www
+          cp index.html manifest.json sw.js www/
+          cp -r css js fonts img icons vendor www/
+
+      - name: Add Android platform
+        run: npx cap add android
+
+      - name: Generate app icons & splash from resources/
+        run: npx @capacitor/assets generate --android
+
+      - name: Sync web assets into Android project
+        run: npx cap sync android
+
+      - name: Ensure Android SDK 36 is ready
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" > /dev/null 2>&1 || true
+
+      - name: Build debug APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Collect APK
+        run: |
+          mkdir -p dist-apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk "dist-apk/mizino-${GITHUB_RUN_NUMBER}.apk"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mizino-apk-${{ github.run_number }}
+          path: dist-apk/*.apk
+          retention-days: 30
+
+      - name: Publish GitHub Release (manual run on main only)
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="android-v${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" "dist-apk/mizino-${GITHUB_RUN_NUMBER}.apk" \
+            --title "میزینو — نسخهٔ اندروید ($TAG)" \
+            --notes "$(printf 'نسخهٔ اندرویدی میزینو (APK دیباگ — استفادهٔ داخلی).\n\n**نصب:** APK را دانلود کنید → روی گوشی «نصب از منابع ناشناس» را مجاز کنید → فایل را باز کنید.\n\n**مهم:** داده‌های اپ جدا از مرورگر روی خود دستگاه ذخیره می‌شوند و از سایت/مرورگر منتقل نمی‌شوند. پیش از اولین اجرا از مرورگر فعلی «تنظیمات ← پشتیبان‌گیری» خروجی JSON بگیرید و داخل اپ با «بازیابی» وارد کنید.\n\nهر بروزرسانی = یک APK جدید؛ حذف اپ یعنی از دست رفتن داده‌ها (مثل همیشه، پشتیبان منظم فراموش نشود).')"
