@@ -100,7 +100,7 @@ jobs:
           ./gradlew help --no-daemon --stacktrace > /tmp/gradle-help.log 2>&1
           CODE=$?
           if [ "$CODE" -ne 0 ]; then
-            tail -n 150 /tmp/gradle-help.log | while IFS= read -r line; do
+            grep -n -iE 'what went wrong|failed|exception|error:|caused by|cannot|could not|denied|refused|timeout|not found' /tmp/gradle-help.log | head -45 | while IFS= read -r line; do
               printf '::error::%s\n' "$(printf '%s' "$line" | sed 's/%/%25/g')"
             done
             exit "$CODE"
@@ -113,7 +113,7 @@ jobs:
           ./gradlew assembleDebug --no-daemon --stacktrace > /tmp/gradle-build.log 2>&1
           CODE=$?
           if [ "$CODE" -ne 0 ]; then
-            tail -n 150 /tmp/gradle-build.log | while IFS= read -r line; do
+            grep -n -iE 'what went wrong|failed|exception|error:|caused by|cannot|could not|denied|refused|timeout|not found' /tmp/gradle-build.log | head -45 | while IFS= read -r line; do
               printf '::error::%s\n' "$(printf '%s' "$line" | sed 's/%/%25/g')"
             done
             exit "$CODE"
