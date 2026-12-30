@@ -1,10 +1,8 @@
 # ساخت نسخهٔ اندرویدی (APK) میزینو با Capacitor و انتشار روی GitHub Releases
 #
 # - روی pull_request اجرا می‌شود تا مطمئن شویم بیلد APK سالم است (بدون انتشار؛ فقط artifact).
-# - انتشار Release فقط با اجرای دستی (workflow_dispatch) روی main انجام می‌شود؛
-#   تا هر ادغام PR یک Release اندروید جدید نسازید.
-# - برای انتشار: بعد از ادغام PR، در تب Actions این workflow را روی main اجرا کنید
-#   («Run workflow»)؛ سپس فایل APK روی Releases با تگ android-v<شمارهٔ اجرا> می‌نشیند.
+# - انتشار Release فقط با اجرای دستی (workflow_dispatch) انجام می‌شود؛ هیچ اجرای خودکار
+#   Release نمی‌سازد. روی main اجرا کنید تا نسخهٔ Release روی main بنشیند.
 #
 # APK با امضای دیباگ (debug.keystore خودکار Gradle) ساخته می‌شود — برای نصب مستقیم
 # روی گوشی مناسب است، نه برای Google Play. برای Play به حساب توسعه‌دهنده و امضای
@@ -139,8 +137,8 @@ jobs:
           path: dist-apk/*.apk
           retention-days: 30
 
-      - name: Publish GitHub Release (manual run on main only)
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+      - name: Publish GitHub Release (manual run only)
+        if: github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
