@@ -103,10 +103,14 @@ jobs:
           ./gradlew help --no-daemon --warning-mode all --stacktrace > /tmp/gradle-help.log 2>&1
           CODE=$?
           if [ $CODE -ne 0 ]; then
-            if [ -n "$PR_NUM" ]; then
-              { echo '### ❌ Gradle help — tail 160 lines'; echo '```'; tail -n 160 /tmp/gradle-help.log; echo '```'; } > /tmp/body.md
-              gh pr comment "$PR_NUM" --body-file /tmp/body.md || echo 'ثبت کامنت ناموفق بود'
-            fi
+            python3 - <<'PY2'
+            import re
+            raw = open('/tmp/gradle-help.log', errors='replace').read()
+            for line in raw.splitlines()[-130:]:
+                line = line.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+                if line.strip():
+                    print('::error::' + line[:500])
+            PY2
             exit $CODE
           fi
 
@@ -120,10 +124,13 @@ jobs:
           ./gradlew assembleDebug --no-daemon --stacktrace > /tmp/gradle-build.log 2>&1
           CODE=$?
           if [ $CODE -ne 0 ]; then
-            if [ -n "$PR_NUM" ]; then
-              { echo '### ❌ Gradle assembleDebug — tail 160 lines'; echo '```'; tail -n 160 /tmp/gradle-build.log; echo '```'; } > /tmp/body.md
-              gh pr comment "$PR_NUM" --body-file /tmp/body.md || echo 'ثبت کامنت ناموفق بود'
-            fi
+            python3 - <<'PY2'
+            raw = open('/tmp/gradle-build.log', errors='replace').read()
+            for line in raw.splitlines()[-130:]:
+                line = line.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+                if line.strip():
+                    print('::error::' + line[:500])
+            PY2
             exit $CODE
           fi
 
