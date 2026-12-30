@@ -94,14 +94,38 @@ jobs:
           ./gradlew --version --no-daemon
 
       - name: Gradle help (resolves AGP & SDK)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUM: ${{ github.event.pull_request.number }}
         run: |
           cd android
-          ./gradlew help --no-daemon --warning-mode all --stacktrace
+          set +e
+          ./gradlew help --no-daemon --warning-mode all --stacktrace > /tmp/gradle-help.log 2>&1
+          CODE=$?
+          if [ $CODE -ne 0 ]; then
+            if [ -n "$PR_NUM" ]; then
+              { echo '### ❌ Gradle help — tail 160 lines'; echo '```'; tail -n 160 /tmp/gradle-help.log; echo '```'; } > /tmp/body.md
+              gh pr comment "$PR_NUM" --body-file /tmp/body.md || echo 'ثبت کامنت ناموفق بود'
+            fi
+            exit $CODE
+          fi
 
       - name: Build debug APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUM: ${{ github.event.pull_request.number }}
         run: |
           cd android
-          ./gradlew assembleDebug --no-daemon --stacktrace
+          set +e
+          ./gradlew assembleDebug --no-daemon --stacktrace > /tmp/gradle-build.log 2>&1
+          CODE=$?
+          if [ $CODE -ne 0 ]; then
+            if [ -n "$PR_NUM" ]; then
+              { echo '### ❌ Gradle assembleDebug — tail 160 lines'; echo '```'; tail -n 160 /tmp/gradle-build.log; echo '```'; } > /tmp/body.md
+              gh pr comment "$PR_NUM" --body-file /tmp/body.md || echo 'ثبت کامنت ناموفق بود'
+            fi
+            exit $CODE
+          fi
 
       - name: Collect APK
         run: |
