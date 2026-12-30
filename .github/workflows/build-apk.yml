@@ -62,10 +62,27 @@ jobs:
           yes | sdkmanager --licenses > /dev/null 2>&1 || true
           sdkmanager "platforms;android-36" "build-tools;36.0.0" > /dev/null 2>&1 || true
 
-      - name: Build debug APK
+      - name: Slim Gradle wrapper distribution
+        run: |
+          sed -i 's#-all.zip#-bin.zip#' android/gradle/wrapper/gradle-wrapper.properties
+          cat android/gradle/wrapper/gradle-wrapper.properties
+
+      - name: Gradle bootstrap (downloads wrapper)
         run: |
           cd android
           chmod +x gradlew
+          java -version
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          ./gradlew --version --no-daemon
+
+      - name: Gradle help (resolves AGP & SDK)
+        run: |
+          cd android
+          ./gradlew help --no-daemon --warning-mode all --stacktrace
+
+      - name: Build debug APK
+        run: |
+          cd android
           ./gradlew assembleDebug --no-daemon --stacktrace
 
       - name: Collect APK
