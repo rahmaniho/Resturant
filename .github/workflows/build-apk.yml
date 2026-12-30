@@ -30,7 +30,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - name: Install dependencies
@@ -41,6 +41,12 @@ jobs:
           mkdir -p www
           cp index.html manifest.json sw.js www/
           cp -r css js fonts img icons vendor www/
+
+      - name: Toolchain diagnostics
+        run: |
+          node --version
+          npx cap --version
+          java -version 2>&1 | head -1 || true
 
       - name: Add Android platform
         run: npx cap add android
