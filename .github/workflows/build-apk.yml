@@ -57,15 +57,33 @@ jobs:
       - name: Sync web assets into Android project
         run: npx cap sync android
 
-      - name: Ensure Android SDK 36 is ready
+      - name: Ensure Android SDK 36 is ready (strict)
         run: |
-          yes | sdkmanager --licenses > /dev/null 2>&1 || true
-          sdkmanager "platforms;android-36" "build-tools;36.0.0" > /dev/null 2>&1 || true
+          set -e
+          SDKM="$(command -v sdkmanager || true)"
+          if [ -z "$SDKM" ]; then
+            SDKM="$(ls $ANDROID_HOME/cmdline-tools/*/bin/sdkmanager 2>/dev/null | sort -rV | head -1)"
+          fi
+          if [ -z "$SDKM" ]; then
+            echo "sdkmanager پیدا نشد؛ ANDROID_HOME=$ANDROID_HOME"; ls "$ANDROID_HOME" || true; exit 1
+          fi
+          echo "sdkmanager = $SDKM"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" --install "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+          ls "$ANDROID_HOME/platforms"
+          ls "$ANDROID_HOME/build-tools"
 
-      - name: Slim Gradle wrapper distribution
+      - name: Pin build-tools & slim Gradle wrapper
         run: |
           sed -i 's#-all.zip#-bin.zip#' android/gradle/wrapper/gradle-wrapper.properties
-          cat android/gradle/wrapper/gradle-wrapper.properties
+          python3 - <<'PY'
+          s = open('android/app/build.gradle').read()
+          needle = '    compileSdk = rootProject.ext.compileSdkVersion\n'
+          add = '    compileSdk = rootProject.ext.compileSdkVersion\n    buildToolsVersion = "36.0.0"\n'
+          assert s.count(needle) == 1, 'compileSdk line not found'
+          open('android/app/build.gradle', 'w').write(s.replace(needle, add, 1))
+          PY
+          cat android/app/build.gradle | sed -n '1,12p'
 
       - name: Gradle bootstrap (downloads wrapper)
         run: |
